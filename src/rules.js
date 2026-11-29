@@ -122,6 +122,22 @@ export const FORCED_MARCH = { bonus: 1, hpCost: 2, aiHpShare: 0.6 };
 // perTiles: one river per this many map tiles (small 1, medium 2, large 4); length in edges.
 export const RIVER = { crossCost: 1, defBonus: 0.25, minLength: 3, maxLength: 14, perTiles: 70 };
 
+// Attack outlook: when an own unit is selected, every enemy it can attack right now gets a badge with the
+// expected result of the exchange (from previewAttack, no randomness). `margin` = how many HP more one
+// side must lose for the trade to count as favourable / costly; an attacker left with `riskHp` HP or
+// less after the counter counts as costly even when it deals more. Kinds in badge order (best first).
+export const OUTLOOK = {
+  margin: 2,
+  riskHp: 2,
+  kinds: {
+    kill: { name: 'sure kill', color: '#f2c94c' },
+    win:  { name: 'favourable', color: '#4caf50' },
+    even: { name: 'even trade', color: '#9e9e9e' },
+    lose: { name: 'costly', color: '#ef8a2a' },
+    die:  { name: 'fatal', color: '#c62828' },
+  },
+};
+
 // Flanking: an attack gets +perUnit attack for every other unit of the attacker standing next to the
 // defender (up to `max` such units). It doesn't help the defender's counterattack.
 export const FLANK = { perUnit: 0.1, max: 3 };

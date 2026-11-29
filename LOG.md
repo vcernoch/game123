@@ -2,6 +2,16 @@
 
 Newest entry on top. Format: date – what was done – test status – questions for Vladimír.
 
+## 2026-11-29 – Attack outlook (v0.56.0)
+- **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.56.0) is ahead of `main` (v0.37.0) – please merge it.
+- Starting state green (154 logic tests + smoke).
+- Phase 25 was done, so a new Phase 26 (reading the battlefield), own improvement. With flanking, high ground, charges, rivers, inspiration, fortify, perks and walls the result of an attack has many inputs; so far the player had to hover every target one by one (and on touch tap it) to learn whether it was worth it. Now the whole picture is on the map at once.
+- `OUTLOOK` in `rules.js` (`margin` 2, `riskHp` 2, kinds with names and colours). In `game.js`: `attackOutlook(state, attacker, defender)` → 'kill' / 'win' / 'even' / 'lose' / 'die' from `previewAttack` (kill, attacker falls, otherwise HP dealt vs. taken – no counter or 2+ more dealt is favourable, 2+ more taken or the attacker left at ≤ 2 HP is costly); `attackOutlooks(state, unit, visible)` – every current attack target, best first, only visible ones; `outlookText(list)` ("2 sure kills, 1 costly").
+- UI: a coloured badge at the top-right of each attackable enemy while an own unit is selected (drawn in canvas: crosshair, ^, =, v, !), "⚔ In reach: …" line in the unit panel, the outlook word at the end of the attack tooltip and the touch confirmation, help text.
+- No AI change (it already scores attacks from the same preview). No state structure change (`state.version` stays 38).
+- Tests: +1 logic (each kind on a built scenario, matches the preview definition, archer without counter, sorting, fog filter, attacked unit has none, summary text with plurals, purity, agreement with previews through a whole AI-vs-AI game). Smoke test: a sure kill and a second target next to the selected hero – the unit panel counts them (`artifacts/screenshot-outlook.png`). Also synced the stale version in `package-lock.json`.
+- Status: `npm run check` green (155 logic tests + smoke).
+
 ## 2026-11-28 – Champion guard (v0.55.0)
 - **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.55.0) is ahead of `main` (v0.37.0) – please merge it.
 - Starting state green (153 logic tests + smoke).

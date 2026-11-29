@@ -1846,6 +1846,25 @@ try {
   await page.evaluate(() => document.getElementById('advisor-panel').scrollIntoView());
   await page.screenshot({ path: 'artifacts/screenshot-champion.png' });
 
+  // attack outlook: enemies next to the selected hero carry a badge, the unit panel counts them
+  const outlook = await page.evaluate(() => {
+    const st = window.__game.getState();
+    st.units = st.units.filter((x) => x.id !== 9999);
+    const u = st.units.find((x) => x.owner === 0 && x.name === 'Ivo');
+    u.hp = 10;
+    const d = (a, b) => (Math.abs(a.q - b.q) + Math.abs(a.r - b.r) + Math.abs(a.q + a.r - b.q - b.r)) / 2;
+    const open = (x) => x.terrain !== 'water' && x.terrain !== 'mountains'
+      && !st.cities.some((c) => c.q === x.q && c.r === x.r) && !st.units.some((v) => v.q === x.q && v.r === x.r);
+    const [a, b] = Object.values(st.tiles).filter((x) => d(x, u) === 1 && open(x));
+    st.units.push({ id: 9998, type: 'archer', owner: 1, q: a.q, r: a.r, hp: 1, movesLeft: 1, hasAttacked: false, xp: 0 });
+    st.units.push({ id: 9997, type: 'spearman', owner: 1, q: b.q, r: b.r, hp: 10, movesLeft: 1, hasAttacked: false, xp: 0, fortified: true });
+    window.__game.refresh();
+    return document.getElementById('info').textContent;
+  });
+  if (!/⚔ In reach: 1 sure kill, 1 \w+/.test(outlook)) throw new Error(`outlook: unit panel says ${outlook}`);
+  await page.evaluate(() => document.getElementById('board').scrollIntoView());
+  await page.screenshot({ path: 'artifacts/screenshot-outlook.png' });
+
   if (errors.length) throw new Error(errors.join('\n'));
   console.log(`SMOKE OK – turn ${turn}, screenshots in artifacts/`);
 } catch (e) {

@@ -6985,3 +6985,93 @@ test('champion guard: the advisor warns about a famous hero in danger; the AI ke
   assert.equal(dangerPenalty(s, hero, far.q, far.r, 1), 0, 'one attacker is still a fair fight for melee');
   assert.equal(dangerPenalty(s, hero, spot.q, spot.r, 0), 0);
 });
+
+test('attack outlook: each target of the selected unit gets the expected result, sorted, fog-safe, no side effects', async () => {
+  const { attackOutlook, attackOutlooks, outlookText } = await import('../src/game.js');
+  const { OUTLOOK } = await import('../src/rules.js');
+  const { s, mk } = advisorSetup();
+  const spot = { q: 3, r: 6 };
+  const free = (p, d = 1) => Object.values(s.tiles).filter((t) => distance(t, p) === d && isPassable(s, t.q, t.r) && !cityAt(s, t.q, t.r) && !unitAt(s, t.q, t.r));
+  const me = mk(1, 0, spot.q, spot.r, 'warrior');
+  assert.deepEqual(attackOutlooks(s, me), [], 'no enemy, nothing to show');
+  assert.equal(outlookText([]), '');
+  assert.deepEqual(attackOutlooks(s, null), []);
+  // the kinds follow the preview exactly
+  const kindOf = (a, d) => {
+    const p = previewAttack(s, a, d);
+    if (p.kills) return 'kill';
+    if (p.dies) return 'die';
+    const edge = p.damage - p.counter;
+    if (edge <= -OUTLOOK.margin || a.hp - p.counter <= OUTLOOK.riskHp) return 'lose';
+    if (p.counter === 0 || edge >= OUTLOOK.margin) return 'win';
+    return 'even';
+  };
+  const [n1, n2, n3] = free(spot);
+  const weak = mk(2, 1, n1.q, n1.r, 'archer', { hp: 1 });
+  assert.ok(previewAttack(s, me, weak).kills);
+  assert.equal(attackOutlook(s, me, weak), 'kill');
+  // a full warrior against another: whatever it is, it matches the definition and isn't a kill
+  const peer = mk(3, 1, n2.q, n2.r, 'warrior');
+  assert.equal(attackOutlook(s, me, peer), kindOf(me, peer));
+  assert.notEqual(attackOutlook(s, me, peer), 'kill');
+  // a nearly dead attacker against a strong spearman falls
+  const spear = mk(4, 1, n3.q, n3.r, 'spearman', { fortified: true });
+  const before = JSON.stringify(s);
+  me.hp = 1;
+  assert.equal(attackOutlook(s, me, spear), 'die');
+  assert.equal(attackOutlook(s, me, peer), previewAttack(s, me, peer).dies ? 'die' : 'lose', 'a worn unit is at risk');
+  me.hp = UNIT_TYPES.warrior.hp;
+  // an archer two tiles away shoots without a counter: favourable unless it kills
+  const archer = mk(5, 0, spot.q, spot.r, 'archer');
+  s.units = s.units.filter((u) => u.id !== me.id);
+  const far = free(spot, 2)[0];
+  const target = mk(6, 1, far.q, far.r, 'warrior');
+  assert.equal(previewAttack(s, archer, target).counter, 0);
+  assert.equal(attackOutlook(s, archer, target), 'win');
+  // the list: every attack target once, best first, ties by id
+  const list = attackOutlooks(s, archer);
+  assert.deepEqual(list.map((o) => o.id).sort(), attackTargets(s, archer).map((t) => t.id).sort());
+  const order = Object.keys(OUTLOOK.kinds);
+  for (let i = 1; i < list.length; i++) {
+    const a = order.indexOf(list[i - 1].kind); const b = order.indexOf(list[i].kind);
+    assert.ok(a < b || (a === b && list[i - 1].id < list[i].id), JSON.stringify(list));
+  }
+  for (const o of list) assert.equal(o.kind, kindOf(archer, getUnit(s, o.id)));
+  assert.equal(list[0].id, weak.id);
+  // only what the viewer can see
+  const seen = new Set([key(weak.q, weak.r)]);
+  assert.deepEqual(attackOutlooks(s, archer, seen), [{ id: weak.id, kind: 'kill' }]);
+  // a unit that already attacked or marched has no targets
+  archer.hasAttacked = true;
+  assert.deepEqual(attackOutlooks(s, archer), []);
+  archer.hasAttacked = false;
+  // the summary text counts kinds in badge order with plurals
+  assert.equal(outlookText([{ kind: 'lose' }, { kind: 'kill' }, { kind: 'kill' }, { kind: 'even' }, { kind: 'even' }, { kind: 'die' }]),
+    '2 sure kills, 2 even trades, 1 costly, 1 fatal');
+  assert.equal(outlookText([{ kind: 'win' }]), '1 favourable');
+  // pure: nothing in the state changed (apart from the units this test placed)
+  s.units = s.units.filter((u) => u.id !== archer.id && u.id !== target.id);
+  s.units.unshift(me);
+  me.hp = UNIT_TYPES.warrior.hp;
+  assert.equal(JSON.stringify(s), before);
+  // every kind has a name and a colour
+  for (const k of order) assert.ok(OUTLOOK.kinds[k].name && /^#[0-9a-f]{6}$/i.test(OUTLOOK.kinds[k].color));
+  // in a real game, the outlooks of every unit agree with the previews
+  const g = createGame({ seed: 7 });
+  let checked = 0;
+  for (let i = 0; i < 120 && g.winner === null; i++) {
+    for (const u of g.units.filter((x) => x.owner === g.current)) {
+      for (const o of attackOutlooks(g, u)) {
+        checked++;
+        const d = getUnit(g, o.id);
+        const p = previewAttack(g, u, d);
+        if (o.kind === 'kill') assert.ok(p.kills);
+        if (o.kind === 'die') assert.ok(p.dies && !p.kills);
+        if (o.kind === 'win') assert.ok(!p.kills && !p.dies && (p.counter === 0 || p.damage - p.counter >= OUTLOOK.margin));
+      }
+    }
+    runAITurn(g);
+    if (g.winner === null) endTurn(g);
+  }
+  assert.ok(checked > 0, 'the armies met at least once');
+});

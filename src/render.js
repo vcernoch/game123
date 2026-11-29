@@ -1,6 +1,6 @@
 // Canvas rendering. No game logic, only drawing the state.
 import { hexToPixel, hexCorners, pixelToHex, key, neighbors, DIRS } from './hex.js';
-import { TERRAIN, UNIT_TYPES, PLAYERS, NEUTRAL_COLOR, RANKS, GROWTH } from './rules.js';
+import { TERRAIN, UNIT_TYPES, PLAYERS, NEUTRAL_COLOR, RANKS, GROWTH, OUTLOOK } from './rules.js';
 import { territoryMap, ruinBelieved, isPillaged, citySize, cityUnrest, focusOf, seasonAt } from './game.js';
 
 export const HEX_SIZE = 32;
@@ -38,6 +38,7 @@ function hexPath(ctx, cx, cy, size) {
 //          unitPos: Map(unitId -> {x,y}) for animations, floaters: [{x,y,text,color,age}],
 //          swaps: Set(unitId) of own units the selected unit can swap places with (while picking),
 //          inspired: Set(unitId) of own units inspired by the selected hero (small gold chevron badge),
+//          outlook: Map(unitId -> 'kill'|'win'|'even'|'lose'|'die') expected result of attacking that target,
 //          flankers: Set(unitId) of own units flanking the hovered target (marked with a small ⚔ badge),
 //          visible/explored: Set of keys for fog of war (missing = everything visible), viewer: player at the screen }
 export function render(ctx, state, view = {}) {
@@ -143,6 +144,7 @@ export function render(ctx, state, view = {}) {
       ctx.stroke();
       ctx.setLineDash([]);
     }
+    if (view.outlook && view.outlook.has(u.id)) drawOutlookBadge(ctx, view.outlook.get(u.id), c.x, c.y);
     if (view.flankers && view.flankers.has(u.id)) drawFlankBadge(ctx, c.x, c.y);
     if (view.swaps && view.swaps.has(u.id)) drawSwapRing(ctx, c.x, c.y);
     if (view.inspired && view.inspired.has(u.id)) drawInspireBadge(ctx, c.x, c.y);
@@ -281,6 +283,53 @@ function drawInspireBadge(ctx, x, y) {
   ctx.beginPath();
   ctx.moveTo(bx - d, by + d * 0.6); ctx.lineTo(bx, by - d * 0.6); ctx.lineTo(bx + d, by + d * 0.6);
   ctx.stroke();
+  ctx.restore();
+}
+
+// Attack outlook badge at the top-right of an enemy the selected unit can attack: a coloured disc
+// (OUTLOOK colours) with a sign – crosshair = sure kill, ^ = favourable, = = even, v = costly, ! = fatal.
+function drawOutlookBadge(ctx, kind, x, y) {
+  const info = OUTLOOK.kinds[kind];
+  if (!info) return;
+  const bx = x + HEX_SIZE * 0.5;
+  const by = y - HEX_SIZE * 0.5;
+  const r = HEX_SIZE * 0.22;
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(bx, by, r, 0, Math.PI * 2);
+  ctx.fillStyle = info.color;
+  ctx.fill();
+  ctx.strokeStyle = '#1a1a1a';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  const ink = kind === 'kill' ? '#3a2a00' : '#ffffff';
+  ctx.strokeStyle = ink;
+  ctx.fillStyle = ink;
+  ctx.lineWidth = 2;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  const d = r * 0.55;
+  ctx.beginPath();
+  if (kind === 'kill') {
+    ctx.arc(bx, by, d * 0.75, 0, Math.PI * 2);
+    ctx.moveTo(bx - d * 1.25, by); ctx.lineTo(bx + d * 1.25, by);
+    ctx.moveTo(bx, by - d * 1.25); ctx.lineTo(bx, by + d * 1.25);
+  } else if (kind === 'win') {
+    ctx.moveTo(bx - d, by + d * 0.5); ctx.lineTo(bx, by - d * 0.5); ctx.lineTo(bx + d, by + d * 0.5);
+  } else if (kind === 'even') {
+    ctx.moveTo(bx - d, by - d * 0.4); ctx.lineTo(bx + d, by - d * 0.4);
+    ctx.moveTo(bx - d, by + d * 0.4); ctx.lineTo(bx + d, by + d * 0.4);
+  } else if (kind === 'lose') {
+    ctx.moveTo(bx - d, by - d * 0.5); ctx.lineTo(bx, by + d * 0.5); ctx.lineTo(bx + d, by - d * 0.5);
+  } else {
+    ctx.moveTo(bx, by - d); ctx.lineTo(bx, by + d * 0.25);
+  }
+  ctx.stroke();
+  if (kind === 'die') {
+    ctx.beginPath();
+    ctx.arc(bx, by + d * 0.8, 1.3, 0, Math.PI * 2);
+    ctx.fill();
+  }
   ctx.restore();
 }
 

@@ -4,7 +4,7 @@ import { generateMap, hasRiverEdge } from './map.js';
 import {
   TERRAIN, UNIT_TYPES, PLAYERS, ECONOMY, VISION, DIFFICULTY, BUILDINGS, BUILDING_EFFECTS, RANKS, XP, ROAD_COST, RIVER, FLANK, HIGH_GROUND, CHARGE, SKIRMISH, PURSUIT, INSPIRE,
   FACTIONS, NO_FACTION, MAP_SIZES, HAPPENINGS, FORTIFY, TERRITORY, RESOURCES,
-  UPGRADES, UPGRADE, DISBAND, SIGHTINGS, RUINS, EXPLORE, PILLAGE, SACK, BOUNTY, REPAIR, ROADWORK, TIMBER, PLANTING, FARMS, SENTRY, VOLLEY, FORCED_MARCH, ANIM_SPEEDS, HEROES, MILESTONES, ADVISOR, GROWTH, TRADE, UNREST, FOCUS, LEVY, PERKS, SEASONS, LEDGER,
+  UPGRADES, UPGRADE, DISBAND, SIGHTINGS, RUINS, EXPLORE, PILLAGE, SACK, BOUNTY, REPAIR, ROADWORK, TIMBER, PLANTING, FARMS, SENTRY, VOLLEY, FORCED_MARCH, ANIM_SPEEDS, HEROES, MILESTONES, ADVISOR, GROWTH, TRADE, UNREST, FOCUS, LEVY, PERKS, SEASONS, LEDGER, OUTLOOK,
 } from './rules.js';
 import { createRng } from './rng.js';
 
@@ -2053,6 +2053,41 @@ export function previewAttack(state, attacker, defender) {
   const bounty = kills ? bountyFor(defender) : 0;
   const bountyLost = dies && !kills ? bountyFor(attacker) : 0;
   return { damage, counter, kills, dies, flank, high, charge, inspired, bounty, bountyLost };
+}
+
+// ---------- attack outlook ----------
+// What an attack would come to, as one word for the map badges (see OUTLOOK in rules.js):
+// 'kill' destroys the defender, 'die' loses the attacker, otherwise the HP each side loses decide –
+// 'win' (no counter, or `margin` more dealt than taken), 'lose' (`margin` more taken, or the attacker
+// is left with `riskHp` HP or less) and 'even' in between.
+export function attackOutlook(state, attacker, defender) {
+  const p = previewAttack(state, attacker, defender);
+  if (p.kills) return 'kill';
+  if (p.dies) return 'die';
+  const edge = p.damage - p.counter;
+  if (edge <= -OUTLOOK.margin || attacker.hp - p.counter <= OUTLOOK.riskHp) return 'lose';
+  if (p.counter === 0 || edge >= OUTLOOK.margin) return 'win';
+  return 'even';
+}
+
+// Outlook of every enemy the unit can attack right now: [{ id, kind }], best first (ties by id).
+// `visible` (a Set of tile keys) leaves out targets the viewer can't see.
+export function attackOutlooks(state, unit, visible = null) {
+  if (!unit) return [];
+  const order = Object.keys(OUTLOOK.kinds);
+  return attackTargets(state, unit)
+    .filter((t) => !visible || visible.has(key(t.q, t.r)))
+    .map((t) => ({ id: t.id, kind: attackOutlook(state, unit, t) }))
+    .sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind) || a.id - b.id);
+}
+
+// "2 sure kills, 1 costly" – counts of an outlook list in badge order ('' for none).
+export function outlookText(list) {
+  const counts = {};
+  for (const o of list) counts[o.kind] = (counts[o.kind] || 0) + 1;
+  return Object.keys(OUTLOOK.kinds).filter((k) => counts[k])
+    .map((k) => `${counts[k]} ${OUTLOOK.kinds[k].name}${counts[k] > 1 && (k === 'kill' || k === 'even') ? 's' : ''}`)
+    .join(', ');
 }
 
 function hpFactor(unit) {

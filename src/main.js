@@ -9,6 +9,7 @@ import {
   canExplore, setExplore, canPillage, pillageKind, pillage, isPillaged, pillageTurnsLeft, canRepair, repair,
   rallyPath, setRally, clearRally, swapPartners, swapUnits, canBuildRoad, buildRoad, canFell, fellForest, canPlant, plantForest, saplingRoundsLeft, canFarm, buildFarm, farmCities, timelineFor, adviseTurn, suggestRecruit, growthText, tradeText, tradeRoute, unrestText, focusOf, focusText, setFocus, levy, levyProblem, setRecruitOrder, clearRecruitOrder, recruitOrderText, enemyTurnReplay,
   perkAttackMult, perkOptions, perkChoices, perkText, learnPerk, seasonInfo, seasonStarted, riverCrossCost, frostBound, frostLoss, harvestGold, winterCamp, campSaves, incomeLedger, lostText, sackRisk,
+  attackOutlook, attackOutlooks, outlookText,
 } from './game.js';
 import { createAnimator } from './anim.js';
 import { decideTap } from './input.js';
@@ -20,7 +21,7 @@ import { SHORTCUTS, keyAction, recruitKey } from './keys.js';
 import { render, canvasSize, pickHex, tileCenter } from './render.js';
 import { key } from './hex.js';
 import {
-  UNIT_TYPES, TERRAIN, PLAYERS, DIFFICULTY, BUILDINGS, RANKS, FACTIONS, MAP_SIZES, RIVER, HAPPENINGS, FORTIFY, FORCED_MARCH, TERRITORY, ECONOMY, RESOURCES, HIGH_GROUND, CHARGE, INSPIRE, RUINS, PILLAGE, REPAIR, ROADWORK, TIMBER, PLANTING, FARMS, SENTRY, FOCUS, LEVY, PERKS, SEASONS, LEDGER,
+  UNIT_TYPES, TERRAIN, PLAYERS, DIFFICULTY, BUILDINGS, RANKS, FACTIONS, MAP_SIZES, RIVER, HAPPENINGS, FORTIFY, FORCED_MARCH, TERRITORY, ECONOMY, RESOURCES, HIGH_GROUND, CHARGE, INSPIRE, RUINS, PILLAGE, REPAIR, ROADWORK, TIMBER, PLANTING, FARMS, SENTRY, FOCUS, LEVY, PERKS, SEASONS, LEDGER, OUTLOOK,
 } from './rules.js';
 
 const SAVE_KEY = 'game123-save';
@@ -154,6 +155,13 @@ function bountyLine(u) {
   return `<p class="bounty">💰 Bounty on its head: ${gold} gold (${who} it for destroying it)</p>`;
 }
 
+// "⚔ In reach: 1 sure kill, 2 favourable" – the outlook of the enemies an own unit can attack now.
+function outlookLine(u) {
+  if (u.owner !== 0 || state.current !== 0 || busy()) return '';
+  const text = outlookText(attackOutlooks(state, u, visibleTiles(state, 0)));
+  return text ? `<p class="outlook">⚔ In reach: ${text}</p>` : '';
+}
+
 // "Attack", "Attack across a river", "Flanking attack +20 %" … for the attack preview.
 function attackLabel(attacker, target, preview) {
   let label = riverDefense(state, attacker, target) ? 'Attack across a river' : 'Attack';
@@ -252,6 +260,7 @@ function drawBoard() {
     zoc: mine ? zocTiles(state, 0) : null,
     threats: showThreats && state.winner === null ? threatTiles(shown, 0) : null,
     targets: mine ? new Set(attackTargets(state, u).map((t) => t.id)) : null,
+    outlook: mine ? new Map(attackOutlooks(state, u, visibleTiles(state, 0)).map((o) => [o.id, o.kind])) : null,
     hover,
     flankers: mine ? flankView(u) : null,
     inspired: u && u.owner === 0 && !busy() ? new Set(inspiredUnits(state, u).map((o) => o.id)) : null,
@@ -309,7 +318,7 @@ function updateHud() {
     html += `<h3>${u.name ? `<span class="hero">${esc(u.name)}</span> ` : ''}${t.name} <span class="tag" style="background:${PLAYERS[u.owner].color}">${PLAYERS[u.owner].name}</span></h3>
       <p>HP ${u.hp}/${t.hp} · Attack ${fmt(t.atk * rankMult(u) * perkAttackMult(u))} · Defense ${fmt(t.def * rankMult(u))} · Range ${t.range}</p>
       <p>Move ${fmt(u.movesLeft)}/${unitMove(state, u)}${u.fortified ? '' : u.hasAttacked ? (u.movesLeft > 0 ? ' · already attacked' : ' · done for this turn') : ''}${chargeReady(state, u) ? ` · <span class="charge">charge ready (+${Math.round(CHARGE.atkBonus * 100)} %)</span>` : ''}</p>
-      <p>${rankLine(u)}</p>${perkText(u) ? `<p class="perks">Perks: ${perkText(u)}</p>` : ''}${inspireLine(u)}${bountyLine(u)}${frostLine(u)}${t.desc ? `<p class="hint">${t.desc}</p>` : ''}`;
+      <p>${rankLine(u)}</p>${perkText(u) ? `<p class="perks">Perks: ${perkText(u)}</p>` : ''}${inspireLine(u)}${bountyLine(u)}${outlookLine(u)}${frostLine(u)}${t.desc ? `<p class="hint">${t.desc}</p>` : ''}`;
     if (u.owner === 0 && !busy() && state.current === 0 && perkChoices(u)) html += perkPanel(u);
     if (u.goto && u.owner === 0) {
       const r = planRoute(state, u, u.goto.q, u.goto.r);
@@ -491,7 +500,7 @@ function updateHud() {
     const target = seenUnitAt(pending.q, pending.r);
     if (target && target.owner !== u.owner) {
       const pr = previewAttack(state, u, target);
-      html += `<p class="confirm">${attackLabel(u, target, pr)}: −${pr.damage}${pr.kills ? ' (destroys)' : ''}, counter −${pr.counter}.<br>Tap the target again to confirm.</p>`;
+      html += `<p class="confirm">${attackLabel(u, target, pr)}: −${pr.damage}${pr.kills ? ' (destroys)' : ''}, counter −${pr.counter} – ${OUTLOOK.kinds[attackOutlook(state, u, target)].name}.<br>Tap the target again to confirm.</p>`;
     } else {
       const far = !reachable(state, u).has(key(pending.q, pending.r)) && planRoute(state, u, pending.q, pending.r);
       html += far
@@ -900,7 +909,7 @@ function showTooltip(ev, hex) {
   const target = hex && seenUnitAt(hex.q, hex.r);
   if (sel && target && sel.owner === state.current && attackTargets(state, sel).includes(target)) {
     const p = previewAttack(state, sel, target);
-    tip.textContent = `${attackLabel(sel, target, p)}: −${p.damage}${p.kills ? ' (destroys)' : ''}, counter −${p.counter}`;
+    tip.textContent = `${attackLabel(sel, target, p)}: −${p.damage}${p.kills ? ' (destroys)' : ''}, counter −${p.counter} · ${OUTLOOK.kinds[attackOutlook(state, sel, target)].name}`;
     placeTip(tip, ev);
   } else if (target) {
     // any visible unit: its stats; a city under it gets a second line

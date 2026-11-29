@@ -144,5 +144,8 @@ Check off `[x]` when done. Add new ideas to the end of the relevant phase or to 
 - [x] Bounty: a named hero with 3+ kills carries a bounty on its head – whoever destroys it (attack or counterattack) is paid 1 gold per kill, at most 8; attack preview, unit panel and tooltip, chronicle, floater, enemy turn report; the advisor's sure kill prefers a bounty, the AI goes for famous heroes
 - [x] Champion guard (🎖 advisor hint): a famous own hero (with a bounty) that can still move, outside an own city, within reach of 2+ visible enemies – or of one when it is down to 60 % HP – is flagged with the bounty the enemy would collect; the AI's danger penalty grows with its own heroes' bounties, so it keeps them out of pile-ons
 
+## Phase 26 – reading the battlefield (own improvements)
+- [x] Attack outlook: when an own unit is selected, every enemy it can attack right now carries a badge with the expected result – gold crosshair sure kill, green ^ favourable, grey = even trade, orange v costly, red ! fatal; the unit panel counts them ("⚔ In reach: 1 sure kill, 1 favourable"), the attack preview (tooltip and touch confirmation) names it; only visible enemies
+
 ## Ideas (unordered)
 - Diplomacy with multiple AIs
