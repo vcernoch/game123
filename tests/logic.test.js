@@ -7075,3 +7075,87 @@ test('attack outlook: each target of the selected unit gets the expected result,
   }
   assert.ok(checked > 0, 'the armies met at least once');
 });
+
+test('move exposure: visible enemies that could strike a tile next turn, damage, walls, fog, no side effects', async () => {
+  const { moveExposure, exposureText } = await import('../src/game.js');
+  const { EXPOSURE, VOLLEY } = await import('../src/rules.js');
+  const { s, mk } = advisorSetup();
+  const spot = { q: 3, r: 6 };
+  const ring = (p, d) => Object.values(s.tiles).filter((t) => distance(t, p) === d && isPassable(s, t.q, t.r) && !cityAt(s, t.q, t.r) && !unitAt(s, t.q, t.r));
+  const me = mk(1, 0, spot.q, spot.r, 'warrior');
+  const dest = ring(spot, 1)[0];
+  let exp = moveExposure(s, me, dest.q, dest.r);
+  assert.deepEqual(exp, { attackers: [], volleys: 0, damage: 0, fatal: false, kind: 'safe' });
+  assert.equal(exposureText(exp), 'No visible enemy can strike here next turn');
+  // an archer 3 tiles from the destination walks 1 and shoots 2
+  const far = ring(dest, 3).find((t) => distance(t, spot) >= 3);
+  const archer = mk(2, 1, far.q, far.r, 'archer');
+  const before = JSON.stringify(s);
+  exp = moveExposure(s, me, dest.q, dest.r);
+  assert.equal(JSON.stringify(s), before, 'pure');
+  assert.equal(exp.attackers.length, 1);
+  assert.equal(exp.attackers[0].id, archer.id);
+  const moved = { ...me, q: dest.q, r: dest.r };
+  const view = { ...s, units: s.units.map((u) => (u.id === me.id ? moved : u)) };
+  assert.equal(exp.attackers[0].damage, previewAttack(view, archer, moved).damage);
+  assert.equal(exp.damage, exp.attackers[0].damage);
+  assert.equal(exp.kind, 'exposed');
+  assert.equal(exposureText(exp), `${EXPOSURE.kinds.exposed.icon} 1 enemy can strike here next turn (up to −${exp.damage} HP)`);
+  // out of the archer's reach (5+ tiles away) it is safe
+  const safe = Object.values(s.tiles).find((t) => reachable(s, me).has(key(t.q, t.r)) && distance(t, archer) >= 5);
+  if (safe) assert.equal(moveExposure(s, me, safe.q, safe.r).kind, 'safe');
+  // fog: an archer the player doesn't see doesn't count
+  const visible = new Set(Object.keys(s.tiles).filter((k) => k !== key(archer.q, archer.r)));
+  assert.equal(moveExposure(s, me, dest.q, dest.r, visible).kind, 'safe');
+  // a worn unit could be destroyed
+  me.hp = 1;
+  exp = moveExposure(s, me, dest.q, dest.r);
+  assert.ok(exp.fatal);
+  assert.equal(exp.kind, 'deadly');
+  assert.match(exposureText(exp), /could be destroyed\)$/);
+  me.hp = UNIT_TYPES.warrior.hp;
+  // two attackers are summed, hardest hit first
+  const n = ring(dest, 2).find((t) => distance(t, spot) >= 2 && !unitAt(s, t.q, t.r));
+  mk(3, 1, n.q, n.r, 'warrior');
+  exp = moveExposure(s, me, dest.q, dest.r);
+  assert.equal(exp.attackers.length, 2);
+  assert.ok(exp.attackers[0].damage >= exp.attackers[1].damage);
+  assert.equal(exp.damage, exp.attackers[0].damage + exp.attackers[1].damage);
+  assert.match(exposureText(exp), /^⚠ 2 enemies can strike/);
+  // staying fortified defends better than walking off (the fortification is lost by moving)
+  s.units = s.units.filter((u) => u.id === me.id || u.id === archer.id);
+  me.fortified = true;
+  const stay = moveExposure(s, me, me.q, me.r);
+  me.fortified = false;
+  const loose = moveExposure(s, me, me.q, me.r);
+  assert.ok(stay.damage <= loose.damage);
+  // an enemy walled city next to the tile adds a volley, which alone can't destroy the unit
+  s.units = [me];
+  const city = s.cities.find((c) => c.id === 2) || s.cities.find((c) => c.owner === 1);
+  const nextTo = ring(city, 1)[0];
+  city.owner = 1;
+  city.buildings = ['walls'];
+  me.hp = 1;
+  exp = moveExposure(s, me, nextTo.q, nextTo.r);
+  assert.equal(exp.volleys, 1);
+  assert.equal(exp.damage, exp.attackers.reduce((a, x) => a + x.damage, 0) + VOLLEY.damage);
+  if (!exp.attackers.length) {
+    assert.equal(exp.kind, 'exposed');
+    assert.equal(exposureText(exp), `${EXPOSURE.kinds.exposed.icon} 1 city wall can strike here next turn (up to −${VOLLEY.damage} HP)`);
+  }
+  // every kind has an icon and a colour
+  for (const k of Object.keys(EXPOSURE.kinds)) assert.ok(EXPOSURE.kinds[k].icon && /^#[0-9a-f]{6}$/i.test(EXPOSURE.kinds[k].color));
+  // in a real game without fog, a unit's exposure where it stands agrees with the threat overlay
+  const g = createGame({ seed: 3, fog: false });
+  let checked = 0;
+  for (let i = 0; i < 80 && g.winner === null; i++) {
+    for (const u of g.units.filter((x) => x.owner === g.current)) {
+      const e = moveExposure(g, u, u.q, u.r);
+      assert.equal(e.attackers.length + e.volleys, threatTiles(g, u.owner).get(key(u.q, u.r)) || 0);
+      if (e.attackers.length) checked++;
+    }
+    runAITurn(g);
+    if (g.winner === null) endTurn(g);
+  }
+  assert.ok(checked > 0, 'some unit stood within enemy reach');
+});

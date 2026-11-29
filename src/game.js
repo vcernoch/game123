@@ -4,7 +4,7 @@ import { generateMap, hasRiverEdge } from './map.js';
 import {
   TERRAIN, UNIT_TYPES, PLAYERS, ECONOMY, VISION, DIFFICULTY, BUILDINGS, BUILDING_EFFECTS, RANKS, XP, ROAD_COST, RIVER, FLANK, HIGH_GROUND, CHARGE, SKIRMISH, PURSUIT, INSPIRE,
   FACTIONS, NO_FACTION, MAP_SIZES, HAPPENINGS, FORTIFY, TERRITORY, RESOURCES,
-  UPGRADES, UPGRADE, DISBAND, SIGHTINGS, RUINS, EXPLORE, PILLAGE, SACK, BOUNTY, REPAIR, ROADWORK, TIMBER, PLANTING, FARMS, SENTRY, VOLLEY, FORCED_MARCH, ANIM_SPEEDS, HEROES, MILESTONES, ADVISOR, GROWTH, TRADE, UNREST, FOCUS, LEVY, PERKS, SEASONS, LEDGER, OUTLOOK,
+  UPGRADES, UPGRADE, DISBAND, SIGHTINGS, RUINS, EXPLORE, PILLAGE, SACK, BOUNTY, REPAIR, ROADWORK, TIMBER, PLANTING, FARMS, SENTRY, VOLLEY, FORCED_MARCH, ANIM_SPEEDS, HEROES, MILESTONES, ADVISOR, GROWTH, TRADE, UNREST, FOCUS, LEVY, PERKS, SEASONS, LEDGER, OUTLOOK, EXPOSURE,
 } from './rules.js';
 import { createRng } from './rng.js';
 
@@ -1233,6 +1233,24 @@ export function zocTiles(state, player) {
   return zoc;
 }
 
+// Tiles a unit could attack next turn: it walks with full movement, then strikes/shoots within range.
+// Only tiles `know.knows` and passable ones count.
+function strikeReach(state, e, know) {
+  const ghost = { ...e, movesLeft: unitMove(state, e) };
+  const spots = [key(e.q, e.r), ...searchMoves(state, ghost).result.keys()];
+  const range = UNIT_TYPES[e.type].range;
+  const hit = new Set();
+  for (const k of spots) {
+    const [q, r] = k.split(',').map(Number);
+    for (let dq = -range; dq <= range; dq++) {
+      for (let dr = Math.max(-range, -dq - range); dr <= Math.min(range, -dq + range); dr++) {
+        if (know.knows(q + dq, r + dr) && isPassable(state, q + dq, r + dr)) hit.add(key(q + dq, r + dr));
+      }
+    }
+  }
+  return hit;
+}
+
 // Enemy threat for the threat overlay: Map key -> number of enemy units (visible to the player) that
 // could attack the tile next turn – walking with full movement, then shooting/striking within range –
 // plus one for each known enemy city with walls next to it (wall volley).
@@ -1247,19 +1265,7 @@ export function threatTiles(state, player, know = null) {
   }
   for (const e of state.units) {
     if (e.owner === player || !know.sees(e.q, e.r)) continue;
-    const ghost = { ...e, movesLeft: unitMove(state, e) };
-    const spots = [key(e.q, e.r), ...searchMoves(state, ghost).result.keys()];
-    const range = UNIT_TYPES[e.type].range;
-    const hit = new Set();
-    for (const k of spots) {
-      const [q, r] = k.split(',').map(Number);
-      for (let dq = -range; dq <= range; dq++) {
-        for (let dr = Math.max(-range, -dq - range); dr <= Math.min(range, -dq + range); dr++) {
-          if (know.knows(q + dq, r + dr) && isPassable(state, q + dq, r + dr)) hit.add(key(q + dq, r + dr));
-        }
-      }
-    }
-    for (const t of hit) out.set(t, (out.get(t) || 0) + 1);
+    for (const t of strikeReach(state, e, know)) out.set(t, (out.get(t) || 0) + 1);
   }
   // known enemy cities with walls shoot the tiles around them at the end of their owner's turn
   for (const c of state.cities) {
@@ -2088,6 +2094,49 @@ export function outlookText(list) {
   return Object.keys(OUTLOOK.kinds).filter((k) => counts[k])
     .map((k) => `${counts[k]} ${OUTLOOK.kinds[k].name}${counts[k] > 1 && (k === 'kill' || k === 'even') ? 's' : ''}`)
     .join(', ');
+}
+
+// ---------- move exposure ----------
+// What waits for a unit on a tile it could move to: the visible enemies that could strike it there next
+// turn (by the threat overlay's reach, with the unit standing on the tile – no longer fortified if it
+// moved) with the damage each would deal at full moves, plus the volley of known enemy walled cities
+// next to the tile. `visible` / `explored` (Sets of tile keys) are the owner's view; null = sees all.
+// Returns { attackers: [{ id, damage }] (hardest hit first), volleys, damage (sum), fatal, kind }
+// with kind 'safe' / 'exposed' / 'deadly' (the sum would destroy the unit). Changes nothing.
+export function moveExposure(state, unit, q, r, visible = null, explored = null) {
+  const moved = unit.q !== q || unit.r !== r;
+  const here = moved ? { ...unit, q, r, fortified: false } : unit;
+  const view = { ...state, units: state.units.map((u) => (u.id === unit.id ? here : u)) };
+  const know = {
+    sees: (x, y) => !visible || visible.has(key(x, y)),
+    knows: (x, y) => !explored || explored.has(key(x, y)),
+  };
+  const target = key(q, r);
+  const attackers = [];
+  for (const e of view.units) {
+    if (e.owner === unit.owner || !know.sees(e.q, e.r)) continue;
+    if (!strikeReach(view, e, { ...know, knows: () => true }).has(target)) continue;
+    const ghost = { ...e, movesLeft: unitMove(view, e), hasAttacked: false };
+    attackers.push({ id: e.id, damage: previewAttack(view, ghost, here).damage });
+  }
+  attackers.sort((a, b) => b.damage - a.damage || a.id - b.id);
+  const volleys = state.cities.filter((c) => c.owner !== null && c.owner !== unit.owner && hasBuilding(c, 'walls')
+    && know.knows(c.q, c.r) && distance(c, { q, r }) <= VOLLEY.range && distance(c, { q, r }) > 0).length;
+  const hits = attackers.reduce((n, a) => n + a.damage, 0);
+  // a volley never takes a unit below VOLLEY.minHp, so it alone can't be fatal
+  const damage = hits + volleys * VOLLEY.damage;
+  const fatal = hits >= unit.hp;
+  const kind = fatal ? 'deadly' : attackers.length || volleys ? 'exposed' : 'safe';
+  return { attackers, volleys, damage, fatal, kind };
+}
+
+// "⚠ 2 enemies can strike here next turn (up to −7 HP)" – the exposure as one line.
+export function exposureText(exp) {
+  if (exp.kind === 'safe') return 'No visible enemy can strike here next turn';
+  const n = exp.attackers.length;
+  const who = [n ? `${n} enem${n === 1 ? 'y' : 'ies'}` : '', exp.volleys ? `${exp.volleys} city wall${exp.volleys === 1 ? '' : 's'}` : '']
+    .filter(Boolean).join(' and ');
+  return `${EXPOSURE.kinds[exp.kind].icon} ${who} can strike here next turn (up to −${exp.damage} HP${exp.fatal ? ', could be destroyed' : ''})`;
 }
 
 function hpFactor(unit) {

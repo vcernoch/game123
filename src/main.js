@@ -9,7 +9,7 @@ import {
   canExplore, setExplore, canPillage, pillageKind, pillage, isPillaged, pillageTurnsLeft, canRepair, repair,
   rallyPath, setRally, clearRally, swapPartners, swapUnits, canBuildRoad, buildRoad, canFell, fellForest, canPlant, plantForest, saplingRoundsLeft, canFarm, buildFarm, farmCities, timelineFor, adviseTurn, suggestRecruit, growthText, tradeText, tradeRoute, unrestText, focusOf, focusText, setFocus, levy, levyProblem, setRecruitOrder, clearRecruitOrder, recruitOrderText, enemyTurnReplay,
   perkAttackMult, perkOptions, perkChoices, perkText, learnPerk, seasonInfo, seasonStarted, riverCrossCost, frostBound, frostLoss, harvestGold, winterCamp, campSaves, incomeLedger, lostText, sackRisk,
-  attackOutlook, attackOutlooks, outlookText,
+  attackOutlook, attackOutlooks, outlookText, moveExposure, exposureText,
 } from './game.js';
 import { createAnimator } from './anim.js';
 import { decideTap } from './input.js';
@@ -203,6 +203,19 @@ function pathView(u, mine) {
   return {};
 }
 
+// Move exposure of the selected unit on a tile, as the player sees it (visible enemies, explored land).
+function exposureAt(u, q, r) {
+  return moveExposure(state, u, q, r, visibleTiles(state, 0), exploredTiles(state, 0));
+}
+
+// The exposure badge at the end of a move this turn: { q, r, kind, count } or null.
+function exposureView(u, view) {
+  if (!view.path || view.pathTurns || view.pathFaint || !hover) return null;
+  const end = view.path[view.path.length - 1];
+  const exp = exposureAt(u, end.q, end.r);
+  return { q: end.q, r: end.r, kind: exp.kind, count: exp.attackers.length + exp.volleys };
+}
+
 // Own units that would flank the hovered attack target of the selected unit (for the ⚔ badges).
 function flankView(u) {
   const at = pending || hover; // touch: the target awaiting confirmation
@@ -250,6 +263,7 @@ function drawBoard() {
   const u = selectedUnit();
   const mine = u && u.owner === state.current && !busy();
   const shown = anim.display || state;
+  const paths = pathView(u, mine);
   render(ctx, shown, {
     ...anim.view(),
     visible: visibleTiles(shown, 0),
@@ -268,7 +282,8 @@ function drawBoard() {
     lossMarks: busy() ? null : lossMarks,
     ping: pingView(),
     ghosts: busy() ? null : lastSeen(state, 0),
-    ...pathView(u, mine),
+    ...paths,
+    exposure: mine ? exposureView(u, paths) : null,
     ...rallyView(),
   });
 }
@@ -505,7 +520,7 @@ function updateHud() {
       const far = !reachable(state, u).has(key(pending.q, pending.r)) && planRoute(state, u, pending.q, pending.r);
       html += far
         ? `<p class="confirm">Tap the target again to send the unit there (${far.turns} turns).</p>`
-        : '<p class="confirm">Tap the target again to confirm the move.</p>';
+        : `<p class="confirm">${exposureText(exposureAt(u, pending.q, pending.r))}.<br>Tap the target again to confirm the move.</p>`;
     }
   }
   if (!html) {
@@ -921,9 +936,12 @@ function showTooltip(ev, hex) {
   } else if (hex && lastSeenAt(state, 0, hex.q, hex.r) && !busy()) {
     tip.textContent = lastSeenText(state, lastSeenAt(state, 0, hex.q, hex.r));
     placeTip(tip, ev);
-  } else if (sel && hex && sel.owner === state.current && zocTiles(state, sel.owner).has(key(hex.q, hex.r))
-    && reachable(state, sel).has(key(hex.q, hex.r))) {
-    tip.textContent = 'Enemy zone of control – the move ends here';
+  } else if (sel && hex && sel.owner === state.current && !busy() && reachable(state, sel).has(key(hex.q, hex.r))) {
+    // a tile the unit can move to: zone of control and what could strike it there next turn
+    const lines = [];
+    if (zocTiles(state, sel.owner).has(key(hex.q, hex.r))) lines.push('Enemy zone of control – the move ends here');
+    lines.push(exposureText(exposureAt(sel, hex.q, hex.r)));
+    tip.textContent = lines.join('\n');
     placeTip(tip, ev);
   } else if (hex && cityAt(state, hex.q, hex.r) && exploredTiles(state, 0).has(key(hex.q, hex.r))) {
     tip.textContent = cityTipText(cityAt(state, hex.q, hex.r));

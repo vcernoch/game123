@@ -138,6 +138,16 @@ export const OUTLOOK = {
   },
 };
 
+// Move exposure: the hint on a tile a selected unit could move to – how many visible enemies could
+// strike it there next turn. The map marks the end of the path with a coloured disc and the count.
+export const EXPOSURE = {
+  kinds: {
+    safe:    { icon: '✓', color: '#4caf50' },
+    exposed: { icon: '⚠', color: '#ef8a2a' },
+    deadly:  { icon: '☠', color: '#c62828' },
+  },
+};
+
 // Flanking: an attack gets +perUnit attack for every other unit of the attacker standing next to the
 // defender (up to `max` such units). It doesn't help the defender's counterattack.
 export const FLANK = { perUnit: 0.1, max: 3 };

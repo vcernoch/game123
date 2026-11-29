@@ -1,6 +1,6 @@
 // Canvas rendering. No game logic, only drawing the state.
 import { hexToPixel, hexCorners, pixelToHex, key, neighbors, DIRS } from './hex.js';
-import { TERRAIN, UNIT_TYPES, PLAYERS, NEUTRAL_COLOR, RANKS, GROWTH, OUTLOOK } from './rules.js';
+import { TERRAIN, UNIT_TYPES, PLAYERS, NEUTRAL_COLOR, RANKS, GROWTH, OUTLOOK, EXPOSURE } from './rules.js';
 import { territoryMap, ruinBelieved, isPillaged, citySize, cityUnrest, focusOf, seasonAt } from './game.js';
 
 export const HEX_SIZE = 32;
@@ -38,6 +38,7 @@ function hexPath(ctx, cx, cy, size) {
 //          unitPos: Map(unitId -> {x,y}) for animations, floaters: [{x,y,text,color,age}],
 //          swaps: Set(unitId) of own units the selected unit can swap places with (while picking),
 //          inspired: Set(unitId) of own units inspired by the selected hero (small gold chevron badge),
+//          exposure: { q, r, kind, count } badge at the end of a move (see EXPOSURE),
 //          outlook: Map(unitId -> 'kill'|'win'|'even'|'lose'|'die') expected result of attacking that target,
 //          flankers: Set(unitId) of own units flanking the hovered target (marked with a small ⚔ badge),
 //          visible/explored: Set of keys for fog of war (missing = everything visible), viewer: player at the screen }
@@ -105,6 +106,7 @@ export function render(ctx, state, view = {}) {
   for (const city of state.cities) if (known(city.q, city.r)) drawCity(ctx, city);
 
   if (view.path && view.path.length > 1) drawPath(ctx, view.path, view.pathTurns, view.pathFaint);
+  if (view.exposure) drawExposureBadge(ctx, view.exposure);
 
   // rally points of own cities: a dashed line to the selected city's flag (or the tile being picked)
   if (view.rallyLine && view.rallyLine.length > 1) drawRallyLine(ctx, view.rallyLine);
@@ -370,6 +372,44 @@ function drawFloater(ctx, f) {
   ctx.strokeText(f.text, f.x, y);
   ctx.fillStyle = f.color;
   ctx.fillText(f.text, f.x, y);
+  ctx.restore();
+}
+
+// Move exposure at the end of a move: a small disc at the bottom-right of the target tile – green ✓
+// when no visible enemy can strike there next turn, else orange/red with the number of attackers.
+function drawExposureBadge(ctx, { q, r, kind, count }) {
+  const info = EXPOSURE.kinds[kind];
+  if (!info) return;
+  const c = tileCenter(q, r);
+  const bx = c.x + HEX_SIZE * 0.48;
+  const by = c.y + HEX_SIZE * 0.42;
+  const rad = HEX_SIZE * 0.22;
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(bx, by, rad, 0, Math.PI * 2);
+  ctx.fillStyle = info.color;
+  ctx.fill();
+  ctx.strokeStyle = '#1a1a1a';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  ctx.fillStyle = '#ffffff';
+  ctx.strokeStyle = '#ffffff';
+  if (kind === 'safe') {
+    const d = rad * 0.5;
+    ctx.lineWidth = 2;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(bx - d, by);
+    ctx.lineTo(bx - d * 0.2, by + d * 0.7);
+    ctx.lineTo(bx + d, by - d * 0.7);
+    ctx.stroke();
+  } else {
+    ctx.font = `bold ${Math.round(rad * 1.3)}px system-ui, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(String(count), bx, by + 1);
+  }
   ctx.restore();
 }
 

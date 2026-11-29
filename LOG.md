@@ -2,6 +2,17 @@
 
 Newest entry on top. Format: date – what was done – test status – questions for Vladimír.
 
+## 2026-11-29 – Move exposure (v0.57.0)
+- **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.57.0) is ahead of `main` (v0.37.0) – please merge it.
+- Starting state green (155 logic tests + smoke).
+- Phase 26 (reading the battlefield), own improvement, second task. The attack outlook tells what an attack is worth, but where to *stand* still needed the threat overlay (T) – which counts reach, not damage, and doesn't know that moving drops a fortification or that the unit itself blocks enemy paths. Now every move this turn shows what waits on the target tile.
+- `EXPOSURE` in `rules.js` (kinds safe / exposed / deadly with icon and colour). In `game.js`: the per-enemy reach of `threatTiles` is now the shared `strikeReach` (no behaviour change); `moveExposure(state, unit, q, r, visible, explored)` puts the unit on the tile (no longer fortified if it moved) in a shallow view of the state and lists each visible enemy that could strike it there next turn with the preview damage at full moves (hardest first), plus the volleys of known enemy walled cities next to the tile; `damage` is the sum, `fatal` when the enemies' hits alone reach the unit's HP (a volley never kills). `exposureText` ("⚠ 2 enemies can strike here next turn (up to −7 HP, could be destroyed)").
+- UI: a small disc at the bottom-right of the path's end (green ✓ / orange or red with the count; only for moves this turn, not multi-turn orders), the move tooltip line (with the zone-of-control line when both apply), the touch move confirmation, help text.
+- It is an estimate: each enemy is counted from where it stands at full HP, without charges or flanks, and the hits are simply added up.
+- No AI change (the AI has its own danger map). No state structure change (`state.version` stays 38).
+- Tests: +1 logic (safe tile, archer reach with exact preview damage, pure, fog, fatal, two attackers sorted and summed, fortification kept only by staying, wall volley alone not fatal, kinds have icons/colours, in a real game without fog the exposure where a unit stands equals the threat overlay count every turn). Smoke test: hovering a tile next to a warrior with an archer 3 tiles away shows "1 enemy can strike here next turn" (`artifacts/screenshot-exposure.png`, close-up `screenshot-exposure-badge.png`).
+- Status: `npm run check` green (156 logic tests + smoke).
+
 ## 2026-11-29 – Attack outlook (v0.56.0)
 - **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.56.0) is ahead of `main` (v0.37.0) – please merge it.
 - Starting state green (154 logic tests + smoke).

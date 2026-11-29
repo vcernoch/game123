@@ -1865,6 +1865,44 @@ try {
   await page.evaluate(() => document.getElementById('board').scrollIntoView());
   await page.screenshot({ path: 'artifacts/screenshot-outlook.png' });
 
+  // move exposure: hovering a tile the selected unit can move to shows what could strike it there
+  const expo = await page.evaluate(async () => {
+    const g = await import('./src/game.js');
+    const rnd = await import('./src/render.js');
+    window.__game.newGame(31, { fog: false, happenings: false });
+    const st = window.__game.getState();
+    st.units = [];
+    const cap = st.cities.find((c) => c.capital && c.owner === 0);
+    const hexDist = (a, b) => Math.max(Math.abs(a.q - b.q), Math.abs(a.r - b.r), Math.abs(a.q + a.r - b.q - b.r));
+    const open = (x) => g.isFree(st, x.q, x.r) && !st.cities.some((c) => c.q === x.q && c.r === x.r);
+    const home = Object.values(st.tiles).find((x) => hexDist(x, cap) === 1 && open(x));
+    home.terrain = 'plains';
+    const u = g.spawnUnit(st, 'warrior', 0, home.q, home.r);
+    u.movesLeft = 2; u.hasAttacked = false;
+    const dest = Object.values(st.tiles).find((x) => hexDist(x, home) === 1 && open(x)
+      && Object.values(st.tiles).some((y) => hexDist(y, x) === 3 && hexDist(y, home) >= 3 && open(y)));
+    const spot = Object.values(st.tiles).find((y) => hexDist(y, dest) === 3 && hexDist(y, home) >= 3 && open(y));
+    g.spawnUnit(st, 'archer', 1, spot.q, spot.r);
+    g.drainEvents(st);
+    window.__game.refresh();
+    const rect = document.getElementById('board').getBoundingClientRect();
+    const k = rect.width / rnd.canvasSize(st).w;
+    const at = (t) => { const c = rnd.tileCenter(t.q, t.r); return { x: rect.left + c.x * k, y: rect.top + c.y * k }; };
+    const expect = g.exposureText(g.moveExposure(st, u, dest.q, dest.r));
+    return { unit: at(home), dest: at(dest), expect };
+  });
+  await page.mouse.click(expo.unit.x, expo.unit.y);
+  await page.mouse.move(expo.dest.x, expo.dest.y);
+  const expoTip = await page.textContent('#tooltip');
+  if (!expo.expect.includes('1 enemy can strike here next turn') || !expoTip.includes(expo.expect)) {
+    throw new Error(`exposure: expected ${expo.expect}, tooltip says ${expoTip}`);
+  }
+  await page.screenshot({ path: 'artifacts/screenshot-exposure.png' });
+  // a close-up of the badge at the end of the path, without the tooltip over it
+  await page.evaluate(() => { document.getElementById('tooltip').style.visibility = 'hidden'; });
+  await page.screenshot({ path: 'artifacts/screenshot-exposure-badge.png', clip: { x: Math.max(0, expo.dest.x - 90), y: Math.max(0, expo.dest.y - 70), width: 180, height: 140 } });
+  await page.evaluate(() => { document.getElementById('tooltip').style.visibility = ''; });
+
   if (errors.length) throw new Error(errors.join('\n'));
   console.log(`SMOKE OK – turn ${turn}, screenshots in artifacts/`);
 } catch (e) {
