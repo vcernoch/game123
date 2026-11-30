@@ -2,6 +2,16 @@
 
 Newest entry on top. Format: date – what was done – test status – questions for Vladimír.
 
+## 2026-11-30 – AI sieges (v0.61.0)
+- Same run as encirclement, so no extra version bump (v0.61.0).
+- Phase 28 (sieges), second task. The AI already stood next to garrisoned cities, but on whichever tile it reached first, so rings closed only by chance; and it didn't care about its own cities being encircled.
+- In `ai.js`: `siegeGoals` – for a melee unit within `SIEGE_DETOUR` (5) of a known, seen enemy city with a garrison (an empty one is simply taken) and not yet encircled: goals on `gateSpots` (the free tiles around the city that leave the fewest gaps once one more unit stands there – pure, tried on a shallow copy), or a hold goal on its own tile when it already stands next to the city. `reliefGoals` – near an own encircled city (`RELIEF_DETOUR` 5) the besiegers become attack goals and the free tiles around it move goals (w 1.4).
+- Why a bonus: every tile next to the garrison already scored 0 through the "enemy" goal, so plain goals changed nothing (verified: identical games). Goals may now carry a `bonus` added when the unit stands exactly where the goal wants it (`SIEGE_BONUS` 0.3 – just above the hills terrain bonus), which picks the right gate.
+- Balance: new AI vs the previous one (30 maps × both sides): 29 : 30, 1 stalemate – strength-neutral. AI-vs-AI (30 maps): rings 46 → 53, starvations 5 → 6.
+- No state structure change.
+- Tests: +2 logic (gate spots, pure; hold goal; a horseman picks the closing gate of two – fails without the bonus; no goals for archers, far units, unseen garrisons, empty and neutral cities, encircled cities; relief goals and a relief move breaking the ring).
+- Status: `npm run check` green (165 logic tests + smoke).
+
 ## 2026-11-30 – Encirclement (v0.61.0)
 - **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.61.0) is ahead of `main` (v0.37.0) – please merge it.
 - Starting state green (160 logic tests + smoke).

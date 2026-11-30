@@ -46,6 +46,7 @@ import { SEASONS, ROAD_COST } from '../src/rules.js';
 import { distance, key, neighbors } from '../src/hex.js';
 import { encirclers, cityEncircled, siegeGaps, siegeTurns, starveIn, siegeText, starveCities, turnHeal as turnHealS, healForecast as healForecastS, healText as healTextS } from '../src/game.js';
 import { SIEGE } from '../src/rules.js';
+import { siegeGoals, gateSpots, reliefGoals, SIEGE_GOAL, SIEGE_BONUS, SIEGE_DETOUR } from '../src/ai.js';
 import {
   RESOURCES, FORTIFY, TERRITORY, ECONOMY, UNIT_TYPES, TERRAIN, BUILDINGS, BUILDING_EFFECTS, RANKS, XP, FACTIONS, MAP_SIZES, RIVER, HAPPENINGS, FLANK, HIGH_GROUND, CHARGE, REPAIR,
   UPGRADES, UPGRADE, DISBAND, RUINS, EXPLORE, PILLAGE,
@@ -7701,4 +7702,61 @@ test('encirclement: the advisor tells how to break the ring around an own city',
   // no ring – no hint
   s.units.pop();
   assert.equal(adviseTurn(s, 0).find((t) => t.kind === 'siege'), undefined);
+});
+
+test('AI sieges: melee units head for the gate that closes the ring around a garrisoned city and hold it', () => {
+  const { s, city, ring } = siegeSetup(0);
+  const know = { sees: () => true, knows: () => true, all: true };
+  const garrison = spawnUnit(s, 'warrior', 0, city.q, city.r);
+  s.current = 1;
+  const a = spawnUnit(s, 'warrior', 1, ring[0].q, ring[0].r);
+  spawnUnit(s, 'warrior', 1, ring[1].q, ring[1].r);
+  // with two side by side at the gates, only the two tiles across close the ring
+  const before = JSON.stringify(s);
+  assert.deepEqual(gateSpots(s, city, 1).map((t) => key(t.q, t.r)), [3, 4].map((i) => key(ring[i].q, ring[i].r)));
+  assert.equal(JSON.stringify(s), before, 'pure');
+  // a unit next to the city holds its tile
+  assert.deepEqual(siegeGoals(s, a, know), [{ q: a.q, r: a.r, w: SIEGE_GOAL, bonus: SIEGE_BONUS, siege: true }]);
+  // a horseman behind the gates can step onto ring[2] or ring[3]: it takes the one that closes the ring
+  const behind = { q: ring[2].q + ring[3].q - city.q, r: ring[2].r + ring[3].r - city.r };
+  tileAt(s, behind.q, behind.r).terrain = 'plains';
+  const h = spawnUnit(s, 'horseman', 1, behind.q, behind.r);
+  h.movesLeft = unitMove(s, h); h.hasAttacked = false;
+  assert.deepEqual(siegeGoals(s, h, know).map((g) => key(g.q, g.r)), [3, 4].map((i) => key(ring[i].q, ring[i].r)));
+  moveTowardsGoal(s, h, new Map());
+  assert.equal(key(h.q, h.r), key(ring[3].q, ring[3].r));
+  assert.ok(cityEncircled(s, city), 'the ring is closed');
+  assert.deepEqual(siegeGoals(s, a, know), [], 'an encircled city needs no more besiegers');
+  // no siege goals for archers, far units, empty, unseen or neutral cities
+  s.units = s.units.filter((u) => u.id !== h.id);
+  const archer = spawnUnit(s, 'archer', 1, behind.q, behind.r);
+  assert.deepEqual(siegeGoals(s, archer, know), []);
+  const far = { ...a, q: city.q + SIEGE_DETOUR + 1, r: city.r };
+  assert.deepEqual(siegeGoals(s, far, know), []);
+  assert.deepEqual(siegeGoals(s, a, { ...know, sees: () => false }), [], 'a garrison in the fog is unknown');
+  s.units = s.units.filter((u) => u.id !== garrison.id);
+  assert.deepEqual(siegeGoals(s, a, know), [], 'an empty city is simply taken');
+  city.owner = null;
+  assert.deepEqual(siegeGoals(s, a, know), []);
+});
+
+test('AI sieges: units near an own encircled city go for the besiegers or a free gate and break the ring', () => {
+  const { s, city, ring } = siegeSetup(1);
+  const know = { sees: () => true, knows: () => true, all: true };
+  for (const i of [0, 2, 4]) spawnUnit(s, 'warrior', 0, ring[i].q, ring[i].r);
+  assert.ok(cityEncircled(s, city));
+  s.current = 1;
+  const out = { q: ring[3].q + ring[3].q - city.q, r: ring[3].r + ring[3].r - city.r };
+  tileAt(s, out.q, out.r).terrain = 'plains';
+  const r = spawnUnit(s, 'horseman', 1, out.q, out.r);
+  r.movesLeft = unitMove(s, r); r.hasAttacked = true; // can't strike: it must open a gate
+  const goals = reliefGoals(s, r, know);
+  assert.equal(goals.filter((g) => g.enemy).length, 3);
+  assert.deepEqual(goals.filter((g) => !g.enemy).map((g) => key(g.q, g.r)).sort(), [1, 3, 5].map((i) => key(ring[i].q, ring[i].r)).sort());
+  moveTowardsGoal(s, r, new Map());
+  assert.equal(distance(r, city), 1, 'it stands at a gate');
+  assert.equal(cityEncircled(s, city), false, 'the ring is broken');
+  // nothing to relieve far away or around a free city
+  assert.deepEqual(reliefGoals(s, { ...r, q: city.q + 7, r: city.r }, know), []);
+  assert.deepEqual(reliefGoals(s, r, know), []);
 });

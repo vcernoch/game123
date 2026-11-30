@@ -5,7 +5,7 @@ import {
   unitAt, getUnit, tileAt, fortify, difficultyOf, visibleTiles, exploredTiles, build, hasBuilding, unitCost, buildingCost, factionOf,
   threatTiles, cityAt, upgradeOptions, upgradeUnit, ruinBelieved, canPillage, pillage, isPillaged, repair, pillageTurnsLeft, territoryOwner,
   swapPartners, swapUnits, canBuildRoad, buildRoad, roadLinks, canFell, fellForest, canPlant, plantForest, canFarm, buildFarm, farmCities, growthRate, citySize, tradeTargets, cutsAt, cityUnrest,
-  focusOf, setFocus, citySieged, canLevy, levy, marchReach, forceMarch, canWithdraw, pursuitTile, perkOptions, learnPerk, frostBound, campSaves, bountyFor, restHp,
+  focusOf, setFocus, citySieged, siegeGaps, encirclers, cityEncircled, isPassable, canLevy, levy, marchReach, forceMarch, canWithdraw, pursuitTile, perkOptions, learnPerk, frostBound, campSaves, bountyFor, restHp,
 } from './game.js';
 import { UNIT_TYPES, TERRAIN, ROADWORK, TIMBER, PLANTING, FARMS, GROWTH, FOCUS, LEVY, FORCED_MARCH, PURSUIT, PERKS, SEASONS } from './rules.js';
 
@@ -530,11 +530,12 @@ export function goalsFor(state, unit, know = aiKnowledge(state, unit.owner)) {
   const goals = [...ruinGoals(state, unit, know), ...repairGoals(state, unit), ...timberGoals(state, unit, know)];
   if (UNIT_TYPES[unit.type].noCapture) return [...goals, ...exploreGoals(state, know)];
   goals.push(...farmGoals(state, unit, know), ...pillageGoals(state, unit, know), ...blockadeGoals(state, unit, know));
+  goals.push(...siegeGoals(state, unit, know), ...reliefGoals(state, unit, know));
   for (const c of state.cities) {
     if (c.owner !== unit.owner && know.knows(c.q, c.r)) goals.push({ q: c.q, r: c.r, w: (c.owner === null ? 1 : 1.3) + (citySize(c) - 1) * GROWTH.aiGoalBonus });
   }
   for (const u of state.units) if (u.owner !== unit.owner && know.sees(u.q, u.r)) goals.push({ q: u.q, r: u.r, w: 1.1, enemy: true });
-  return goals.some((g) => !g.ruin && !g.pillage && !g.repair && !g.blockade && !g.timber && !g.farm) ? goals : [...goals, ...exploreGoals(state, know)];
+  return goals.some((g) => !g.ruin && !g.pillage && !g.repair && !g.blockade && !g.timber && !g.farm && !g.siege) ? goals : [...goals, ...exploreGoals(state, know)];
 }
 
 // Winter camp: units that stayed put outside their land in winter fortify instead of losing HP to the frost.
@@ -586,6 +587,61 @@ export function blockadeGoals(state, unit, know) {
     .filter((t) => t.road && distance(t, unit) <= BLOCKADE_DETOUR && know.knows(t.q, t.r)
       && targets.some((x) => x.seen.has(key(t.q, t.r)) && cutsAt(state, x, t.q, t.r)))
     .map((t) => ({ q: t.q, r: t.r, w: 0.85, blockade: true }));
+}
+
+// Sieges: a known enemy city with a garrison the AI can see (an empty one is simply taken) is worth encircling.
+// Melee units close by get goals on the free tiles around it that leave the fewest gaps once they stand there
+// (so the ring closes with as few units as possible), and a unit already next to the city is asked to hold its
+// tile. A little above the city itself (1.3), and standing on such a tile earns SIEGE_BONUS – every tile next to
+// the garrison is already as good as any other for attacking it, so the bonus is what picks the right gate.
+export const SIEGE_DETOUR = 5; // tiles
+export const SIEGE_GOAL = 1.35;
+export const SIEGE_BONUS = 0.3;
+export function siegeGoals(state, unit, know) {
+  if (UNIT_TYPES[unit.type].range > 1) return [];
+  const goals = [];
+  for (const c of state.cities) {
+    if (c.owner === null || c.owner === unit.owner || distance(c, unit) > SIEGE_DETOUR || !know.sees(c.q, c.r)) continue;
+    const g = unitAt(state, c.q, c.r);
+    if (!g || g.owner !== c.owner || cityEncircled(state, c)) continue;
+    if (distance(c, unit) === 1) { goals.push({ q: unit.q, r: unit.r, w: SIEGE_GOAL, bonus: SIEGE_BONUS, siege: true }); continue; }
+    const spots = gateSpots(state, c, unit.owner);
+    for (const t of spots) goals.push({ q: t.q, r: t.r, w: SIEGE_GOAL, bonus: SIEGE_BONUS, siege: true });
+  }
+  return goals;
+}
+
+// The free tiles around an enemy city where one more unit of `me` would leave the fewest gaps in the ring
+// (ties all count). Pure – tries each tile on a shallow copy of the units.
+export function gateSpots(state, city, me) {
+  const free = neighbors(city.q, city.r).filter((n) => isPassable(state, n.q, n.r) && !unitAt(state, n.q, n.r));
+  let best = Infinity;
+  let spots = [];
+  for (const t of free) {
+    const view = { ...state, units: [...state.units, { id: -1, type: 'warrior', owner: me, q: t.q, r: t.r, hp: 1 }] };
+    const left = siegeGaps(view, city);
+    const score = left.encircled ? 0 : left.gaps.length + left.need;
+    if (score < best) { best = score; spots = [t]; } else if (score === best) spots.push(t);
+  }
+  return spots;
+}
+
+// Relief: the besiegers of an own encircled city and the free tiles around it draw nearby units (a step onto any
+// free tile next to the city opens a gate, striking a besieger may break the ring).
+export const RELIEF_DETOUR = 5; // tiles
+export const RELIEF_GOAL = 1.4;
+export function reliefGoals(state, unit, know) {
+  const goals = [];
+  for (const c of state.cities) {
+    if (c.owner !== unit.owner || distance(c, unit) > RELIEF_DETOUR) continue;
+    const ring = encirclers(state, c);
+    if (!ring.length) continue;
+    for (const e of ring) if (know.sees(e.q, e.r)) goals.push({ q: e.q, r: e.r, w: RELIEF_GOAL, enemy: true, relief: true });
+    for (const n of neighbors(c.q, c.r)) {
+      if (isPassable(state, n.q, n.r) && !unitAt(state, n.q, n.r)) goals.push({ q: n.q, r: n.r, w: RELIEF_GOAL, bonus: SIEGE_BONUS, relief: true });
+    }
+  }
+  return goals;
 }
 
 // Own pillaged resources close by that would stay out of use for a while are worth walking back to and repairing.
@@ -663,7 +719,7 @@ function evalPos(state, unit, q, r, goals, range, know) {
   for (const g of goals) {
     const d = distance({ q, r }, g);
     const wantDist = g.enemy ? range : 0;
-    const s = -Math.abs(d - wantDist) * g.w;
+    const s = -Math.abs(d - wantDist) * g.w + (d === wantDist && g.bonus ? g.bonus : 0);
     if (s > score) score = s;
   }
   const t = tileAt(state, q, r);
