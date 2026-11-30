@@ -39,6 +39,7 @@ function hexPath(ctx, cx, cy, size) {
 //          swaps: Set(unitId) of own units the selected unit can swap places with (while picking),
 //          inspired: Set(unitId) of own units inspired by the selected hero (small gold chevron badge),
 //          exposure: { q, r, kind, count } badge at the end of a move (see EXPOSURE),
+//          siegeSpots: [{ q, r }] the best gate tiles to encircle a selected enemy city (steel outline + chain link),
 //          restSpot: { q, r } the best tile in reach for a wounded selected unit to heal (green outline + cross),
 //          outlook: Map(unitId -> 'kill'|'win'|'even'|'lose'|'die') expected result of attacking that target,
 //          flankers: Set(unitId) of own units flanking the hovered target (marked with a small ⚔ badge),
@@ -115,6 +116,7 @@ export function render(ctx, state, view = {}) {
   if (view.path && view.path.length > 1) drawPath(ctx, view.path, view.pathTurns, view.pathFaint);
   if (view.exposure) drawExposureBadge(ctx, view.exposure);
   if (view.restSpot) drawRestSpot(ctx, view.restSpot);
+  for (const t of view.siegeSpots || []) drawGateSpot(ctx, t);
 
   // rally points of own cities: a dashed line to the selected city's flag (or the tile being picked)
   if (view.rallyLine && view.rallyLine.length > 1) drawRallyLine(ctx, view.rallyLine);
@@ -733,6 +735,36 @@ function drawRestSpot(ctx, spot) {
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(bx - w / 2, by - d, w, d * 2);
   ctx.fillRect(bx - d, by - w / 2, d * 2, w);
+  ctx.restore();
+}
+
+// Siege planner: a gate tile worth standing on – a dashed steel outline with a chain link badge at the top.
+function drawGateSpot(ctx, spot) {
+  const c = tileCenter(spot.q, spot.r);
+  ctx.save();
+  hexPath(ctx, c.x, c.y, HEX_SIZE - 3);
+  ctx.strokeStyle = '#d4d8e0';
+  ctx.lineWidth = 2.5;
+  ctx.setLineDash([5, 4]);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  const bx = c.x + HEX_SIZE * 0.5;
+  const by = c.y - HEX_SIZE * 0.5;
+  ctx.beginPath();
+  ctx.arc(bx, by, HEX_SIZE * 0.22, 0, Math.PI * 2);
+  ctx.fillStyle = '#3b4150';
+  ctx.fill();
+  ctx.strokeStyle = '#1a1a1a';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  // two interlocked links
+  ctx.strokeStyle = '#e6e9ef';
+  ctx.lineWidth = 1.6;
+  for (const dx of [-2.2, 2.2]) {
+    ctx.beginPath();
+    ctx.ellipse(bx + dx, by, 3, 1.9, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  }
   ctx.restore();
 }
 

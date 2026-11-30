@@ -44,7 +44,7 @@ import { seasonAt, seasonKind, seasonInfo, seasonStarted, riverCrossCost, frostL
 import { frostGoals, makeCamp } from '../src/ai.js';
 import { SEASONS, ROAD_COST } from '../src/rules.js';
 import { distance, key, neighbors } from '../src/hex.js';
-import { encirclers, cityEncircled, siegeGaps, siegeTurns, starveIn, siegeText, starveCities, turnHeal as turnHealS, healForecast as healForecastS, healText as healTextS } from '../src/game.js';
+import { encirclers, cityEncircled, siegeGaps, siegeTurns, starveIn, siegeText, starveCities, siegePlan, siegePlanText, gateSpots as gateSpotsG, turnHeal as turnHealS, healForecast as healForecastS, healText as healTextS } from '../src/game.js';
 import { SIEGE } from '../src/rules.js';
 import { siegeGoals, gateSpots, reliefGoals, SIEGE_GOAL, SIEGE_BONUS, SIEGE_DETOUR } from '../src/ai.js';
 import {
@@ -7759,4 +7759,54 @@ test('AI sieges: units near an own encircled city go for the besiegers or a free
   // nothing to relieve far away or around a free city
   assert.deepEqual(reliefGoals(s, { ...r, q: city.q + 7, r: city.r }, know), []);
   assert.deepEqual(reliefGoals(s, r, know), []);
+});
+
+test('siege planner: open gates, the best next tiles and a ring one unit short; fog; the advisor names a unit', () => {
+  const { s, city, ring } = siegeSetup(1);
+  s.current = 0;
+  spawnUnit(s, 'warrior', 1, city.q, city.r);
+  assert.equal(gateSpotsG, gateSpots, 'the AI and the planner share one function');
+  assert.equal(siegePlan(s, { ...city, owner: 0 }, 0), null, 'not for own cities');
+  assert.equal(siegePlan(s, { ...city, owner: null }, 0), null, 'nor neutral ones');
+  // nobody there: every gate open, three units missing
+  let plan = siegePlan(s, city, 0);
+  assert.equal(plan.at, 0);
+  assert.equal(plan.gaps.length, 6);
+  assert.equal(plan.need, SIEGE.minUnits);
+  assert.equal(plan.closing, false);
+  assert.equal(plan.spots.length, 6);
+  assert.match(siegePlanText(plan), /^Siege: 0 units of yours at the gates, 6 gate tiles still open – 3\+ around it/);
+  // two side by side: the two tiles across close it
+  spawnUnit(s, 'warrior', 0, ring[0].q, ring[0].r);
+  spawnUnit(s, 'warrior', 0, ring[1].q, ring[1].r);
+  plan = siegePlan(s, city, 0);
+  assert.equal(plan.at, 2);
+  assert.equal(plan.closing, true);
+  assert.deepEqual(plan.spots.map((t) => key(t.q, t.r)), [3, 4].map((i) => key(ring[i].q, ring[i].r)));
+  assert.equal(siegePlanText(plan), 'Siege: 2 units of yours at the gates – one more on a marked tile closes the ring');
+  // fog: a tile around the city out of sight – no plan
+  const vis = new Set(Object.keys(s.tiles));
+  assert.ok(siegePlan(s, city, 0, vis));
+  vis.delete(key(ring[5].q, ring[5].r));
+  assert.equal(siegePlan(s, city, 0, vis), null);
+  // the advisor: a unit that can reach a closing tile (not one already at the gates)
+  const far = { q: ring[3].q + ring[3].q - city.q, r: ring[3].r + ring[3].r - city.r };
+  tileAt(s, far.q, far.r).terrain = 'plains';
+  const h = spawnUnit(s, 'horseman', 0, far.q, far.r);
+  h.movesLeft = unitMove(s, h); h.hasAttacked = false;
+  for (const u of s.units.filter((x) => x.owner === 0 && x.id !== h.id)) u.movesLeft = 0;
+  const tip = adviseTurn(s, 0).find((t) => t.kind === 'ring');
+  assert.ok(tip);
+  assert.equal(tip.unitId, h.id);
+  assert.equal(tip.cityId, city.id);
+  assert.equal(tip.text, `Horseman can close the ring around ${city.name} – no gold and no healing for it, hunger in ${SIEGE.starve} turns.`);
+  // it does: the city is encircled and the plan is done
+  assert.ok(moveUnit(s, h.id, ring[3].q, ring[3].r));
+  assert.ok(cityEncircled(s, city));
+  plan = siegePlan(s, city, 0);
+  assert.deepEqual(plan, { encircled: true, at: 3, gaps: [], need: 0, spots: [], closing: false });
+  assert.equal(siegePlanText(plan), '');
+  assert.equal(adviseTurn(s, 0).find((t) => t.kind === 'ring'), undefined);
+  // every tile around taken by own units except one that a far unit can't reach: no hint
+  assert.equal(siegePlanText({ encircled: false, at: 5, gaps: [], need: 0, spots: [], closing: false }), 'Siege: 5 units of yours at the gates – no free gate tile left to close the ring');
 });

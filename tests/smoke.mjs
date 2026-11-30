@@ -1243,6 +1243,37 @@ try {
   await page.screenshot({ path: 'artifacts/screenshot-siege.png' });
   await page.keyboard.press('Escape');
 
+  // siege planner: two player units at the gates of a garrisoned AI city; selecting it marks the closing tiles
+  const gates = await page.evaluate(async () => {
+    const hex = await import('./src/hex.js');
+    const rnd = await import('./src/render.js');
+    const g = await import('./src/game.js');
+    window.__game.newGame(321, { fog: false, happenings: false });
+    const st = window.__game.getState();
+    const city = st.cities.find((c) => !c.capital && hex.neighbors(c.q, c.r).every((n) => st.tiles[hex.key(n.q, n.r)]
+      && !st.cities.some((x) => x.q === n.q && x.r === n.r)));
+    city.owner = 1;
+    const ring = hex.neighbors(city.q, city.r);
+    for (const n of ring) st.tiles[hex.key(n.q, n.r)].terrain = 'plains';
+    st.units = st.units.filter((u) => hex.distance(u, city) > 1);
+    g.spawnUnit(st, 'spearman', 1, city.q, city.r);
+    for (const i of [0, 1]) g.spawnUnit(st, 'warrior', 0, ring[i].q, ring[i].r);
+    g.drainEvents(st);
+    window.__game.refresh();
+    const rect = document.getElementById('board').getBoundingClientRect();
+    const k = rect.width / rnd.canvasSize(st).w;
+    const c = rnd.tileCenter(city.q, city.r);
+    return { at: { x: rect.left + c.x * k, y: rect.top + c.y * k } };
+  });
+  await page.mouse.click(gates.at.x, gates.at.y);
+  const planLine = await page.evaluate(() => document.querySelector('#info .siege-plan')?.textContent || '');
+  if (planLine !== '⛓ Siege: 2 units of yours at the gates – one more on a marked tile closes the ring') {
+    throw new Error(`siege planner: ${JSON.stringify(planLine)}`);
+  }
+  await page.mouse.move(5, 5); // no stale tooltip over the marks
+  await page.screenshot({ path: 'artifacts/screenshot-siege-plan.png' });
+  await page.keyboard.press('Escape');
+
   // pillage: a unit on the AI's gold mine plunders it with the panel button, another one on its horses with P
   const raid = await page.evaluate(async () => {
     const g = await import('./src/game.js');

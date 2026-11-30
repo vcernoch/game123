@@ -393,6 +393,7 @@ export const ADVISOR = {
     champion:   { icon: '🎖', order: 2.2 },
     frost:      { icon: '❄', order: 2.5 },
     capture:    { icon: '🏰', order: 3 },
+    ring:       { icon: '⛓', order: 3.5 },
     ruin:       { icon: '🏛', order: 4 },
     repair:     { icon: '🔧', order: 5 },
     raid:       { icon: '🔥', order: 5.1 },

@@ -7,7 +7,7 @@ import {
   upgradeOptions, upgradeUnit, canDisband, disbandRefund, disbandUnit, chargeReady, movesAfterAttack, pursuesInto,
   updateSightings, lastSeen, lastSeenAt, lastSeenText, armyOverview, ARMY_STATUS, ruinBelieved,
   canExplore, setExplore, canPillage, pillageKind, pillage, isPillaged, pillageTurnsLeft, canRepair, repair,
-  rallyPath, setRally, clearRally, swapPartners, swapUnits, canBuildRoad, buildRoad, canFell, fellForest, canPlant, plantForest, saplingRoundsLeft, canFarm, buildFarm, farmCities, timelineFor, adviseTurn, suggestRecruit, growthText, tradeText, tradeRoute, unrestText, siegeText, focusOf, focusText, setFocus, levy, levyProblem, setRecruitOrder, clearRecruitOrder, recruitOrderText, enemyTurnReplay,
+  rallyPath, setRally, clearRally, swapPartners, swapUnits, canBuildRoad, buildRoad, canFell, fellForest, canPlant, plantForest, saplingRoundsLeft, canFarm, buildFarm, farmCities, timelineFor, adviseTurn, suggestRecruit, growthText, tradeText, tradeRoute, unrestText, siegeText, siegePlan, siegePlanText, focusOf, focusText, setFocus, levy, levyProblem, setRecruitOrder, clearRecruitOrder, recruitOrderText, enemyTurnReplay,
   perkAttackMult, perkOptions, perkChoices, perkText, learnPerk, seasonInfo, seasonStarted, riverCrossCost, frostBound, frostLoss, harvestGold, winterCamp, campSaves, incomeLedger, lostText, sackRisk,
   attackOutlook, attackOutlooks, outlookText, moveExposure, exposureText, healForecast, healText, healAt, restSpot, restText,
 } from './game.js';
@@ -305,6 +305,7 @@ function drawBoard() {
     exposure: mine ? exposureView(u, paths) : null,
     enemyReach: reachView(u),
     restSpot: mine ? restView(u) : null,
+    siegeSpots: siegeView(),
     ...rallyView(),
   });
 }
@@ -335,6 +336,14 @@ function healLine(u) {
   if (u.owner !== 0 || state.winner !== null || frostBound(state, u)) return '';
   const text = healText(healForecast(state, u));
   return text ? `<p class="heal">${text}</p>` : '';
+}
+
+// Siege planner marks: the best gate tiles around a selected enemy city (null when there is nothing to plan).
+function siegeView() {
+  if (busy() || state.winner !== null || !selectedCityId) return null;
+  const city = state.cities.find((c) => c.id === selectedCityId);
+  const plan = city && siegePlan(state, city, 0, visibleTiles(state, 0));
+  return plan && plan.spots.length ? plan.spots : null;
 }
 
 // The best tile in reach for a wounded own unit to heal, as the player sees it (null when staying is as good).
@@ -477,6 +486,8 @@ function updateHud() {
       <p class="growth">${sizeText(city)}</p>`;
     if (city.owner === 0 && unrestText(state, city)) html += `<p class="unrest">✊ ${unrestText(state, city)}</p>`;
     if (siegeShown(city)) html += `<p class="siege">⛓ ${siegeText(state, city)}</p>`;
+    const plan = siegePlanText(siegePlan(state, city, 0, visibleTiles(state, 0)));
+    if (plan) html += `<p class="siege-plan">⛓ ${plan}</p>`;
     if (city.owner === 0) html += `<p class="trade ${tradeRoute(state, city)}">🛤 ${tradeText(state, city)}</p>`;
     if (city.owner === 0 && harvestGold(state, city)) html += `<p class="harvest">🍂 Autumn harvest: +${harvestGold(state, city)} gold</p>`;
     if (city.owner === 0 && (state.current !== 0 || busy())) html += `<p class="focus">${focusText(city)}</p>`;

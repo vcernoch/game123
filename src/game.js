@@ -973,6 +973,47 @@ export function siegeGaps(state, city) {
   return { gaps: encircled ? [] : gaps, need: Math.max(0, SIEGE.minUnits - ring.length), encircled };
 }
 
+// The free tiles around a foreign city where one more unit of `me` would leave the fewest gaps in the ring (ties
+// all count; a tile that closes the ring beats everything). Pure – tries each tile on a shallow copy of the units.
+export function gateSpots(state, city, me) {
+  const free = neighbors(city.q, city.r).filter((n) => isPassable(state, n.q, n.r) && !unitAt(state, n.q, n.r));
+  let best = Infinity;
+  let spots = [];
+  for (const t of free) {
+    const view = { ...state, units: [...state.units, { id: -1, type: 'warrior', owner: me, q: t.q, r: t.r, hp: 1 }] };
+    const left = siegeGaps(view, city);
+    const score = left.encircled ? 0 : left.gaps.length + left.need;
+    if (score < best) { best = score; spots = [t]; } else if (score === best) spots.push(t);
+  }
+  return spots;
+}
+
+// Siege planner for `player` looking at an enemy city: { encircled, at, gaps, need, spots, closing } – own units
+// standing next to it, open gate tiles, units still missing, the best tiles for the next unit (gateSpots) and
+// whether one more unit there closes the ring. null for an own or neutral city, or when a tile around it is out
+// of the player's sight (`visible` = Set of keys; null = sees all), so the fog keeps its secrets.
+export function siegePlan(state, city, player, visible = null) {
+  if (city.owner === null || city.owner === player) return null;
+  const around = neighbors(city.q, city.r).filter((n) => state.tiles[key(n.q, n.r)]);
+  if (visible && ![city, ...around].every((t) => visible.has(key(t.q, t.r)))) return null;
+  const at = around.filter((n) => { const u = unitAt(state, n.q, n.r); return u && u.owner === player; }).length;
+  const { gaps, need, encircled } = siegeGaps(state, city);
+  if (encircled) return { encircled, at, gaps: [], need: 0, spots: [], closing: false };
+  const spots = gateSpots(state, city, player);
+  const closing = spots.length > 0 && cityEncircled({ ...state, units: [...state.units, { id: -1, type: 'warrior', owner: player, q: spots[0].q, r: spots[0].r, hp: 1 }] }, city);
+  return { encircled, at, gaps, need, spots, closing };
+}
+
+// Siege planner line for the city panel ('' when there is nothing to plan – no plan, or already encircled).
+export function siegePlanText(plan) {
+  if (!plan || plan.encircled) return '';
+  const at = `${plan.at} unit${plan.at === 1 ? '' : 's'} of yours at the gates`;
+  if (plan.closing) return `Siege: ${at} – one more on a marked tile closes the ring`;
+  if (!plan.spots.length) return `Siege: ${at} – no free gate tile left to close the ring`;
+  const open = plan.gaps.length ? `, ${plan.gaps.length} gate tile${plan.gaps.length === 1 ? '' : 's'} still open` : '';
+  return `Siege: ${at}${open} – ${SIEGE.minUnits}+ around it with every gate covered encircle it (no gold, no healing, hunger); marked tiles are the best next step`;
+}
+
 // Owner's turns the ring has held so far (0 = none counted yet).
 export function siegeTurns(city) {
   return Number.isInteger(city.siege) && city.siege > 0 ? city.siege : 0;
@@ -3834,6 +3875,19 @@ export function adviseTurn(state, player) {
         add('capture', `${unitTitle(u)} can capture ${c.name} this turn.`, u, { unitId: u.id });
         break capture;
       }
+    }
+  }
+
+  // an enemy city one unit short of a ring that a unit of the player (not already at its gates) can complete now
+  ring: for (const c of state.cities.filter((x) => x.owner !== null && x.owner !== player).sort((a, b) => a.id - b.id)) {
+    const plan = siegePlan(state, c, player, visible);
+    if (!plan || !plan.closing) continue;
+    for (const u of mine.filter((x) => distance(x, c) > 1)) {
+      const spot = plan.spots.find((t) => moves.get(u.id)?.has(key(t.q, t.r)));
+      if (!spot) continue;
+      add('ring', `${unitTitle(u)} can close the ring around ${c.name} – no gold and no healing for it, hunger in ${SIEGE.starve} turns.`,
+        u, { unitId: u.id, cityId: c.id });
+      break ring;
     }
   }
 

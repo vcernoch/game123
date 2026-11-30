@@ -2,6 +2,16 @@
 
 Newest entry on top. Format: date – what was done – test status – questions for Vladimír.
 
+## 2026-11-30 – Siege planner (v0.61.0)
+- Same run as encirclement, so no extra version bump (v0.61.0).
+- Phase 28 (sieges), third task. The ring rule (3 units, every gate covered) is easy to state but hard to see on the map – which tile does the next unit need? Now the game shows it.
+- In `game.js`: `gateSpots` moved here from `ai.js` (the AI re-exports it, so both use the same answer); `siegePlan(state, city, player, visible)` → `{ encircled, at, gaps, need, spots, closing }`, null for own/neutral cities or when any tile around the city is out of sight (so a gap in the fog isn't given away); `siegePlanText`.
+- Advisor: new `ring` hint (⛓, after capture): a unit of the player not yet at the gates that can reach a tile closing a ring one unit short.
+- UI: selecting an enemy city draws a dashed steel outline with a chain badge on the best next tiles; the city panel line "⛓ Siege: 2 units of yours at the gates – one more on a marked tile closes the ring" (or how many gates are still open); help text.
+- No AI change. No state structure change.
+- Tests: +1 logic (plan for nobody / two side by side / closed, own and neutral cities, fog, texts, the advisor names a far horseman and the ring closes when it moves there, no hint afterwards). Smoke test: two warriors at the gates of a garrisoned AI city, the panel line after selecting it (`artifacts/screenshot-siege-plan.png`).
+- Status: `npm run check` green (166 logic tests + smoke).
+
 ## 2026-11-30 – AI sieges (v0.61.0)
 - Same run as encirclement, so no extra version bump (v0.61.0).
 - Phase 28 (sieges), second task. The AI already stood next to garrisoned cities, but on whichever tile it reached first, so rings closed only by chance; and it didn't care about its own cities being encircled.

@@ -158,7 +158,7 @@ Check off `[x]` when done. Add new ideas to the end of the relevant phase or to 
 ## Phase 28 – sieges (own improvements)
 - [x] Encirclement (⛓): 3+ enemy units next to a city with every other passable tile around it next to one of them close the ring (an own unit on any tile around keeps a gate open) – the city pays no gold, its garrison doesn't heal, and every 3 of its owner's turns in the ring it starves a size (not below 1); chains on the map, city panel, tooltip, treasury, banner, advisor tells how to break it
 - [x] AI sieges: AI melee units near a garrisoned enemy city head for the gate tiles that close the ring soonest and hold them; units near an own encircled city go for the besiegers or step onto a free gate
-- [ ] Siege planner: selecting an enemy city shows the gate tiles still open and how many more units the ring needs; the advisor points at a ring one unit short
+- [x] Siege planner: selecting an enemy city (with every tile around it in sight) marks the gate tiles that bring the ring closest to closing (steel outline, chain badge), the city panel counts your units at the gates; the advisor names a unit that can close a ring one unit short
 
 ## Ideas (unordered)
 - Diplomacy with multiple AIs

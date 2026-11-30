@@ -5,8 +5,9 @@ import {
   unitAt, getUnit, tileAt, fortify, difficultyOf, visibleTiles, exploredTiles, build, hasBuilding, unitCost, buildingCost, factionOf,
   threatTiles, cityAt, upgradeOptions, upgradeUnit, ruinBelieved, canPillage, pillage, isPillaged, repair, pillageTurnsLeft, territoryOwner,
   swapPartners, swapUnits, canBuildRoad, buildRoad, roadLinks, canFell, fellForest, canPlant, plantForest, canFarm, buildFarm, farmCities, growthRate, citySize, tradeTargets, cutsAt, cityUnrest,
-  focusOf, setFocus, citySieged, siegeGaps, encirclers, cityEncircled, isPassable, canLevy, levy, marchReach, forceMarch, canWithdraw, pursuitTile, perkOptions, learnPerk, frostBound, campSaves, bountyFor, restHp,
+  focusOf, setFocus, citySieged, gateSpots, encirclers, cityEncircled, isPassable, canLevy, levy, marchReach, forceMarch, canWithdraw, pursuitTile, perkOptions, learnPerk, frostBound, campSaves, bountyFor, restHp,
 } from './game.js';
+export { gateSpots }; // the siege planner shares it with the player's view
 import { UNIT_TYPES, TERRAIN, ROADWORK, TIMBER, PLANTING, FARMS, GROWTH, FOCUS, LEVY, FORCED_MARCH, PURSUIT, PERKS, SEASONS } from './rules.js';
 
 // What the AI knows about the map. On hard it sees everything, otherwise only what it has explored and sees.
@@ -609,21 +610,6 @@ export function siegeGoals(state, unit, know) {
     for (const t of spots) goals.push({ q: t.q, r: t.r, w: SIEGE_GOAL, bonus: SIEGE_BONUS, siege: true });
   }
   return goals;
-}
-
-// The free tiles around an enemy city where one more unit of `me` would leave the fewest gaps in the ring
-// (ties all count). Pure – tries each tile on a shallow copy of the units.
-export function gateSpots(state, city, me) {
-  const free = neighbors(city.q, city.r).filter((n) => isPassable(state, n.q, n.r) && !unitAt(state, n.q, n.r));
-  let best = Infinity;
-  let spots = [];
-  for (const t of free) {
-    const view = { ...state, units: [...state.units, { id: -1, type: 'warrior', owner: me, q: t.q, r: t.r, hp: 1 }] };
-    const left = siegeGaps(view, city);
-    const score = left.encircled ? 0 : left.gaps.length + left.need;
-    if (score < best) { best = score; spots = [t]; } else if (score === best) spots.push(t);
-  }
-  return spots;
 }
 
 // Relief: the besiegers of an own encircled city and the free tiles around it draw nearby units (a step onto any
