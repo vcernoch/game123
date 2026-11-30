@@ -221,6 +221,9 @@ export const MAP_SIZES = {
 // Water is never territory. A unit resting in its own territory (not in a city) heals `healIdle`.
 export const TERRITORY = { radius: 2, healIdle: 2 };
 
+// Healing forecast in the unit panel: how many own turns of rest ahead are looked at (longer = "not soon").
+export const HEAL_FORECAST = { limit: 12 };
+
 // Map resources on tiles near cities. They only count inside a city's territory, for that city.
 // gold: extra income; horses: cheaper horsemen recruited in that city.
 export const RESOURCES = {

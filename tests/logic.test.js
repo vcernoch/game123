@@ -7237,3 +7237,74 @@ test('enemy reach: next-turn moves and strikes of a visible enemy, threatened un
   }
   assert.ok(checked > 0, 'some enemy was seen');
 });
+
+test('healing forecast: HP change at the end of the turn and turns to full where the unit rests; moves, cities, frost, medic', async () => {
+  const { turnHeal, healAt, healForecast, healText } = await import('../src/game.js');
+  const s = createGame({ seed: 1, fog: false, happenings: false });
+  s.units = [];
+  const tiles = Object.values(s.tiles).filter((t) => TERRAIN[t.terrain].passable && !cityAt(s, t.q, t.r));
+  const capital = s.cities.find((c) => c.owner === 0 && c.capital) || s.cities.find((c) => c.owner === 0);
+  const home = tiles.filter((t) => territoryOwner(s, t.q, t.r) === 0 && distance(t, capital) >= 2);
+  const outside = tiles.filter((t) => territoryOwner(s, t.q, t.r) === undefined);
+  const inCity = spawnUnit(s, 'warrior', 0, capital.q, capital.r);
+  const rest = spawnUnit(s, 'warrior', 0, home[0].q, home[0].r);
+  const walked = spawnUnit(s, 'warrior', 0, home.find((t) => distance(t, home[0]) >= 3).q, home.find((t) => distance(t, home[0]) >= 3).r);
+  const wild = spawnUnit(s, 'warrior', 0, outside[0].q, outside[0].r);
+  for (const u of s.units) { u.hp = 2; u.moved = false; }
+  walked.moved = true;
+  const before = JSON.stringify(s);
+  const fc = healForecast(s, inCity);
+  assert.equal(JSON.stringify(s), before, 'pure');
+  assert.deepEqual(fc, { now: cityHeal(capital), turns: Math.ceil(8 / cityHeal(capital)), hp: 2 + cityHeal(capital), max: 10, reason: null });
+  assert.deepEqual(healForecast(s, rest), { now: 2, turns: 4, hp: 4, max: 10, reason: null });
+  assert.deepEqual(healForecast(s, walked), { now: 0, turns: 5, hp: 2, max: 10, reason: 'moved' }, 'no healing this turn, then +2 a turn');
+  assert.deepEqual(healForecast(s, wild), { now: 1, turns: 8, hp: 3, max: 10, reason: null });
+  assert.equal(healText(healForecast(s, rest)), '✚ +2 HP at the end of the turn · fully healed in 4 turns if it rests here');
+  assert.match(healText(healForecast(s, walked)), /^✚ no healing this turn \(it moved; an own city heals even after a move\)/);
+  // the forecast agrees with what really happens turn by turn
+  const expect = Object.fromEntries(s.units.map((u) => [u.id, healForecast(s, u)]));
+  for (let i = 1; i <= 8; i++) {
+    endTurn(s); endTurn(s);
+    for (const u of s.units) {
+      if (i === 1) assert.equal(u.hp, expect[u.id].hp, `hp after the first turn (${u.id})`);
+      if (i === expect[u.id].turns) assert.equal(u.hp, 10, `full exactly after ${i} turns (${u.id})`);
+      if (i < expect[u.id].turns) assert.ok(u.hp < 10, `not full before (${u.id})`);
+    }
+  }
+  assert.equal(healText(healForecast(s, rest)), '', 'healthy: nothing to say');
+  assert.equal(healForecast(s, rest).turns, 0);
+  // a medic next to it adds +1; one turn to full gets its own wording
+  rest.hp = 7; rest.moved = false;
+  const medic = spawnUnit(s, 'warrior', 0, ...(() => { const n = home.find((t) => distance(t, rest) === 1 && !unitAt(s, t.q, t.r)); return [n.q, n.r]; })());
+  medic.perks = ['medic'];
+  assert.equal(healForecast(s, rest).now, 3);
+  assert.equal(healText(healForecast(s, rest)), '✚ +3 HP at the end of the turn · fully healed after this turn');
+  assert.equal(turnHeal(s, rest).heal, 3);
+  // healAt: walking into the own city still heals there, walking to a plain tile doesn't; staying is turnHeal
+  assert.equal(healAt(s, rest, capital.q, capital.r).heal, cityHeal(capital) + 0, 'the medic is too far from the city');
+  const plain = home.find((t) => !unitAt(s, t.q, t.r) && distance(t, medic) >= 2);
+  assert.equal(healAt(s, rest, plain.q, plain.r).heal, 0);
+  assert.deepEqual(healAt(s, rest, rest.q, rest.r), turnHeal(s, rest));
+  // winter outside home: frost instead of healing, a winter camp only stops the frost
+  const w = createGame({ seed: 1, fog: false, happenings: false });
+  w.units = [];
+  const cold = spawnUnit(w, 'warrior', 0, outside[1].q, outside[1].r);
+  cold.hp = 5; cold.moved = false;
+  w.turn = 10; // first round of winter
+  let f = healForecast(w, cold);
+  assert.equal(f.now, -1);
+  assert.equal(f.reason, 'frost');
+  assert.equal(healText(f).startsWith('✚ −1 HP at the end of the turn'), true);
+  assert.equal(f.turns, 11, 'three winter turns down to 2 HP, then +1 a turn from spring');
+  assert.equal(healForecast(w, cold, 6).turns, null, 'beyond the look-ahead');
+  assert.equal(healText(healForecast(w, cold, 6)), '✚ −1 HP at the end of the turn');
+  cold.fortified = true;
+  f = healForecast(w, cold);
+  assert.equal(f.now, 0);
+  assert.equal(healText(f), '✚ no healing in the winter outside your territory · fully healed in 8 turns if it rests here');
+  // in the last round of autumn the first turn still heals, then winter stops it
+  w.turn = 9; cold.fortified = false;
+  f = healForecast(w, cold);
+  assert.equal(f.now, 1);
+  assert.equal(f.turns, 11, '6, then winter 5-4-3, then +1 a turn');
+});

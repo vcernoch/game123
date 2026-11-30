@@ -149,5 +149,8 @@ Check off `[x]` when done. Add new ideas to the end of the relevant phase or to 
 - [x] Move exposure: the end of a move this turn carries a badge – green ✓ when no visible enemy could strike the unit there next turn, orange with the number of enemies (and known enemy walls) that could, red when together they could destroy it; the move tooltip and the touch confirmation sum up the damage (fortification is lost by moving)
 - [x] Enemy reach: clicking a visible enemy unit shows its next turn – orange tiles it could move to with full movement, a dashed red edge on tiles it could only strike, a red dashed ring on own units it could attack; the unit panel (👣) lists them with the preview damage ("could fall") and own cities it could walk into; only explored land
 
+## Phase 27 – recovery (own improvements)
+- [x] Healing forecast (✚): a wounded own unit's panel says what the end of the turn does to its HP where it stands (heal, medic, no healing after a move, winter frost) and in how many turns of rest it is whole again (seasons counted round by round); the move tooltip and touch confirmation say when the target tile heals it (an own city heals even after a move) or when the frost bites there
+
 ## Ideas (unordered)
 - Diplomacy with multiple AIs

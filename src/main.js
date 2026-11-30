@@ -9,7 +9,7 @@ import {
   canExplore, setExplore, canPillage, pillageKind, pillage, isPillaged, pillageTurnsLeft, canRepair, repair,
   rallyPath, setRally, clearRally, swapPartners, swapUnits, canBuildRoad, buildRoad, canFell, fellForest, canPlant, plantForest, saplingRoundsLeft, canFarm, buildFarm, farmCities, timelineFor, adviseTurn, suggestRecruit, growthText, tradeText, tradeRoute, unrestText, focusOf, focusText, setFocus, levy, levyProblem, setRecruitOrder, clearRecruitOrder, recruitOrderText, enemyTurnReplay,
   perkAttackMult, perkOptions, perkChoices, perkText, learnPerk, seasonInfo, seasonStarted, riverCrossCost, frostBound, frostLoss, harvestGold, winterCamp, campSaves, incomeLedger, lostText, sackRisk,
-  attackOutlook, attackOutlooks, outlookText, moveExposure, exposureText,
+  attackOutlook, attackOutlooks, outlookText, moveExposure, exposureText, healForecast, healText, healAt,
 } from './game.js';
 import { createAnimator } from './anim.js';
 import { decideTap } from './input.js';
@@ -328,6 +328,21 @@ function frostLine(u) {
   return `<p class="frost">❄ Winter outside your territory: no healing${loss ? `, −${loss} HP at the end of the turn` : ''} – bring it home${campSaves(state, u) ? ' or fortify it (winter camp)' : ''}</p>`;
 }
 
+// Unit panel line for a wounded own unit: what the end of the turn heals and when it is whole again.
+// (Out in the winter the frost line says it instead.)
+function healLine(u) {
+  if (u.owner !== 0 || state.winner !== null || frostBound(state, u)) return '';
+  const text = healText(healForecast(state, u));
+  return text ? `<p class="heal">${text}</p>` : '';
+}
+
+// Move tooltip / touch confirmation line for a wounded unit: healing (an own city) or frost on the target tile.
+function healMoveText(u, q, r) {
+  const h = healAt(state, u, q, r);
+  if (h.frost) return `❄ −${h.frost} HP frost here at the end of the turn`;
+  return h.heal && u.hp < UNIT_TYPES[u.type].hp ? `✚ heals +${Math.min(h.heal, UNIT_TYPES[u.type].hp - u.hp)} HP here at the end of the turn` : '';
+}
+
 // The start-of-turn banner line for a season that began this round.
 function seasonNews() {
   if (!seasonStarted(state)) return [];
@@ -353,7 +368,7 @@ function updateHud() {
     html += `<h3>${u.name ? `<span class="hero">${esc(u.name)}</span> ` : ''}${t.name} <span class="tag" style="background:${PLAYERS[u.owner].color}">${PLAYERS[u.owner].name}</span></h3>
       <p>HP ${u.hp}/${t.hp} · Attack ${fmt(t.atk * rankMult(u) * perkAttackMult(u))} · Defense ${fmt(t.def * rankMult(u))} · Range ${t.range}</p>
       <p>Move ${fmt(u.movesLeft)}/${unitMove(state, u)}${u.fortified ? '' : u.hasAttacked ? (u.movesLeft > 0 ? ' · already attacked' : ' · done for this turn') : ''}${chargeReady(state, u) ? ` · <span class="charge">charge ready (+${Math.round(CHARGE.atkBonus * 100)} %)</span>` : ''}</p>
-      <p>${rankLine(u)}</p>${perkText(u) ? `<p class="perks">Perks: ${perkText(u)}</p>` : ''}${inspireLine(u)}${bountyLine(u)}${outlookLine(u)}${reachLine(u)}${frostLine(u)}${t.desc ? `<p class="hint">${t.desc}</p>` : ''}`;
+      <p>${rankLine(u)}</p>${perkText(u) ? `<p class="perks">Perks: ${perkText(u)}</p>` : ''}${inspireLine(u)}${bountyLine(u)}${outlookLine(u)}${reachLine(u)}${healLine(u)}${frostLine(u)}${t.desc ? `<p class="hint">${t.desc}</p>` : ''}`;
     if (u.owner === 0 && !busy() && state.current === 0 && perkChoices(u)) html += perkPanel(u);
     if (u.goto && u.owner === 0) {
       const r = planRoute(state, u, u.goto.q, u.goto.r);
@@ -540,7 +555,7 @@ function updateHud() {
       const far = !reachable(state, u).has(key(pending.q, pending.r)) && planRoute(state, u, pending.q, pending.r);
       html += far
         ? `<p class="confirm">Tap the target again to send the unit there (${far.turns} turns).</p>`
-        : `<p class="confirm">${exposureText(exposureAt(u, pending.q, pending.r))}.<br>Tap the target again to confirm the move.</p>`;
+        : `<p class="confirm">${exposureText(exposureAt(u, pending.q, pending.r))}.${healMoveText(u, pending.q, pending.r) ? `<br>${healMoveText(u, pending.q, pending.r)}.` : ''}<br>Tap the target again to confirm the move.</p>`;
     }
   }
   if (!html) {
@@ -961,6 +976,8 @@ function showTooltip(ev, hex) {
     const lines = [];
     if (zocTiles(state, sel.owner).has(key(hex.q, hex.r))) lines.push('Enemy zone of control – the move ends here');
     lines.push(exposureText(exposureAt(sel, hex.q, hex.r)));
+    const heal = healMoveText(sel, hex.q, hex.r);
+    if (heal) lines.push(heal);
     tip.textContent = lines.join('\n');
     placeTip(tip, ev);
   } else if (hex && cityAt(state, hex.q, hex.r) && exploredTiles(state, 0).has(key(hex.q, hex.r))) {

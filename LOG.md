@@ -2,6 +2,17 @@
 
 Newest entry on top. Format: date – what was done – test status – questions for Vladimír.
 
+## 2026-11-30 – Healing forecast (v0.59.0)
+- **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.59.0) is ahead of `main` (v0.37.0) – please merge it.
+- Starting state green (157 logic tests + smoke).
+- Phase 26 was done, so a new Phase 27 (recovery), own improvement. Healing has many rules by now (city +3, infirmary, own territory +2, elsewhere +1, nothing after a move except in an own city, medic perk, winter frost, winter camp), and the player had to know them all to plan where a wounded unit should rest. Now the game tells.
+- `HEAL_FORECAST` in `rules.js` (`limit` 12 turns of look-ahead). In `game.js`: `turnHeal(state, unit)` → `{ heal, frost, hp }` – the end-of-turn healing, now the single source `endTurn` uses (behaviour unchanged); `healAt(state, unit, q, r)` – the same after moving to a tile (moved, no longer fortified; pure, shallow view); `healForecast(state, unit)` → `{ now, turns, hp, max, reason }` – this turn's change and the own turns of rest until full HP (each turn in its own round, so a coming winter counts; null beyond the look-ahead); `healText`.
+- UI: green "✚ +2 HP at the end of the turn · fully healed in 3 turns if it rests here" line in the panel of a wounded own unit (the winter frost line replaces it outside home; nothing after the game), "✚ heals +3 HP here at the end of the turn" / "❄ −1 HP frost here …" in the move tooltip and the touch confirmation, help text.
+- It ignores enemies (an attack or plague can change it) – it is a plan for resting.
+- No AI change. No state structure change (`state.version` stays 38).
+- Tests: +1 logic (city, territory, moved, outside home with exact numbers; pure; the forecast matches real end turns – HP after the first turn and full exactly at the forecast turn; medic +1 and the one-turn wording; `healAt` into a city vs. a plain tile; winter frost, look-ahead limit, winter camp, autumn into winter). Smoke test: a wounded warrior next to the capital shows the forecast in the panel and hovering the capital says it heals there (`artifacts/screenshot-heal.png`).
+- Status: `npm run check` green (158 logic tests + smoke).
+
 ## 2026-11-30 – Enemy reach (v0.58.0)
 - **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.58.0) is ahead of `main` (v0.37.0) – please merge it.
 - Starting state green (156 logic tests + smoke).

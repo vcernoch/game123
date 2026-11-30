@@ -1917,6 +1917,44 @@ try {
   }
   await page.screenshot({ path: 'artifacts/screenshot-reach.png' });
 
+  // healing forecast: a wounded warrior next to the capital tells how it heals; hovering the capital says it heals there
+  const healing = await page.evaluate(async () => {
+    const g = await import('./src/game.js');
+    const rnd = await import('./src/render.js');
+    window.__game.newGame(31, { fog: false, happenings: false });
+    const st = window.__game.getState();
+    st.units = [];
+    const cap = st.cities.find((c) => c.capital && c.owner === 0);
+    const hexDist = (a, b) => Math.max(Math.abs(a.q - b.q), Math.abs(a.r - b.r), Math.abs(a.q + a.r - b.q - b.r));
+    const home = Object.values(st.tiles).find((x) => hexDist(x, cap) === 1 && g.isFree(st, x.q, x.r));
+    home.terrain = 'plains';
+    const u = g.spawnUnit(st, 'warrior', 0, home.q, home.r);
+    u.hp = 4; u.movesLeft = 2; u.hasAttacked = false; u.moved = false;
+    g.drainEvents(st);
+    window.__game.refresh();
+    window.__healSpot = { home, cap };
+    return { expect: g.healText(g.healForecast(st, u)), capHeal: g.healAt(st, u, cap.q, cap.r).heal };
+  });
+  // the panels above re-laid out – let the page settle before measuring the tiles on screen
+  await page.waitForTimeout(400);
+  Object.assign(healing, await page.evaluate(async () => {
+    const rnd = await import('./src/render.js');
+    const st = window.__game.getState();
+    const rect = document.getElementById('board').getBoundingClientRect();
+    const k = rect.width / rnd.canvasSize(st).w;
+    const at = (t) => { const c = rnd.tileCenter(t.q, t.r); return { x: rect.left + c.x * k, y: rect.top + c.y * k }; };
+    return { unit: at(window.__healSpot.home), cap: at(window.__healSpot.cap) };
+  }));
+  await page.mouse.click(healing.unit.x, healing.unit.y);
+  await page.mouse.move(healing.cap.x, healing.cap.y);
+  const healInfo = await page.textContent('#info');
+  const healTip = await page.textContent('#tooltip');
+  if (!healing.expect.startsWith('✚ +2 HP') || !healInfo.includes(healing.expect)
+    || !healTip.includes(`✚ heals +${healing.capHeal} HP here at the end of the turn`)) {
+    throw new Error(`healing forecast: panel "${healInfo}", tooltip "${healTip}", expected "${healing.expect}"`);
+  }
+  await page.screenshot({ path: 'artifacts/screenshot-heal.png' });
+
   if (errors.length) throw new Error(errors.join('\n'));
   console.log(`SMOKE OK – turn ${turn}, screenshots in artifacts/`);
 } catch (e) {

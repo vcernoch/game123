@@ -4,7 +4,7 @@ import { generateMap, hasRiverEdge } from './map.js';
 import {
   TERRAIN, UNIT_TYPES, PLAYERS, ECONOMY, VISION, DIFFICULTY, BUILDINGS, BUILDING_EFFECTS, RANKS, XP, ROAD_COST, RIVER, FLANK, HIGH_GROUND, CHARGE, SKIRMISH, PURSUIT, INSPIRE,
   FACTIONS, NO_FACTION, MAP_SIZES, HAPPENINGS, FORTIFY, TERRITORY, RESOURCES,
-  UPGRADES, UPGRADE, DISBAND, SIGHTINGS, RUINS, EXPLORE, PILLAGE, SACK, BOUNTY, REPAIR, ROADWORK, TIMBER, PLANTING, FARMS, SENTRY, VOLLEY, FORCED_MARCH, ANIM_SPEEDS, HEROES, MILESTONES, ADVISOR, GROWTH, TRADE, UNREST, FOCUS, LEVY, PERKS, SEASONS, LEDGER, OUTLOOK, EXPOSURE,
+  UPGRADES, UPGRADE, DISBAND, SIGHTINGS, RUINS, EXPLORE, PILLAGE, SACK, BOUNTY, REPAIR, ROADWORK, TIMBER, PLANTING, FARMS, SENTRY, VOLLEY, FORCED_MARCH, ANIM_SPEEDS, HEROES, MILESTONES, ADVISOR, GROWTH, TRADE, UNREST, FOCUS, LEVY, PERKS, SEASONS, LEDGER, OUTLOOK, EXPOSURE, HEAL_FORECAST,
 } from './rules.js';
 import { createRng } from './rng.js';
 
@@ -1811,6 +1811,70 @@ export function medicBonus(state, unit) {
   return medic ? PERKS.kinds.medic.heal : 0;
 }
 
+// ---------- healing forecast ----------
+// What the end of its owner's turn does to the unit's HP where it stands now (with its current `moved` flag):
+// { heal, frost, hp } – `heal` already includes a medic, `hp` is the HP afterwards. endTurn uses exactly this.
+export function turnHeal(state, u) {
+  const city = cityAt(state, u.q, u.r);
+  const restHeal = territoryOwner(state, u.q, u.r) === u.owner ? TERRITORY.healIdle : ECONOMY.healIdle;
+  const frost = frostLoss(state, u);
+  const base = frostBound(state, u) ? 0 : city && city.owner === u.owner ? cityHeal(city) : u.moved ? 0 : restHeal;
+  const heal = base > 0 ? base + medicBonus(state, u) : 0;
+  const max = UNIT_TYPES[u.type].hp;
+  return { heal, frost, hp: Math.min(max, u.hp + heal) - frost };
+}
+
+// The same for the unit standing on (q, r) at the end of this turn – after moving there (moved, no longer
+// fortified) unless it is the tile it stands on. Pure: works on a shallow view of the state.
+export function healAt(state, unit, q, r) {
+  const stays = unit.q === q && unit.r === r;
+  const u = stays ? unit : { ...unit, q, r, moved: true, fortified: false };
+  const view = stays ? state : { ...state, units: state.units.map((x) => (x.id === unit.id ? u : x)) };
+  return turnHeal(view, u);
+}
+
+// Healing forecast for an own unit resting where it stands: { now, turns, hp, max, reason }.
+// `now` is this turn's change (heal − frost), `turns` the own turns until full HP when it stays put from now on
+// (null when it never gets there – no healing here, or the frost eats it), 0 when already at full HP.
+// Seasons change with the rounds, so each turn is looked at in its own round. Enemies are ignored.
+export function healForecast(state, unit, limit = HEAL_FORECAST.limit) {
+  const max = UNIT_TYPES[unit.type].hp;
+  let first = null;
+  let u = { ...unit };
+  let turns = null;
+  let reason = null;
+  if (u.hp >= max) turns = 0;
+  // the unit's turn ends in this round if it is its turn now (or it is player 0, who moves first), else next round
+  let round = state.turn + (state.current > unit.owner ? 1 : 0);
+  for (let i = 1; turns === null && i <= limit; i++, round++) {
+    const view = { ...state, turn: round, units: state.units.map((x) => (x.id === u.id ? u : x)) };
+    const step = turnHeal(view, u);
+    if (i === 1) { first = step; reason = step.heal === 0 ? healBlock(view, u) : null; }
+    u = { ...u, hp: step.hp, moved: false };
+    if (u.hp >= max) turns = i;
+  }
+  if (!first) first = turnHeal(state, unit);
+  return { now: first.hp - unit.hp, turns, hp: first.hp, max, reason };
+}
+
+// Why a unit gets no healing where it stands this turn: 'frost' / 'moved' / null.
+function healBlock(state, u) {
+  if (frostBound(state, u)) return 'frost';
+  if (u.moved) return 'moved';
+  return null;
+}
+
+// "✚ +2 HP at the end of the turn · fully healed in 3 turns" for the unit panel ('' for a healthy unit).
+export function healText(f) {
+  if (!f || f.turns === 0) return '';
+  const change = f.now > 0 ? `+${f.now} HP at the end of the turn` : f.now < 0 ? `−${-f.now} HP at the end of the turn`
+    : f.reason === 'moved' ? 'no healing this turn (it moved; an own city heals even after a move)'
+    : f.reason === 'frost' ? 'no healing in the winter outside your territory' : 'no healing this turn';
+  const full = f.turns === null ? '' : f.turns === 1 ? ' · fully healed after this turn'
+    : ` · fully healed in ${f.turns} turns if it rests here`;
+  return `✚ ${change}${full}`;
+}
+
 // "⚔ Drill, 🌲 Pathfinder" for panels and tooltips ('' without perks).
 export const perkText = (unit) => perksOf(unit).map((p) => `${PERKS.kinds[p].icon} ${PERKS.kinds[p].name}`).join(', ');
 
@@ -2670,11 +2734,8 @@ export function endTurn(state) {
   const frozen = [];
   // heal units of the player ending the turn (winter frost instead outside own territory)
   for (const u of state.units.filter((x) => x.owner === state.current)) {
-    const city = cityAt(state, u.q, u.r);
-    const restHeal = territoryOwner(state, u.q, u.r) === u.owner ? TERRITORY.healIdle : ECONOMY.healIdle;
-    const frost = frostLoss(state, u);
-    const heal = frostBound(state, u) ? 0 : city && city.owner === u.owner ? cityHeal(city) : u.moved ? 0 : restHeal;
-    u.hp = Math.min(UNIT_TYPES[u.type].hp, u.hp + heal + (heal > 0 ? medicBonus(state, u) : 0)) - frost;
+    const { hp, frost } = turnHeal(state, u);
+    u.hp = hp;
     if (frost) frozen.push(u);
     delete u.marched; // a forced march lasts only for the turn it was made in
     delete u.raided; // … and so does a hit and run
