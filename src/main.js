@@ -3,7 +3,7 @@ import {
   createGame, reachable, attackTargets, moveUnit, attack, buyUnit, endTurn,
   unitAt, cityAt, getUnit, incomeOf, previewAttack, tileAt, pathTo, nextActiveUnit, cityInfo,
   cloneState, drainEvents, migrateState, logFor, turnReport, reportText, reportIsBad, isUndoableMove, canFortify, fortify, canForceMarch, forceMarch, marchReach, canSentry, sentry, SENTRY_TEXT, animSpeedOf, nextAnimSpeed, activeUnits, territoryOwner, cityResources, unitSummary, planRoute, setOrder, runOrders, cancelOrder, visibleTiles, exploredTiles, build, unitCost, hasBuilding,
-  rankOf, rankMult, buildingCost, inspiredUnits, bountyFor, unitMove, factionOf, riverDefense, flankers, zocTiles, threatTiles, exportGame, importGame, saveFileName, parseSeed, restartOptions,
+  rankOf, rankMult, buildingCost, inspiredUnits, bountyFor, unitMove, factionOf, riverDefense, flankers, zocTiles, threatTiles, enemyReach, reachText, exportGame, importGame, saveFileName, parseSeed, restartOptions,
   upgradeOptions, upgradeUnit, canDisband, disbandRefund, disbandUnit, chargeReady, movesAfterAttack, pursuesInto,
   updateSightings, lastSeen, lastSeenAt, lastSeenText, armyOverview, ARMY_STATUS, ruinBelieved,
   canExplore, setExplore, canPillage, pillageKind, pillage, isPillaged, pillageTurnsLeft, canRepair, repair,
@@ -216,6 +216,25 @@ function exposureView(u, view) {
   return { q: end.q, r: end.r, kind: exp.kind, count: exp.attackers.length + exp.volleys };
 }
 
+// Next-turn reach of a selected visible enemy unit (tiles it could move to / strike, own units it threatens).
+function reachOf(u) {
+  if (!u || u.owner === 0 || busy() || state.winner !== null) return null;
+  return enemyReach(state, u, 0, visibleTiles(state, 0), exploredTiles(state, 0));
+}
+
+function reachView(u) {
+  const r = reachOf(u);
+  return r ? { moves: r.moves, strikes: r.strikes, targets: new Set(r.targets.map((t) => t.id)) } : null;
+}
+
+// Unit panel line for a selected enemy unit: what it could do next turn.
+function reachLine(u) {
+  const r = reachOf(u);
+  if (!r) return '';
+  const danger = r.targets.some((t) => t.fatal) ? ' danger' : r.targets.length || r.cities.length ? ' warn' : '';
+  return `<p class="reach${danger}">👣 ${esc(reachText(state, r))}</p>`;
+}
+
 // Own units that would flank the hovered attack target of the selected unit (for the ⚔ badges).
 function flankView(u) {
   const at = pending || hover; // touch: the target awaiting confirmation
@@ -284,6 +303,7 @@ function drawBoard() {
     ghosts: busy() ? null : lastSeen(state, 0),
     ...paths,
     exposure: mine ? exposureView(u, paths) : null,
+    enemyReach: reachView(u),
     ...rallyView(),
   });
 }
@@ -333,7 +353,7 @@ function updateHud() {
     html += `<h3>${u.name ? `<span class="hero">${esc(u.name)}</span> ` : ''}${t.name} <span class="tag" style="background:${PLAYERS[u.owner].color}">${PLAYERS[u.owner].name}</span></h3>
       <p>HP ${u.hp}/${t.hp} · Attack ${fmt(t.atk * rankMult(u) * perkAttackMult(u))} · Defense ${fmt(t.def * rankMult(u))} · Range ${t.range}</p>
       <p>Move ${fmt(u.movesLeft)}/${unitMove(state, u)}${u.fortified ? '' : u.hasAttacked ? (u.movesLeft > 0 ? ' · already attacked' : ' · done for this turn') : ''}${chargeReady(state, u) ? ` · <span class="charge">charge ready (+${Math.round(CHARGE.atkBonus * 100)} %)</span>` : ''}</p>
-      <p>${rankLine(u)}</p>${perkText(u) ? `<p class="perks">Perks: ${perkText(u)}</p>` : ''}${inspireLine(u)}${bountyLine(u)}${outlookLine(u)}${frostLine(u)}${t.desc ? `<p class="hint">${t.desc}</p>` : ''}`;
+      <p>${rankLine(u)}</p>${perkText(u) ? `<p class="perks">Perks: ${perkText(u)}</p>` : ''}${inspireLine(u)}${bountyLine(u)}${outlookLine(u)}${reachLine(u)}${frostLine(u)}${t.desc ? `<p class="hint">${t.desc}</p>` : ''}`;
     if (u.owner === 0 && !busy() && state.current === 0 && perkChoices(u)) html += perkPanel(u);
     if (u.goto && u.owner === 0) {
       const r = planRoute(state, u, u.goto.q, u.goto.r);

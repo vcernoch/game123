@@ -7159,3 +7159,81 @@ test('move exposure: visible enemies that could strike a tile next turn, damage,
   }
   assert.ok(checked > 0, 'some unit stood within enemy reach');
 });
+
+test('enemy reach: next-turn moves and strikes of a visible enemy, threatened units and cities, fog, no side effects', async () => {
+  const { enemyReach, reachText } = await import('../src/game.js');
+  const { s, mk } = advisorSetup();
+  const spot = { q: 3, r: 6 };
+  const free = (p, d) => Object.values(s.tiles).filter((t) => distance(t, p) === d && isPassable(s, t.q, t.r) && !cityAt(s, t.q, t.r) && !unitAt(s, t.q, t.r));
+  const enemy = mk(1, 1, spot.q, spot.r, 'warrior');
+  enemy.movesLeft = 0; // reach uses full movement, whatever is left this turn
+  enemy.hasAttacked = true;
+  assert.equal(enemyReach(s, enemy, 1), null, 'not for own units');
+  const before = JSON.stringify(s);
+  let r = enemyReach(s, enemy, 0);
+  assert.equal(JSON.stringify(s), before, 'pure');
+  // moves = reachable tiles with full movement; strikes = the threat overlay of this one unit
+  const ghost = { ...enemy, movesLeft: unitMove(s, enemy), hasAttacked: false };
+  assert.deepEqual([...r.moves].sort(), [...reachable(s, ghost).keys()].sort());
+  assert.ok(!r.moves.has(key(enemy.q, enemy.r)));
+  assert.deepEqual([...r.strikes].sort(), [...threatTiles(s, 0).keys()].sort());
+  for (const k of r.moves) assert.ok(r.strikes.has(k), 'a melee unit can strike every tile it can reach');
+  assert.deepEqual(r.targets, []);
+  assert.deepEqual(r.cities, []);
+  assert.equal(reachText(s, r), `Next turn it can move to ${r.moves.size} tiles – none of your units is within its reach.`);
+  // own units within reach are listed with the preview damage, a worn-down one first (could fall)
+  const near = free(spot, 2)[0];
+  const a = mk(2, 0, near.q, near.r, 'warrior');
+  r = enemyReach(s, enemy, 0); // the warrior's zone of control may shorten the enemy's walk
+  const farTile = free(spot, 3).find((t) => r.strikes.has(key(t.q, t.r)));
+  const b = mk(3, 0, farTile.q, farTile.r, 'archer', { hp: 1 });
+  const outside = free(spot, 6)[0];
+  mk(4, 0, outside.q, outside.r, 'warrior');
+  r = enemyReach(s, enemy, 0);
+  assert.deepEqual(r.targets.map((t) => t.id), [b.id, a.id]);
+  assert.ok(r.targets[0].fatal);
+  assert.equal(r.targets[1].damage, previewAttack(s, { ...ghost }, a).damage);
+  assert.equal(r.targets[1].fatal, r.targets[1].damage >= a.hp);
+  assert.match(reachText(s, r), new RegExp(`strike 2 of your units: Archer −${r.targets[0].damage} HP \\(could fall\\), Warrior −${r.targets[1].damage} HP`));
+  // an empty own city within its moves can be walked into
+  const city = s.cities.find((c) => c.id === 4);
+  city.owner = 0;
+  enemy.q = free(city, 2)[0].q; enemy.r = free(city, 2)[0].r;
+  s.units = [enemy];
+  r = enemyReach(s, enemy, 0);
+  assert.ok(r.moves.has(key(city.q, city.r)));
+  assert.deepEqual(r.cities, [city.id]);
+  assert.match(reachText(s, r), new RegExp(`; it could walk into ${city.name}\\.$`));
+  // a garrison blocks the city: no walk-in, but the garrison is a target
+  const g = mk(5, 0, city.q, city.r, 'spearman');
+  r = enemyReach(s, enemy, 0);
+  assert.deepEqual(r.cities, []);
+  assert.deepEqual(r.targets.map((t) => t.id), [g.id]);
+  // fog: an enemy the viewer can't see has no reach; unexplored tiles are left out
+  const seen = new Set(Object.keys(s.tiles).filter((k) => k !== key(enemy.q, enemy.r)));
+  assert.equal(enemyReach(s, enemy, 0, seen), null);
+  s.units = [enemy];
+  const explored = new Set([key(enemy.q, enemy.r), key(city.q, city.r)]);
+  r = enemyReach(s, enemy, 0, null, explored);
+  assert.deepEqual([...r.moves], [key(city.q, city.r)]);
+  assert.ok([...r.strikes].every((k) => explored.has(k)));
+  // through a real fogged game: the reach of every visible enemy lies within the player's threat overlay
+  const game = createGame({ seed: 5 });
+  let checked = 0;
+  for (let i = 0; i < 60 && game.winner === null; i++) {
+    const vis = visibleTiles(game, 0);
+    const exp = exploredTiles(game, 0);
+    const threat = threatTiles(game, 0);
+    for (const e of game.units.filter((u) => u.owner === 1)) {
+      const er = enemyReach(game, e, 0, vis, exp);
+      if (!vis.has(key(e.q, e.r))) { assert.equal(er, null); continue; }
+      checked++;
+      for (const k of er.strikes) assert.ok(threat.has(k));
+      for (const k of er.moves) assert.ok(exp.has(k));
+      for (const t of er.targets) assert.equal(getUnit(game, t.id).owner, 0);
+    }
+    runAITurn(game);
+    if (game.winner === null) endTurn(game);
+  }
+  assert.ok(checked > 0, 'some enemy was seen');
+});

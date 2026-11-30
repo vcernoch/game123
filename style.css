@@ -158,6 +158,9 @@ fieldset .seed-row + small { margin-left: 0; }
 .inspire { color: #f2c94c; }
 .bounty { color: #ffe27a; }
 .outlook { color: #ffd98a; }
+.reach { color: #cfd6e4; }
+.reach.warn { color: #ffb36b; }
+.reach.danger { color: #ff8a80; }
 .perks { color: #cfe3ff; }
 .frost { color: #bfe4ff; }
 .harvest { color: #f0c27a; }

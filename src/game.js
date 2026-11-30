@@ -2139,6 +2139,57 @@ export function exposureText(exp) {
   return `${EXPOSURE.kinds[exp.kind].icon} ${who} can strike here next turn (up to −${exp.damage} HP${exp.fatal ? ', could be destroyed' : ''})`;
 }
 
+// ---------- enemy reach ----------
+// What a visible foreign unit could do next turn, as `viewer` sees it: the tiles it could move to with
+// full movement (`moves`), the tiles it could strike from any of them (`strikes`, as the threat overlay
+// counts them), the viewer's units it could attack there with the preview damage (hardest hit first,
+// `fatal` when the hit alone would destroy the unit) and the viewer's cities it could walk into.
+// Only explored tiles are listed, so it reveals no unknown land. `visible` / `explored` are Sets of
+// tile keys (null = sees all). Returns null for the viewer's own units and units it can't see.
+// Changes nothing.
+export function enemyReach(state, unit, viewer, visible = null, explored = null) {
+  if (!unit || unit.owner === viewer || (visible && !visible.has(key(unit.q, unit.r)))) return null;
+  const knows = (q, r) => !explored || explored.has(key(q, r));
+  const ghost = { ...unit, movesLeft: unitMove(state, unit), hasAttacked: false };
+  const here = key(unit.q, unit.r);
+  const moves = new Set([...searchMoves(state, ghost).result.keys()]
+    .filter((k) => k !== here && knows(...k.split(',').map(Number))));
+  const strikes = strikeReach(state, unit, { knows });
+  const targets = state.units
+    .filter((o) => o.owner === viewer && strikes.has(key(o.q, o.r)))
+    .map((o) => {
+      const damage = previewAttack(state, ghost, o).damage;
+      return { id: o.id, damage, fatal: damage >= o.hp };
+    })
+    .sort((a, b) => b.fatal - a.fatal || b.damage - a.damage || a.id - b.id);
+  const cities = state.cities
+    .filter((c) => c.owner === viewer && moves.has(key(c.q, c.r)))
+    .map((c) => c.id);
+  return { moves, strikes, targets, cities };
+}
+
+// "Next turn it can move to 8 tiles and strike 2 of your units: Ivo −4 HP (could fall), Archer −3 HP;
+// it could walk into Brno." – the reach as one line.
+export function reachText(state, reach) {
+  const parts = [`Next turn it can move to ${reach.moves.size} tile${reach.moves.size === 1 ? '' : 's'}`];
+  if (reach.targets.length) {
+    const n = reach.targets.length;
+    const list = reach.targets.map((t) => {
+      const o = getUnit(state, t.id);
+      return `${o.name || UNIT_TYPES[o.type].name} −${t.damage} HP${t.fatal ? ' (could fall)' : ''}`;
+    }).join(', ');
+    parts[0] += ` and strike ${n} of your units: ${list}`;
+  } else {
+    parts[0] += ' – none of your units is within its reach';
+  }
+  let text = parts[0];
+  if (reach.cities.length) {
+    const names = reach.cities.map((id) => state.cities.find((c) => c.id === id).name).join(' and ');
+    text += `; it could walk into ${names}`;
+  }
+  return `${text}.`;
+}
+
 function hpFactor(unit) {
   return 0.5 + 0.5 * (unit.hp / UNIT_TYPES[unit.type].hp);
 }

@@ -147,6 +147,7 @@ Check off `[x]` when done. Add new ideas to the end of the relevant phase or to 
 ## Phase 26 – reading the battlefield (own improvements)
 - [x] Attack outlook: when an own unit is selected, every enemy it can attack right now carries a badge with the expected result – gold crosshair sure kill, green ^ favourable, grey = even trade, orange v costly, red ! fatal; the unit panel counts them ("⚔ In reach: 1 sure kill, 1 favourable"), the attack preview (tooltip and touch confirmation) names it; only visible enemies
 - [x] Move exposure: the end of a move this turn carries a badge – green ✓ when no visible enemy could strike the unit there next turn, orange with the number of enemies (and known enemy walls) that could, red when together they could destroy it; the move tooltip and the touch confirmation sum up the damage (fortification is lost by moving)
+- [x] Enemy reach: clicking a visible enemy unit shows its next turn – orange tiles it could move to with full movement, a dashed red edge on tiles it could only strike, a red dashed ring on own units it could attack; the unit panel (👣) lists them with the preview damage ("could fall") and own cities it could walk into; only explored land
 
 ## Ideas (unordered)
 - Diplomacy with multiple AIs

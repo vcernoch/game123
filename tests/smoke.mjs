@@ -1889,7 +1889,7 @@ try {
     const k = rect.width / rnd.canvasSize(st).w;
     const at = (t) => { const c = rnd.tileCenter(t.q, t.r); return { x: rect.left + c.x * k, y: rect.top + c.y * k }; };
     const expect = g.exposureText(g.moveExposure(st, u, dest.q, dest.r));
-    return { unit: at(home), dest: at(dest), expect };
+    return { unit: at(home), dest: at(dest), spot: at(spot), expect };
   });
   await page.mouse.click(expo.unit.x, expo.unit.y);
   await page.mouse.move(expo.dest.x, expo.dest.y);
@@ -1902,6 +1902,20 @@ try {
   await page.evaluate(() => { document.getElementById('tooltip').style.visibility = 'hidden'; });
   await page.screenshot({ path: 'artifacts/screenshot-exposure-badge.png', clip: { x: Math.max(0, expo.dest.x - 90), y: Math.max(0, expo.dest.y - 70), width: 180, height: 140 } });
   await page.evaluate(() => { document.getElementById('tooltip').style.visibility = ''; });
+
+  // enemy reach: clicking the visible enemy archer selects it and the unit panel tells its next turn
+  await page.mouse.click(expo.spot.x, expo.spot.y);
+  const reach = await page.evaluate(async () => {
+    const g = await import('./src/game.js');
+    const st = window.__game.getState();
+    const e = st.units.find((x) => x.owner === 1);
+    const r = g.enemyReach(st, e, 0);
+    return { selected: window.__game.selectedId() === e.id, expect: g.reachText(st, r), info: document.getElementById('info').textContent, moves: r.moves.size };
+  });
+  if (!reach.selected || reach.moves === 0 || !reach.info.includes(`👣 ${reach.expect}`)) {
+    throw new Error(`enemy reach: expected "${reach.expect}" in the panel, got ${reach.info}`);
+  }
+  await page.screenshot({ path: 'artifacts/screenshot-reach.png' });
 
   if (errors.length) throw new Error(errors.join('\n'));
   console.log(`SMOKE OK – turn ${turn}, screenshots in artifacts/`);

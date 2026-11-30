@@ -93,6 +93,7 @@ export function render(ctx, state, view = {}) {
   drawBorders(ctx, state, known);
   drawRivers(ctx, state, known, seen);
   if (view.threats) drawThreats(ctx, view.threats);
+  if (view.enemyReach) drawEnemyReach(ctx, view.enemyReach);
   for (const c of zocStops) drawZocStop(ctx, c.x, c.y + HEX_SIZE * 0.45);
 
   if (view.hover && state.tiles[key(view.hover.q, view.hover.r)]) {
@@ -146,6 +147,7 @@ export function render(ctx, state, view = {}) {
       ctx.stroke();
       ctx.setLineDash([]);
     }
+    if (view.enemyReach && view.enemyReach.targets.has(u.id)) drawReachTarget(ctx, c.x, c.y);
     if (view.outlook && view.outlook.has(u.id)) drawOutlookBadge(ctx, view.outlook.get(u.id), c.x, c.y);
     if (view.flankers && view.flankers.has(u.id)) drawFlankBadge(ctx, c.x, c.y);
     if (view.swaps && view.swaps.has(u.id)) drawSwapRing(ctx, c.x, c.y);
@@ -665,6 +667,48 @@ function drawThreats(ctx, threats) {
     ctx.lineWidth = 1;
     ctx.stroke();
   }
+  ctx.restore();
+}
+
+// Enemy reach: orange tiles the selected enemy could move to next turn, red edge on the tiles it could
+// only strike from there.
+function drawEnemyReach(ctx, reach) {
+  ctx.save();
+  for (const k of reach.strikes) {
+    if (reach.moves.has(k)) continue;
+    const [q, r] = k.split(',').map(Number);
+    const c = tileCenter(q, r);
+    hexPath(ctx, c.x, c.y, HEX_SIZE - 3);
+    ctx.fillStyle = 'rgba(225,50,50,0.16)';
+    ctx.fill();
+    ctx.setLineDash([4, 3]);
+    ctx.strokeStyle = 'rgba(255,100,90,0.85)';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+  for (const k of reach.moves) {
+    const [q, r] = k.split(',').map(Number);
+    const c = tileCenter(q, r);
+    hexPath(ctx, c.x, c.y, HEX_SIZE - 3);
+    ctx.fillStyle = 'rgba(255,160,50,0.3)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,190,110,0.8)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+// An own unit the selected enemy could attack next turn: a red dashed ring.
+function drawReachTarget(ctx, x, y) {
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(x, y, HEX_SIZE * 0.72, 0, Math.PI * 2);
+  ctx.strokeStyle = '#ff4d4d';
+  ctx.lineWidth = 3;
+  ctx.setLineDash([3, 3]);
+  ctx.stroke();
   ctx.restore();
 }
 

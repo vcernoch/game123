@@ -2,6 +2,17 @@
 
 Newest entry on top. Format: date – what was done – test status – questions for Vladimír.
 
+## 2026-11-30 – Enemy reach (v0.58.0)
+- **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.58.0) is ahead of `main` (v0.37.0) – please merge it.
+- Starting state green (156 logic tests + smoke).
+- Phase 26 (reading the battlefield), own improvement, third task. The threat overlay (T) shows the sum of all enemies and the move exposure shows one tile at a time, but there was no way to ask "what can *this* enemy do next turn?" – clicking an enemy only showed its stats.
+- In `game.js`: `enemyReach(state, unit, viewer, visible, explored)` → `{ moves, strikes, targets, cities }` – tiles it could move to with full movement (the shared `searchMoves`, own tile excluded), tiles it could strike (the shared `strikeReach`, so it equals the threat overlay of that one unit), the viewer's units on strike tiles with the preview damage at full moves (could-fall ones first, then hardest hit) and the viewer's cities among its moves; only explored tiles, null for own units or ones the viewer can't see. `reachText` ("Next turn it can move to 6 tiles and strike 1 of your units: Warrior −4 HP; it could walk into Brookby.").
+- UI: with a visible enemy selected the map shades its moves orange, the strike-only tiles get a dashed red edge, threatened own units a red dashed ring (all drawn in canvas); "👣 …" line in the unit panel (orange when it threatens something, red when a unit could fall); help text.
+- It is an estimate like the exposure badge: the enemy is counted at full HP from where it stands, without charges or flanks.
+- No AI change. No state structure change (`state.version` stays 38).
+- Tests: +1 logic (own unit null, pure, moves = reachable at full movement, strikes = threat overlay of the unit, targets sorted with exact preview damage and fatal flag, text, walk-in city vs. a garrison, fog: unseen enemy null, unexplored tiles left out; through a fogged AI game every visible enemy's reach lies within the threat overlay and the explored land). Smoke test: clicking the visible enemy archer selects it and the unit panel shows the reach line (`artifacts/screenshot-reach.png`).
+- Status: `npm run check` green (157 logic tests + smoke).
+
 ## 2026-11-29 – Move exposure (v0.57.0)
 - **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.57.0) is ahead of `main` (v0.37.0) – please merge it.
 - Starting state green (155 logic tests + smoke).
