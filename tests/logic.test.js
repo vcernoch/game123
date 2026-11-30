@@ -2250,7 +2250,7 @@ test('last-seen markers: real AI turns never put a marker on a tile in sight or 
   }
 });
 
-test('army overview lists own units by status with a fog-safe location', () => {
+test('army overview lists own units by status with a fog-safe location', async () => {
   const s = createGame({ seed: 5 });
   const mine = s.units.filter((u) => u.owner === 0).sort((x, y) => x.id - y.id);
   const capital = s.cities.find((c) => c.owner === 0 && c.capital);
@@ -2295,6 +2295,30 @@ test('army overview lists own units by status with a fog-safe location', () => {
   const n = neighbors(capital.q, capital.r).find((p) => !s.cities.some((x) => distance(x, p) === 0));
   d.q = n.q; d.r = n.r;
   assert.equal(unitWhere(s, d), `1 tile from ${capital.name}`);
+  // recovery: healthy units need no rest; a wounded one shows the forecast's turns to full, the summary the slowest
+  assert.ok(ov.rows.every((r) => r.healIn === 0));
+  assert.deepEqual(ov.recovery, { wounded: 0, longest: 0 });
+  a.hp = 4; c.hp = 7;
+  ov = armyOverview(s, 0);
+  const { healForecast } = await import('../src/game.js');
+  assert.equal(ov.rows.find((r) => r.id === a.id).healIn, healForecast(s, a).turns);
+  assert.equal(ov.rows.find((r) => r.id === c.id).healIn, healForecast(s, c).turns);
+  assert.deepEqual(ov.recovery, { wounded: 2, longest: Math.max(healForecast(s, a).turns, healForecast(s, c).turns) });
+  // out in the winter wild it doesn't heal soon: null, and so is the slowest
+  const cold = { ...s, turn: 10, fog: false };
+  const far = Object.values(s.tiles).find((t) => TERRAIN[t.terrain].passable && territoryOwner(s, t.q, t.r) === undefined && !unitAt(s, t.q, t.r));
+  const keep = { q: c.q, r: c.r };
+  c.q = far.q; c.r = far.r; c.hp = 2;
+  const ovc = armyOverview(cold, 0);
+  const slow = healForecast(cold, c).turns;
+  assert.ok(slow === null || slow > healForecast(s, c).turns, 'the frost slows it down');
+  assert.equal(ovc.rows.find((r) => r.id === c.id).healIn, slow);
+  const coldA = healForecast(cold, a).turns;
+  assert.equal(ovc.recovery.longest, slow === null || coldA === null ? null : Math.max(slow, coldA));
+  c.hp = 1;
+  assert.equal(healForecast(cold, c, 3).turns, null);
+  c.q = keep.q; c.r = keep.r; c.hp = 7;
+  ov = armyOverview(s, 0);
   // no unit, no rows; the overview is plain JSON
   s.units = s.units.filter((u) => u.owner !== 0);
   assert.deepEqual(armyOverview(s, 0).rows, []);

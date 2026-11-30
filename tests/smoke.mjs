@@ -1964,6 +1964,23 @@ try {
     return { x: Math.max(0, r.left), y: Math.max(0, r.top), width: Math.min(r.width, 900), height: Math.min(r.height, 700) };
   }) });
 
+  // army recovery: the army panel counts the wounded warrior and shows its turns of rest under the HP
+  const armyHeal = await page.evaluate(async () => {
+    const g = await import('./src/game.js');
+    const st = window.__game.getState();
+    const u = st.units.find((x) => x.owner === 0);
+    document.getElementById('army-panel').open = true;
+    window.__game.refresh();
+    document.getElementById('army-panel').scrollIntoView();
+    return { turns: g.healForecast(st, u).turns, count: document.getElementById('army-count').textContent,
+      hp: document.querySelector('#army .hp')?.textContent || '', title: document.querySelector('#army .hp')?.title || '' };
+  });
+  if (!armyHeal.count.includes('1 wounded') || armyHeal.hp !== `4/10✚ ${armyHeal.turns}` || !armyHeal.title.includes(`${armyHeal.turns} turns`)) {
+    throw new Error(`army recovery: ${JSON.stringify(armyHeal)}`);
+  }
+  await page.screenshot({ path: 'artifacts/screenshot-army-heal.png' });
+  await page.evaluate(() => { document.getElementById('army-panel').open = false; });
+
   if (errors.length) throw new Error(errors.join('\n'));
   console.log(`SMOKE OK – turn ${turn}, screenshots in artifacts/`);
 } catch (e) {

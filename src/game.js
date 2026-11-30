@@ -1609,11 +1609,16 @@ export function armyOverview(state, player) {
     return {
       id: u.id, type: u.type, name: t.name, hero: u.name || null, kills: u.kills || 0, symbol: t.symbol, hp: u.hp, maxHp: t.hp,
       rank: rankOf(u), status: unitStatus(state, u), where: unitWhere(state, u, explored),
+      // own turns of rest where it stands until full HP (0 = healthy, null = not within the forecast's look-ahead)
+      healIn: u.hp < t.hp ? healForecast(state, u).turns : 0,
     };
   });
   rows.sort((a, b) => ARMY_STATUS[a.status].order - ARMY_STATUS[b.status].order || a.id - b.id);
   const counts = Object.fromEntries(Object.keys(ARMY_STATUS).map((s) => [s, rows.filter((r) => r.status === s).length]));
-  return { rows, counts };
+  // wounded units and the turns of rest the slowest of them still needs (null when one of them won't heal soon)
+  const hurt = rows.filter((r) => r.hp < r.maxHp);
+  const recovery = { wounded: hurt.length, longest: hurt.some((r) => r.healIn === null) ? null : Math.max(0, ...hurt.map((r) => r.healIn)) };
+  return { rows, counts, recovery };
 }
 
 // Can the move be undone? before/after = state before and after the action of player `viewer`, events = what it caused.

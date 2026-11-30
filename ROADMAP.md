@@ -153,6 +153,7 @@ Check off `[x]` when done. Add new ideas to the end of the relevant phase or to 
 - [x] Healing forecast (✚): a wounded own unit's panel says what the end of the turn does to its HP where it stands (heal, medic, no healing after a move, winter frost) and in how many turns of rest it is whole again (seasons counted round by round); the move tooltip and touch confirmation say when the target tile heals it (an own city heals even after a move) or when the frost bites there
 - [x] Rest spot (✚): for a wounded own unit the tile in this turn's reach where it is whole soonest – an own city, or own territory instead of the wild – when it beats staying (fewer turns, or more HP now); tiles where visible enemies could destroy it after this turn's healing are skipped; green outline and ✚ badge on the map, a unit panel line with both turn counts, the advisor's badly-wounded hint names the city
 - [x] AI healing retreat: a wounded AI unit retreats where it heals – own territory over the wild, no frost in winter, an infirmary city first – using the same healing rules as the forecast (`restHp`, `HEAL_RETREAT`)
+- [x] Army recovery: the army list shows under a wounded unit's HP (✚) in how many turns of rest where it stands it is whole again (– when not soon, with a tooltip), and the summary counts the wounded
 
 ## Ideas (unordered)
 - Diplomacy with multiple AIs

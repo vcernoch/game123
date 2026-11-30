@@ -206,6 +206,8 @@ kbd { font: 600 11px ui-monospace, monospace; background: #3c434f; color: var(--
 .army-row .nm small { display: block; color: var(--muted); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .army-row .hp { font-size: 12px; color: #8fd18f; }
 .army-row .hp.hurt { color: #ffb4a3; }
+.army-row .hp { text-align: right; }
+.army-row .hp .heal-in { display: block; font-size: 10px; color: #a8e6b0; line-height: 1.1; }
 .army-row .st { font-size: 11px; padding: 1px 6px; border-radius: 4px; background: #3c434f; color: var(--muted); }
 .army-row.ready .st { background: #e0b44a; color: #1d2128; font-weight: 600; }
 .army-row.marching .st { color: #ffe27a; }

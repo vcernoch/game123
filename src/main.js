@@ -709,11 +709,17 @@ function doSwap(unitId, otherId) {
 
 let armyKey = '';
 
+// Tooltip of a wounded unit's HP in the army list: how long resting where it stands takes.
+function healInTitle(turns) {
+  if (turns === null) return 'It doesn\'t heal soon where it stands – bring it home';
+  return turns === 1 ? 'Fully healed after this turn if it rests there' : `Fully healed in ${turns} turns if it rests there`;
+}
+
 // Army panel: every own unit with its status and place; a click selects it. The summary line shows the
 // counts even while the panel is closed. Redrawn only on change (updateHud runs on every mouse move).
 function updateArmy() {
-  const { rows, counts } = armyOverview(state, 0);
-  const sum = rows.length ? `${rows.length} unit${rows.length === 1 ? '' : 's'}${counts.ready ? ` · ${counts.ready} ready` : ''}` : 'no units';
+  const { rows, counts, recovery } = armyOverview(state, 0);
+  const sum = rows.length ? `${rows.length} unit${rows.length === 1 ? '' : 's'}${counts.ready ? ` · ${counts.ready} ready` : ''}${recovery.wounded ? ` · ${recovery.wounded} wounded` : ''}` : 'no units';
   const k = `${$('army-panel').open}:${selectedId}:${busy()}:${JSON.stringify(rows)}`;
   if (k === armyKey) return;
   armyKey = k;
@@ -728,7 +734,7 @@ function updateArmy() {
       aria-pressed="${r.id === selectedId}" ${busy() ? 'disabled' : ''}>
       <span class="sym">${r.symbol}</span>
       <span class="nm">${r.hero ? `${esc(r.hero)} <small class="ty">${r.name}</small>` : r.name}${rank}<small>${r.where}${r.kills ? ` · ${r.kills} ⚔` : ''}</small></span>
-      <span class="hp${hurt}">${r.hp}/${r.maxHp}</span>
+      <span class="hp${hurt}"${r.hp < r.maxHp ? ` title="${healInTitle(r.healIn)}"` : ''}>${r.hp}/${r.maxHp}${r.hp < r.maxHp ? `<small class="heal-in">✚ ${r.healIn === null ? '–' : r.healIn}</small>` : ''}</span>
       <span class="st">${ARMY_STATUS[r.status].label}</span></button></li>`;
   }).join('');
 }

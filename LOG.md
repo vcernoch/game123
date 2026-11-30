@@ -2,6 +2,15 @@
 
 Newest entry on top. Format: date – what was done – test status – questions for Vladimír.
 
+## 2026-11-30 – Army recovery (v0.60.0)
+- Same run as the rest spot, so no extra version bump (v0.60.0).
+- Phase 27 (recovery), own improvement, fourth task. After a battle the player had to click every unit to learn how long it needs to recover; the army list showed only HP.
+- In `game.js`: `armyOverview` rows carry `healIn` (the healing forecast's turns to full where the unit stands, 0 healthy, null not soon) and the overview a `recovery` summary `{ wounded, longest }`.
+- UI: a small green "✚ 3" under the HP of a wounded unit in the army list (tooltip "Fully healed in 3 turns if it rests there", "–" when not soon), "· 2 wounded" in the panel summary (visible even when it is closed), help text. Rest spots aren't computed for the list – it is redrawn on mouse moves and that search is heavier.
+- No AI change. No state structure change (`state.version` stays 38).
+- Tests: the army overview test (now async) checks `healIn` against `healForecast`, the recovery summary, a frost-slowed unit in winter. Smoke test: the army panel counts the wounded warrior and shows its turns under the HP (`artifacts/screenshot-army-heal.png`).
+- Status: `npm run check` green (160 logic tests + smoke).
+
 ## 2026-11-30 – AI healing retreat (v0.60.0)
 - Same run as the rest spot, so no extra version bump (v0.60.0).
 - Phase 27 (recovery), own improvement, third task. A wounded AI unit retreated by distance from enemies, terrain and "own city +10" only – it happily fell back into the wild, and in winter into the frost. Now it uses the same healing rules as the player's forecast.
