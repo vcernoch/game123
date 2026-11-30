@@ -1875,6 +1875,21 @@ export function healText(f) {
   return `✚ ${change}${full}`;
 }
 
+// HP the unit would have after resting `turns` own turns on (q, r) – moving there first unless it is the tile
+// it stands on (no healing this turn after a move except in an own city), seasons counted round by round.
+// Enemies are ignored. Pure. Used by the AI to retreat where it heals.
+export function restHp(state, unit, q, r, turns = 2) {
+  const max = UNIT_TYPES[unit.type].hp;
+  const moved = unit.q !== q || unit.r !== r;
+  let u = moved ? { ...unit, q, r, moved: true, fortified: false } : { ...unit };
+  let round = state.turn + (state.current > unit.owner ? 1 : 0);
+  for (let i = 0; i < turns && u.hp < max; i++, round++) {
+    const view = { ...state, turn: round, units: state.units.map((x) => (x.id === u.id ? u : x)) };
+    u = { ...u, hp: turnHeal(view, u).hp, moved: false };
+  }
+  return u.hp;
+}
+
 // ---------- rest spot ----------
 // Where in reach this turn a wounded own unit gets whole soonest: every tile it can move to (explored, free,
 // not a foreign city) plus staying, judged by the healing forecast from that tile (moving there costs this

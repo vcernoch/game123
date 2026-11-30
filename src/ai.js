@@ -5,7 +5,7 @@ import {
   unitAt, getUnit, tileAt, fortify, difficultyOf, visibleTiles, exploredTiles, build, hasBuilding, unitCost, buildingCost, factionOf,
   threatTiles, cityAt, upgradeOptions, upgradeUnit, ruinBelieved, canPillage, pillage, isPillaged, repair, pillageTurnsLeft, territoryOwner,
   swapPartners, swapUnits, canBuildRoad, buildRoad, roadLinks, canFell, fellForest, canPlant, plantForest, canFarm, buildFarm, farmCities, growthRate, citySize, tradeTargets, cutsAt, cityUnrest,
-  focusOf, setFocus, citySieged, canLevy, levy, marchReach, forceMarch, canWithdraw, pursuitTile, perkOptions, learnPerk, frostBound, campSaves, bountyFor,
+  focusOf, setFocus, citySieged, canLevy, levy, marchReach, forceMarch, canWithdraw, pursuitTile, perkOptions, learnPerk, frostBound, campSaves, bountyFor, restHp,
 } from './game.js';
 import { UNIT_TYPES, TERRAIN, ROADWORK, TIMBER, PLANTING, FARMS, GROWTH, FOCUS, LEVY, FORCED_MARCH, PURSUIT, PERKS, SEASONS } from './rules.js';
 
@@ -353,24 +353,17 @@ export function relieveWounded(state, unit, know = aiKnowledge(state, unit.owner
   return best && swapUnits(state, unit.id, best.id) ? best : null;
 }
 
-// A wounded unit retreats to an own city, or as far from enemies as possible. It attacks only when it's safe.
+// Healing on the retreat: the HP a tile gives back over the next `turns` own turns counts `weight` points per HP,
+// so a wounded unit prefers its own territory (+2) over the wild (+1) and an infirmary city, and in winter
+// keeps out of the frost.
+export const HEAL_RETREAT = { turns: 2, weight: 1.5 };
+
+// A wounded unit retreats to an own city, or as far from enemies as possible (where it heals best). It attacks
+// only when it's safe.
 function retreat(state, unit, know, danger = new Map()) {
   const here = state.cities.find((c) => c.q === unit.q && c.r === unit.r && c.owner === unit.owner);
   if (!here) {
-    const options = reachable(state, unit);
-    const enemies = enemiesNear(state, unit, know, 6);
-    let bestKey = null;
-    let bestScore = -Infinity;
-    for (const k of options.keys()) {
-      const [q, r] = k.split(',').map(Number);
-      const city = state.cities.find((c) => c.q === q && c.r === r);
-      if (city && city.owner !== unit.owner) continue; // don't retreat into a foreign city
-      const minDist = Math.min(...enemies.map((e) => distance(e, { q, r })), 9);
-      let s = minDist + TERRAIN[tileAt(state, q, r).terrain].defBonus * 2;
-      if (city) s += 10; // an own city heals and protects
-      s -= (danger.get(k) || 0) * 1.5;
-      if (s > bestScore) { bestScore = s; bestKey = k; }
-    }
+    const bestKey = retreatTile(state, unit, know, danger);
     if (bestKey) {
       const [q, r] = bestKey.split(',').map(Number);
       moveUnit(state, unit.id, q, r);
@@ -378,6 +371,33 @@ function retreat(state, unit, know, danger = new Map()) {
   }
   const u = getUnit(state, unit.id);
   if (u) tryBestAttack(state, u, { safeOnly: true });
+}
+
+// How good a tile is for a wounded unit to fall back to: far from the enemies it knows of, good terrain,
+// an own city, the healing it gets there over the next turns (HEAL_RETREAT), minus the danger map.
+export function retreatScore(state, unit, q, r, enemies, danger = new Map()) {
+  const city = state.cities.find((c) => c.q === q && c.r === r);
+  const minDist = Math.min(...enemies.map((e) => distance(e, { q, r })), 9);
+  let s = minDist + TERRAIN[tileAt(state, q, r).terrain].defBonus * 2;
+  if (city) s += 10; // an own city heals and protects
+  s += (restHp(state, unit, q, r, HEAL_RETREAT.turns) - unit.hp) * HEAL_RETREAT.weight; // heal there, not freeze
+  s -= (danger.get(key(q, r)) || 0) * 1.5;
+  return s;
+}
+
+// The tile in reach a wounded unit retreats to (a key), never a foreign city; null when it can't move.
+export function retreatTile(state, unit, know, danger = new Map()) {
+  const enemies = enemiesNear(state, unit, know, 6);
+  let bestKey = null;
+  let bestScore = -Infinity;
+  for (const k of reachable(state, unit).keys()) {
+    const [q, r] = k.split(',').map(Number);
+    const city = state.cities.find((c) => c.q === q && c.r === r);
+    if (city && city.owner !== unit.owner) continue; // don't retreat into a foreign city
+    const s = retreatScore(state, unit, q, r, enemies, danger);
+    if (s > bestScore) { bestScore = s; bestKey = k; }
+  }
+  return bestKey;
 }
 
 // How exposed a unit would be on a tile: the enemies that could attack it there next turn, weighed by its wounds,

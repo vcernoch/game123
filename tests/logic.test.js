@@ -6147,8 +6147,9 @@ test('planting: who can\'t, and the AI replants only with gold to spare and no e
   // AI-vs-AI games plant some saplings, always in their own territory, and the forests grow; states stay valid
   let planted = 0;
   let grown = 0;
-  // (seed 10 ran into a long stalemate before farms – the AI mostly plants in long wars; 16 is such a game now)
-  for (const seed of [7, 16, 12]) {
+  // (seed 10 ran into a long stalemate before farms – the AI mostly plants in long wars; 16 was such a game
+  // until the AI's healing retreat changed its course, now 13 is)
+  for (const seed of [7, 13, 12]) {
     const g = createGame({ seed });
     for (let i = 0; i < 120 && g.winner === null; i++) {
       runAITurn(g);
@@ -7423,4 +7424,44 @@ test('rest spot: the tile in reach where a wounded unit heals fully soonest, onl
     runAITurn(g); endTurn(g);
   }
   assert.ok(seen > 0, 'some wounded unit had a better rest spot');
+});
+
+test('AI healing retreat: restHp over the next turns; a wounded AI unit falls back where it heals, out of the frost', async () => {
+  const { restHp, turnHeal } = await import('../src/game.js');
+  const { retreatScore, retreatTile, HEAL_RETREAT } = await import('../src/ai.js');
+  const s = createGame({ seed: 1, fog: false, happenings: false });
+  s.units = [];
+  s.current = 1;
+  const capital = s.cities.find((c) => c.owner === 1 && c.capital);
+  const free = (t) => TERRAIN[t.terrain].passable && !cityAt(s, t.q, t.r) && !unitAt(s, t.q, t.r);
+  const home = Object.values(s.tiles).find((t) => free(t) && territoryOwner(s, t.q, t.r) === 1 && distance(t, capital) === 2);
+  const u = spawnUnit(s, 'warrior', 1, home.q, home.r);
+  u.hp = 2; u.moved = false;
+  const before = JSON.stringify(s);
+  // staying at home: +2, +2; moving to the capital: +3, +3; moving to a home tile: 0, +2; to the wild: 0, +1
+  assert.equal(restHp(s, u, u.q, u.r, 2), 6);
+  assert.equal(restHp(s, u, capital.q, capital.r, 2), 2 + 2 * cityHeal(capital));
+  const other = Object.values(s.tiles).find((t) => free(t) && territoryOwner(s, t.q, t.r) === 1 && (t.q !== u.q || t.r !== u.r));
+  assert.equal(restHp(s, u, other.q, other.r, 2), 4);
+  const wild = Object.values(s.tiles).find((t) => free(t) && territoryOwner(s, t.q, t.r) === undefined && t.terrain === other.terrain);
+  assert.equal(restHp(s, u, wild.q, wild.r, 2), 3);
+  assert.equal(restHp(s, u, u.q, u.r, 0), 2);
+  assert.equal(restHp(s, { ...u, hp: 9 }, u.q, u.r, 3), 10, 'never above full');
+  assert.equal(restHp(s, u, u.q, u.r, 1), turnHeal(s, u).hp, 'one turn of staying = turnHeal');
+  assert.equal(JSON.stringify(s), before, 'pure');
+  // the retreat score: same terrain and distance from enemies, the home tile wins by its extra healing
+  const diff = retreatScore(s, u, other.q, other.r, []) - retreatScore(s, u, wild.q, wild.r, []);
+  assert.equal(diff, (4 - 3) * HEAL_RETREAT.weight);
+  // in winter the wild freezes it: −1 a turn instead of healing
+  s.turn = 10;
+  assert.equal(restHp(s, u, wild.q, wild.r, 2), 1, 'frost twice, never below 1');
+  assert.equal(retreatScore(s, u, other.q, other.r, []) - retreatScore(s, u, wild.q, wild.r, []), (4 - 1) * HEAL_RETREAT.weight);
+  s.turn = 1;
+  // retreatTile picks the best scoring tile it can reach, never a foreign city
+  u.movesLeft = unitMove(s, u);
+  const know = { sees: () => true, knows: () => true, all: true };
+  const pick = retreatTile(s, u, know);
+  const scores = [...reachable(s, u).keys()].filter((k) => { const c = cityAt(s, ...k.split(',').map(Number)); return !c || c.owner === 1; })
+    .map((k) => retreatScore(s, u, ...k.split(',').map(Number), []));
+  assert.equal(retreatScore(s, u, ...pick.split(',').map(Number), []), Math.max(...scores));
 });

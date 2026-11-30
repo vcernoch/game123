@@ -2,6 +2,16 @@
 
 Newest entry on top. Format: date – what was done – test status – questions for Vladimír.
 
+## 2026-11-30 – AI healing retreat (v0.60.0)
+- Same run as the rest spot, so no extra version bump (v0.60.0).
+- Phase 27 (recovery), own improvement, third task. A wounded AI unit retreated by distance from enemies, terrain and "own city +10" only – it happily fell back into the wild, and in winter into the frost. Now it uses the same healing rules as the player's forecast.
+- In `game.js`: `restHp(state, unit, q, r, turns)` – HP after resting `turns` own turns on a tile (after moving there; seasons round by round; pure). In `ai.js`: the retreat is split into `retreatScore` (exported, unchanged terms plus `(restHp − hp) × HEAL_RETREAT.weight`) and `retreatTile`; `HEAL_RETREAT = { turns: 2, weight: 1.5 }`. An infirmary city, own territory over the wild and keeping out of the frost all follow from it.
+- Balance (new AI vs. the previous one, 30 maps × both sides): 27 : 28, 5 stalemates; weights 0.75 and 3 gave 29 : 27 and 28 : 28 – strength-neutral, it only makes the retreat sensible. AI-vs-AI (40 maps, default settings): 15 : 20, 5 stalemates (before 15 : 22, 3).
+- Test change, explained: the planting test needs AI games where a forest grows; with the new retreat seed 16 no longer gets there, so it uses seed 13 (8 planted, 6 grown). No assertion was weakened.
+- No state structure change (`state.version` stays 38).
+- Tests: +1 logic (`restHp` staying, into the capital, home tile vs. wild, 0 turns, cap at full HP, equals `turnHeal` for one turn, pure; the retreat score difference between a home and a wild tile is exactly the healing term, also with winter frost; `retreatTile` picks the best scoring reachable tile).
+- Status: `npm run check` green (160 logic tests + smoke).
+
 ## 2026-11-30 – Rest spot (v0.60.0)
 - **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.60.0) is ahead of `main` (v0.37.0) – please merge it.
 - Starting state green (158 logic tests + smoke).
