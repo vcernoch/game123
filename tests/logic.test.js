@@ -44,6 +44,8 @@ import { seasonAt, seasonKind, seasonInfo, seasonStarted, riverCrossCost, frostL
 import { frostGoals, makeCamp } from '../src/ai.js';
 import { SEASONS, ROAD_COST } from '../src/rules.js';
 import { distance, key, neighbors } from '../src/hex.js';
+import { encirclers, cityEncircled, siegeGaps, siegeTurns, starveIn, siegeText, starveCities, turnHeal as turnHealS, healForecast as healForecastS, healText as healTextS } from '../src/game.js';
+import { SIEGE } from '../src/rules.js';
 import {
   RESOURCES, FORTIFY, TERRITORY, ECONOMY, UNIT_TYPES, TERRAIN, BUILDINGS, BUILDING_EFFECTS, RANKS, XP, FACTIONS, MAP_SIZES, RIVER, HAPPENINGS, FLANK, HIGH_GROUND, CHARGE, REPAIR,
   UPGRADES, UPGRADE, DISBAND, RUINS, EXPLORE, PILLAGE,
@@ -7488,4 +7490,215 @@ test('AI healing retreat: restHp over the next turns; a wounded AI unit falls ba
   const scores = [...reachable(s, u).keys()].filter((k) => { const c = cityAt(s, ...k.split(',').map(Number)); return !c || c.owner === 1; })
     .map((k) => retreatScore(s, u, ...k.split(',').map(Number), []));
   assert.equal(retreatScore(s, u, ...pick.split(',').map(Number), []), Math.max(...scores));
+});
+
+// A city with plains all around it (rivers off) for the encirclement tests; `owner` holds it, nobody else is around.
+function siegeSetup(owner = 1) {
+  const s = createGame({ seed: 3, fog: false, happenings: false, seasons: false });
+  s.units = [];
+  // a city away from the map edge (the second ring of tiles exists too) with no other city next to it
+  const city = s.cities.find((c) => !c.capital && neighbors(c.q, c.r).every((n) => !cityAt(s, n.q, n.r)
+    && neighbors(n.q, n.r).every((m) => tileAt(s, m.q, m.r))));
+  assert.ok(city, 'a city for the siege tests');
+  city.owner = owner;
+  for (const n of neighbors(city.q, city.r)) tileAt(s, n.q, n.r).terrain = 'plains';
+  for (const t of Object.values(s.tiles)) delete t.rivers;
+  const ring = neighbors(city.q, city.r);
+  return { s, city, ring };
+}
+
+test('encirclement: three enemies around a city close it; gaps, an own unit outside, no income, no healing', () => {
+  const { s, city, ring } = siegeSetup(1);
+  const at = (i, owner = 0, type = 'warrior') => spawnUnit(s, type, owner, ring[i].q, ring[i].r);
+  assert.equal(cityEncircled(s, city), false);
+  assert.equal(siegeText(s, city), '');
+  const income = cityIncome(city, s);
+  assert.ok(income > 0);
+  // two enemies on opposite sides cover every tile around, but the ring needs three
+  at(0); at(3);
+  assert.equal(cityEncircled(s, city), false);
+  assert.deepEqual(siegeGaps(s, city), { gaps: [], need: 1, encircled: false });
+  s.units = [];
+  // three in a row leave the far tile open
+  at(0); at(1); at(2);
+  assert.equal(cityEncircled(s, city), false);
+  assert.deepEqual(siegeGaps(s, city).gaps.map((g) => key(g.q, g.r)), [key(ring[4].q, ring[4].r)]);
+  assert.equal(siegeGaps(s, city).need, 0);
+  s.units = [];
+  // every other tile: closed
+  const a = at(0); at(2); at(4);
+  assert.equal(cityEncircled(s, city), true);
+  assert.deepEqual(encirclers(s, city).map((u) => u.id), s.units.map((u) => u.id).sort((x, y) => x - y));
+  assert.deepEqual(siegeGaps(s, city), { gaps: [], need: 0, encircled: true });
+  // no gold: the city pays nothing, the ledger counts it as lost
+  assert.equal(cityIncome(city, s), 0);
+  assert.equal(cityInfo(s, city).income, 0);
+  assert.deepEqual(cityLostIncome(s, city), [{ kind: 'siege', gold: income }]);
+  assert.equal(lostText(cityLostIncome(s, city)[0]), `⛓ encircled: −${income}`);
+  assert.equal(incomeLedger(s, 1).lost, income);
+  assert.equal(incomeOf(s, 1), incomeLedger(s, 1).total);
+  // the garrison doesn't heal; the forecast says why
+  const g = spawnUnit(s, 'warrior', 1, city.q, city.r);
+  g.hp = 4; g.moved = false;
+  assert.equal(cityEncircled(s, city), true, 'a garrison inside doesn\'t open the ring');
+  assert.equal(turnHealS(s, g).heal, 0);
+  const f = healForecastS(s, g);
+  assert.equal(f.reason, 'siege');
+  assert.equal(f.turns, null);
+  assert.match(healTextS(f), /no healing: the city is encircled/);
+  assert.equal(siegeText(s, city), 'Encircled: no income, the garrison can\'t heal · nothing left to starve');
+  city.size = 2;
+  assert.equal(siegeText(s, city), `Encircled: no income, the garrison can't heal · starves in ${SIEGE.starve} turns (−1 size)`);
+  city.siege = SIEGE.starve - 1;
+  assert.equal(starveIn(city), 1);
+  assert.match(siegeText(s, city), /starves in 1 turn \(/);
+  delete city.siege;
+  // an own unit on any tile around the city keeps a gate open
+  const out = at(1, 1);
+  assert.equal(cityEncircled(s, city), false);
+  assert.deepEqual(siegeGaps(s, city).gaps.map((x) => key(x.q, x.r)), [key(ring[1].q, ring[1].r)]);
+  assert.ok(turnHealS(s, g).heal > 0);
+  assert.equal(cityIncome(city, s), cityIncomeParts(city, s).reduce((t, p) => t + p.gold, 0));
+  s.units = s.units.filter((u) => u.id !== out.id);
+  // an enemy that moves off breaks it too
+  a.q = ring[0].q + (ring[0].q - city.q); a.r = ring[0].r + (ring[0].r - city.r);
+  assert.equal(cityEncircled(s, city), false);
+  // water and mountains around a city need no besieger: two impassable tiles, the rest held by three units
+  a.q = ring[0].q; a.r = ring[0].r;
+  tileAt(s, ring[1].q, ring[1].r).terrain = 'water';
+  assert.equal(cityEncircled(s, city), true);
+  // neutral cities are never encircled
+  city.owner = null;
+  assert.equal(cityEncircled(s, city), false);
+  assert.deepEqual(siegeGaps(s, city), { gaps: [], need: 0, encircled: false });
+});
+
+test('encirclement: the city starves a size every few of its owner\'s turns, events replay, the ring breaks, capture, saves', () => {
+  const { s, city, ring } = siegeSetup(1);
+  city.size = 3;
+  for (const i of [0, 2, 4]) spawnUnit(s, 'warrior', 0, ring[i].q, ring[i].r);
+  const before = cloneState(s);
+  const all = [];
+  const gold = [];
+  // player 0 ends its turn → player 1's turn starts and counts the ring
+  for (let i = 1; i <= SIEGE.starve; i++) {
+    s.current = 0;
+    const g1 = s.gold[1];
+    endTurn(s);
+    gold.push(s.gold[1] - g1);
+    all.push(...drainEvents(s));
+    if (i < SIEGE.starve) {
+      assert.equal(siegeTurns(city), i);
+      assert.equal(citySize(city), 3);
+    }
+  }
+  assert.equal(citySize(city), 2, 'starved a size');
+  assert.equal(city.siege, undefined, 'the count starts anew');
+  assert.equal(city.growth, 0);
+  assert.deepEqual(gold, gold.map(() => incomeOf(s, 1)), 'the encircled city adds nothing');
+  const sieges = all.filter((e) => e.type === 'siege');
+  assert.deepEqual(sieges.map((e) => e.siege), [1, 2, 0]);
+  assert.deepEqual(sieges[2], { type: 'siege', cityId: city.id, player: 1, siege: 0, starved: true, size: 2 });
+  const log = s.log.map((l) => l.msg).join('|');
+  assert.match(log, new RegExp(`${city.name} is encircled – no gold, no healing`));
+  assert.match(log, new RegExp(`${city.name} starves in the ring \\(size 2\\)`));
+  // replaying the events gives the same city
+  const copy = cloneState(before);
+  for (const e of all) applyEvent(copy, e);
+  const cc = copy.cities.find((c) => c.id === city.id);
+  assert.equal(cc.size, 2);
+  assert.equal(cc.siege, undefined);
+  applyEvent(copy, sieges[0]);
+  assert.equal(cc.siege, 1);
+  assert.deepEqual(eventTiles(s, sieges[2]), [{ q: city.q, r: city.r }]);
+  assert.deepEqual(eventTiles(s, sieges[0]), []);
+  assert.equal(soundFor(sieges[2], 1), 'bane');
+  assert.equal(soundFor(sieges[2], 0), 'boon');
+  assert.equal(soundFor(sieges[0], 1), 'bane');
+  assert.equal(soundFor({ type: 'siege', player: 1, siege: 0, lifted: true }, 1), 'boon');
+  assert.equal(soundFor({ type: 'siege', player: 1, siege: 0, lifted: true }, 0), 'bane');
+  // the next round counts again; a valid save in the middle of it
+  s.current = 0; endTurn(s);
+  assert.equal(siegeTurns(city), 1);
+  assert.equal(stateProblem(s), null);
+  const back = importGame(exportGame(s, GAME_VERSION));
+  assert.equal(back.state.cities.find((c) => c.id === city.id).siege, 1);
+  // starvation stops at size 1
+  city.size = 1; city.siege = SIEGE.starve - 1;
+  drainEvents(s);
+  s.current = 0; endTurn(s);
+  assert.equal(citySize(city), 1);
+  assert.equal(city.siege, undefined);
+  assert.equal(drainEvents(s).find((e) => e.type === 'siege').starved, undefined);
+  // the ring breaks: the count is forgotten with a log line and an event
+  s.current = 0; endTurn(s);
+  assert.equal(siegeTurns(city), 1);
+  s.units.shift();
+  drainEvents(s);
+  s.current = 0; endTurn(s);
+  assert.equal(city.siege, undefined);
+  assert.deepEqual(drainEvents(s).filter((e) => e.type === 'siege'), [{ type: 'siege', cityId: city.id, player: 1, siege: 0, lifted: true }]);
+  assert.match(s.log.map((l) => l.msg).join('|'), new RegExp(`the ring around ${city.name} is broken`));
+  assert.deepEqual(starveCities(s, 1), [], 'nothing to do without a ring');
+  // only the owner's cities count, and nothing after the game
+  s.units = [];
+  for (const i of [0, 2, 4]) spawnUnit(s, 'warrior', 0, ring[i].q, ring[i].r);
+  starveCities(s, 0);
+  assert.equal(siegeTurns(city), 0);
+  const over = cloneState(s); over.winner = 0;
+  starveCities(over, 1);
+  assert.equal(siegeTurns(over.cities.find((c) => c.id === city.id)), 0);
+  // capturing the city drops the count (also in the replay)
+  city.siege = 2;
+  const taker = s.units[0];
+  s.current = 0; taker.movesLeft = 1; taker.hasAttacked = false;
+  const pre = cloneState(s);
+  assert.ok(moveUnit(s, taker.id, city.q, city.r));
+  assert.equal(city.owner, 0);
+  assert.equal(city.siege, undefined);
+  for (const e of drainEvents(s)) applyEvent(pre, e);
+  assert.equal(pre.cities.find((c) => c.id === city.id).siege, undefined);
+  // validation and migration
+  const bad = cloneState(s); bad.cities.find((c) => c.id === city.id).siege = SIEGE.starve;
+  assert.match(stateProblem(bad), /bad siege/);
+  const bad2 = cloneState(s); bad2.cities.find((c) => c.owner === null).siege = 1;
+  assert.match(stateProblem(bad2), /bad siege/);
+  const old = cloneState(s); old.version = 38;
+  assert.equal(migrateState(old).version, STATE_VERSION);
+});
+
+test('encirclement: the advisor tells how to break the ring around an own city', () => {
+  const { s, city, ring } = siegeSetup(0);
+  s.current = 0;
+  const foes = [0, 2, 4].map((i) => spawnUnit(s, 'warrior', 1, ring[i].q, ring[i].r));
+  foes[1].hp = 2;
+  city.size = 2;
+  // a strong unit next to the weak besieger can destroy it
+  const far = { q: ring[2].q + (ring[2].q - city.q), r: ring[2].r + (ring[2].r - city.r) };
+  assert.ok(tileAt(s, far.q, far.r));
+  tileAt(s, far.q, far.r).terrain = 'plains';
+  const h = spawnUnit(s, 'horseman', 0, far.q, far.r);
+  h.movesLeft = unitMove(s, h); h.hasAttacked = false;
+  let tip = adviseTurn(s, 0).find((t) => t.kind === 'siege');
+  assert.ok(tip, 'a siege hint');
+  assert.equal(tip.unitId, h.id);
+  assert.equal(tip.icon, '⛓');
+  assert.equal(tip.text, `${city.name} is encircled – no gold, no healing, it starves in ${SIEGE.starve} turns. Break the ring: Horseman can destroy the Warrior.`);
+  // no striker that survives, but a unit that can walk onto a free tile next to the city
+  h.hasAttacked = true;
+  tip = adviseTurn(s, 0).find((t) => t.kind === 'siege');
+  assert.equal(tip.unitId, h.id);
+  assert.match(tip.text, /Break the ring: move Horseman onto a free tile next to the city\.$/);
+  // nobody can help: the hint just points at the city
+  s.units = s.units.filter((u) => u.id !== h.id);
+  tip = adviseTurn(s, 0).find((t) => t.kind === 'siege');
+  assert.equal(tip.cityId, city.id);
+  assert.equal(tip.unitId, undefined);
+  assert.match(tip.text, /starves in 3 turns\.$/);
+  // it is the first hint after an unguarded city
+  assert.equal(adviseTurn(s, 0)[0].kind, 'undefended');
+  assert.equal(adviseTurn(s, 0)[1].kind, 'siege');
+  // no ring – no hint
+  s.units.pop();
+  assert.equal(adviseTurn(s, 0).find((t) => t.kind === 'siege'), undefined);
 });

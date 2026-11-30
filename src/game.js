@@ -4,7 +4,7 @@ import { generateMap, hasRiverEdge } from './map.js';
 import {
   TERRAIN, UNIT_TYPES, PLAYERS, ECONOMY, VISION, DIFFICULTY, BUILDINGS, BUILDING_EFFECTS, RANKS, XP, ROAD_COST, RIVER, FLANK, HIGH_GROUND, CHARGE, SKIRMISH, PURSUIT, INSPIRE,
   FACTIONS, NO_FACTION, MAP_SIZES, HAPPENINGS, FORTIFY, TERRITORY, RESOURCES,
-  UPGRADES, UPGRADE, DISBAND, SIGHTINGS, RUINS, EXPLORE, PILLAGE, SACK, BOUNTY, REPAIR, ROADWORK, TIMBER, PLANTING, FARMS, SENTRY, VOLLEY, FORCED_MARCH, ANIM_SPEEDS, HEROES, MILESTONES, ADVISOR, GROWTH, TRADE, UNREST, FOCUS, LEVY, PERKS, SEASONS, LEDGER, OUTLOOK, EXPOSURE, HEAL_FORECAST, REST_SPOT,
+  UPGRADES, UPGRADE, DISBAND, SIGHTINGS, RUINS, EXPLORE, PILLAGE, SACK, BOUNTY, REPAIR, ROADWORK, TIMBER, PLANTING, FARMS, SENTRY, VOLLEY, FORCED_MARCH, ANIM_SPEEDS, HEROES, MILESTONES, ADVISOR, GROWTH, TRADE, UNREST, FOCUS, LEVY, PERKS, SEASONS, LEDGER, OUTLOOK, EXPOSURE, HEAL_FORECAST, REST_SPOT, SIEGE,
 } from './rules.js';
 import { createRng } from './rng.js';
 
@@ -132,7 +132,7 @@ function countStat(state, name, player) {
   state.stats[name][player]++;
 }
 
-export const STATE_VERSION = 38;
+export const STATE_VERSION = 39;
 
 // Converts a saved state of an older version to the current one; returns null for an unknown format.
 export function migrateState(s) {
@@ -292,6 +292,10 @@ export function migrateState(s) {
   if (s.version === 37) {
     // farms arrived in version 38 – a missing `tile.farm` means no farm
     s.version = 38;
+  }
+  if (s.version === 38) {
+    // encirclement arrived in version 39 – a missing `city.siege` means no turns in a ring yet
+    s.version = 39;
   }
   return s.version === STATE_VERSION ? s : null;
 }
@@ -491,6 +495,7 @@ export function applyEvent(state, ev) {
       delete c.rally;
       delete c.focus;
       delete c.order;
+      delete c.siege;
       if (ev.size) { c.size = ev.size; c.growth = 0; }
       if (ev.unrest) c.unrest = ev.unrest; else delete c.unrest;
     }
@@ -501,6 +506,12 @@ export function applyEvent(state, ev) {
   } else if (ev.type === 'order') {
     const c = state.cities.find((x) => x.id === ev.cityId);
     if (c) delete c.order;
+  } else if (ev.type === 'siege') {
+    const c = state.cities.find((x) => x.id === ev.cityId);
+    if (c) {
+      if (ev.siege) c.siege = ev.siege; else delete c.siege;
+      if (ev.starved) { c.size = ev.size; c.growth = 0; }
+    }
   } else if (ev.type === 'calm') {
     const c = state.cities.find((x) => x.id === ev.cityId);
     if (c) delete c.unrest;
@@ -674,10 +685,12 @@ export function cityIncome(city, state = null) {
 }
 
 // The sources of a city's income as [{ kind, gold, label? }] (kinds: LEDGER.sources); their sum is
-// cityIncome. A restless city pays nothing (no parts) unless `calm` asks what it would pay without unrest.
+// cityIncome. A restless or encircled city pays nothing (no parts) unless `calm` asks what it would pay without
+// unrest and the ring.
 // Zero parts are left out; a `floor` part lifts a negative sum to 0 (a city never pays less than 0).
 export function cityIncomeParts(city, state = null, calm = false) {
   if (!calm && cityUnrest(city) > 0) return []; // a restless city pays nothing to its new owner
+  if (!calm && state && cityEncircled(state, city)) return []; // … and an encircled one nothing to anyone
   const c = calm && cityUnrest(city) > 0 ? { ...city, unrest: 0 } : city;
   const parts = [];
   const add = (kind, gold, label) => { if (gold) parts.push(label ? { kind, gold, label } : { kind, gold }); };
@@ -696,14 +709,18 @@ export function cityIncomeParts(city, state = null, calm = false) {
 }
 
 // Gold a city of the player would pay but doesn't right now, as [{ kind, gold, turns? }] (kinds: LEDGER.lost):
-// unrest (everything it would pay when calm), pillaged gold mines (turns until the first works again) and a
-// trade route cut by enemy units on the road.
+// unrest (everything it would pay when calm), an enemy ring around it (everything), pillaged gold mines (turns
+// until the first works again) and a trade route cut by enemy units on the road.
 export function cityLostIncome(state, city) {
   if (city.owner === null) return [];
   const restless = cityUnrest(city);
   if (restless > 0) {
     const gold = cityIncomeParts(city, state, true).reduce((s, p) => s + p.gold, 0);
     return gold ? [{ kind: 'unrest', gold, turns: unrestTurnsLeft(state, city) }] : [];
+  }
+  if (cityEncircled(state, city)) {
+    const gold = cityIncomeParts(city, state, true).reduce((s, p) => s + p.gold, 0);
+    return gold ? [{ kind: 'siege', gold }] : [];
   }
   const out = [];
   const mines = cityResources(state, city).filter((t) => t.resource === 'gold' && isPillaged(state, t));
@@ -858,7 +875,10 @@ export function cutsAt(state, x, q, r) {
 export function tradeText(state, city) {
   const r = tradeRoute(state, city);
   if (r === 'hub') return 'Trade hub: roads bring gold from linked cities';
-  if (r === 'linked') return `Trade route to the capital: +${TRADE.income} gold${cityUnrest(city) ? ' once the unrest ends' : ''}`;
+  if (r === 'linked') {
+    const when = cityUnrest(city) ? ' once the unrest ends' : cityEncircled(state, city) ? ' once the ring is broken' : '';
+    return `Trade route to the capital: +${TRADE.income} gold${when}`;
+  }
   if (r === 'cut') return 'Trade route cut: an enemy blocks the road';
   if (r === 'none') return 'No trade route: no road to the capital';
   return '';
@@ -914,6 +934,98 @@ export function calmCities(state, player) {
     addLog(state, `${PLAYERS[player].name}: ${city.name} accepted its new rulers`, { by: player, at: [city] });
   }
   return calmed;
+}
+
+// ---------- encirclement ----------
+// Enemy units all around a city cut it off: no gold, no healing for the garrison, and in the end hunger
+// (see SIEGE). Everything is worked out from where the units stand; `city.siege` only counts the owner's
+// turns the ring has held so far (missing = 0).
+
+// The enemy units right next to the city that encircle it (sorted by id), or [] when it isn't encircled.
+export function encirclers(state, city) {
+  if (city.owner === null) return [];
+  const around = neighbors(city.q, city.r).filter((n) => isPassable(state, n.q, n.r));
+  const units = around.map((n) => unitAt(state, n.q, n.r)).filter(Boolean);
+  if (units.some((u) => u.owner === city.owner)) return []; // an own unit outside the walls keeps a gate open
+  const ring = units.filter((u) => u.owner !== city.owner);
+  if (ring.length < SIEGE.minUnits) return [];
+  const held = around.every((n) => ring.some((u) => distance(u, n) <= 1));
+  return held ? ring.sort((a, b) => a.id - b.id) : [];
+}
+
+export function cityEncircled(state, city) {
+  return encirclers(state, city).length > 0;
+}
+
+// The tiles around the city that still keep it open: passable tiles next to it that no enemy unit stands on or
+// next to (an own unit standing there counts as open too). [] for an encircled city or a neutral one.
+// `need` = how many more enemy units must stand next to the city for the ring (with the gates closed).
+export function siegeGaps(state, city) {
+  if (city.owner === null) return { gaps: [], need: 0, encircled: false };
+  const around = neighbors(city.q, city.r).filter((n) => isPassable(state, n.q, n.r));
+  const ring = around.map((n) => unitAt(state, n.q, n.r)).filter((u) => u && u.owner !== city.owner);
+  const gaps = around.filter((n) => {
+    const u = unitAt(state, n.q, n.r);
+    if (u) return u.owner === city.owner;
+    return !ring.some((e) => distance(e, n) <= 1);
+  });
+  const encircled = cityEncircled(state, city);
+  return { gaps: encircled ? [] : gaps, need: Math.max(0, SIEGE.minUnits - ring.length), encircled };
+}
+
+// Owner's turns the ring has held so far (0 = none counted yet).
+export function siegeTurns(city) {
+  return Number.isInteger(city.siege) && city.siege > 0 ? city.siege : 0;
+}
+
+// Owner's turns until the city starves (loses a size) if the ring holds; null when it can't shrink (size 1).
+export function starveIn(city) {
+  if (citySize(city) <= 1) return null;
+  return SIEGE.starve - siegeTurns(city);
+}
+
+// Encirclement line for panels and tooltips ('' when the city isn't encircled).
+export function siegeText(state, city) {
+  if (!cityEncircled(state, city)) return '';
+  const left = starveIn(city);
+  const hunger = left === null ? 'nothing left to starve' : `starves in ${left} turn${left === 1 ? '' : 's'} (−1 size)`;
+  return `Encircled: no income, the garrison can't heal · ${hunger}`;
+}
+
+// At the start of a player's turn their encircled cities count another turn in the ring; at SIEGE.starve the city
+// loses a size and the count starts anew. A city no longer encircled forgets the count. Returns the cities that
+// starved. Emits a replayable 'siege' event whenever the count changes.
+export function starveCities(state, player) {
+  if (state.winner !== null) return [];
+  const starved = [];
+  for (const city of state.cities.filter((c) => c.owner === player)) {
+    const before = siegeTurns(city);
+    if (!cityEncircled(state, city)) {
+      if (!before) continue;
+      delete city.siege;
+      emit(state, { type: 'siege', cityId: city.id, player, siege: 0, lifted: true });
+      addLog(state, `${PLAYERS[player].name}: the ring around ${city.name} is broken`, { by: player, at: [city] });
+      continue;
+    }
+    const count = before + 1;
+    if (count < SIEGE.starve) {
+      city.siege = count;
+      emit(state, { type: 'siege', cityId: city.id, player, siege: count });
+      if (count === 1) addLog(state, `${PLAYERS[player].name}: ${city.name} is encircled – no gold, no healing`, { by: player, at: [city] });
+      continue;
+    }
+    delete city.siege;
+    const ev = { type: 'siege', cityId: city.id, player, siege: 0 };
+    if (citySize(city) > 1) {
+      city.size = citySize(city) - 1;
+      city.growth = 0;
+      starved.push(city);
+      Object.assign(ev, { starved: true, size: city.size });
+      addLog(state, `${PLAYERS[player].name}: ${city.name} starves in the ring (size ${city.size})`, { by: player, at: [city] });
+    }
+    emit(state, ev);
+  }
+  return starved;
 }
 
 // ---------- city growth ----------
@@ -1823,7 +1935,8 @@ export function turnHeal(state, u) {
   const city = cityAt(state, u.q, u.r);
   const restHeal = territoryOwner(state, u.q, u.r) === u.owner ? TERRITORY.healIdle : ECONOMY.healIdle;
   const frost = frostLoss(state, u);
-  const base = frostBound(state, u) ? 0 : city && city.owner === u.owner ? cityHeal(city) : u.moved ? 0 : restHeal;
+  const starved = city && city.owner === u.owner && cityEncircled(state, city); // no supplies get through the ring
+  const base = frostBound(state, u) || starved ? 0 : city && city.owner === u.owner ? cityHeal(city) : u.moved ? 0 : restHeal;
   const heal = base > 0 ? base + medicBonus(state, u) : 0;
   const max = UNIT_TYPES[u.type].hp;
   return { heal, frost, hp: Math.min(max, u.hp + heal) - frost };
@@ -1862,9 +1975,11 @@ export function healForecast(state, unit, limit = HEAL_FORECAST.limit) {
   return { now: first.hp - unit.hp, turns, hp: first.hp, max, reason };
 }
 
-// Why a unit gets no healing where it stands this turn: 'frost' / 'moved' / null.
+// Why a unit gets no healing where it stands this turn: 'frost' / 'siege' / 'moved' / null.
 function healBlock(state, u) {
   if (frostBound(state, u)) return 'frost';
+  const city = cityAt(state, u.q, u.r);
+  if (city && city.owner === u.owner && cityEncircled(state, city)) return 'siege';
   if (u.moved) return 'moved';
   return null;
 }
@@ -1874,7 +1989,8 @@ export function healText(f) {
   if (!f || f.turns === 0) return '';
   const change = f.now > 0 ? `+${f.now} HP at the end of the turn` : f.now < 0 ? `−${-f.now} HP at the end of the turn`
     : f.reason === 'moved' ? 'no healing this turn (it moved; an own city heals even after a move)'
-    : f.reason === 'frost' ? 'no healing in the winter outside your territory' : 'no healing this turn';
+    : f.reason === 'frost' ? 'no healing in the winter outside your territory'
+    : f.reason === 'siege' ? 'no healing: the city is encircled' : 'no healing this turn';
   const full = f.turns === null ? '' : f.turns === 1 ? ' · fully healed after this turn'
     : ` · fully healed in ${f.turns} turns if it rests here`;
   return `✚ ${change}${full}`;
@@ -2390,6 +2506,7 @@ export function moveUnit(state, unitId, q, r) {
     delete city.rally; // the old owner's rally point means nothing to the new one
     delete city.focus; // … nor does their focus
     delete city.order; // … nor their recruit order
+    delete city.siege; // the ring is broken – the conquerors stand inside
     city.size = Math.max(1, citySize(city) - GROWTH.captureLoss); // a conquered city shrinks …
     city.growth = 0; // … and starts growing anew
     if (prev !== null) city.unrest = UNREST.turns; // the people of a conquered city resist (neutral ones join willingly)
@@ -2843,6 +2960,7 @@ export function endTurn(state) {
     }
   }
   calmCities(state, state.current);
+  starveCities(state, state.current);
   growCities(state, state.current);
   state.gold[state.current] += incomeOf(state, state.current);
   for (const u of state.units.filter((x) => x.owner === state.current)) {
@@ -3555,6 +3673,7 @@ export function eventTiles(st, ev) {
   if (ev.type === 'move') return ev.path.map((p) => ({ q: p.q, r: p.r }));
   if (ev.type === 'attack') return [...at(getUnit(st, ev.attackerId)), ...at(getUnit(st, ev.defenderId))];
   if (ev.type === 'capture' || ev.type === 'levy') return city();
+  if (ev.type === 'siege') return ev.starved ? city() : []; // only the hunger shows on the map
   if (ev.type === 'spawn') return at(ev.unit);
   if (ev.type === 'fortify' || ev.type === 'upgrade') return at(getUnit(st, ev.unitId));
   if (ev.type === 'volley') return [...at(ev), ...city()];
@@ -3626,6 +3745,26 @@ export function adviseTurn(state, player) {
     const marchTip = marcher ? ` A forced march (🥾) gets ${marcher.name ? '' : 'your '}${unitTitle(marcher)} there in time (−${FORCED_MARCH.hpCost} HP).` : '';
     add('undefended', `${worst.c.name} is unguarded – an enemy ${UNIT_TYPES[worst.e.type].name} is ${worst.d} tile${worst.d === 1 ? '' : 's'} away.${marchTip}${levyTip}`,
       worst.c, { cityId: worst.c.id, ...(levyTip ? { levy: true } : {}), ...(marcher ? { marchUnitId: marcher.id } : {}) });
+  }
+
+  // an own city in an enemy ring: strike one of the besiegers (a unit that survives, a kill first) or step a unit
+  // onto a free tile next to the city – either breaks the ring
+  const ringed = cities.find((c) => cityEncircled(state, c));
+  if (ringed) {
+    const ring = encirclers(state, ringed);
+    const striker = mine.flatMap((u) => attackTargets(state, u).filter((t) => ring.includes(t))
+      .map((t) => ({ u, t, p: previewAttack(state, u, t) })))
+      .filter((x) => !x.p.dies)
+      .sort((a, b) => (b.p.kills ? 1 : 0) - (a.p.kills ? 1 : 0) || b.p.damage - a.p.damage || a.u.id - b.u.id)[0];
+    const free = neighbors(ringed.q, ringed.r).filter((n) => isPassable(state, n.q, n.r) && !unitAt(state, n.q, n.r));
+    const runner = striker ? null : mine.filter((u) => free.some((n) => moves.get(u.id)?.has(key(n.q, n.r))))
+      .sort((a, b) => distance(a, ringed) - distance(b, ringed) || a.id - b.id)[0];
+    const hunger = starveIn(ringed);
+    const why = `${ringed.name} is encircled – no gold, no healing${hunger === null ? '' : `, it starves in ${hunger} turn${hunger === 1 ? '' : 's'}`}`;
+    const how = striker ? ` Break the ring: ${unitTitle(striker.u)} can ${striker.p.kills ? 'destroy' : 'strike'} the ${UNIT_TYPES[striker.t.type].name}.`
+      : runner ? ` Break the ring: move ${unitTitle(runner)} onto a free tile next to the city.` : '';
+    const helper = striker ? striker.u : runner;
+    add('siege', `${why}.${how}`, helper || ringed, helper ? { unitId: helper.id } : { cityId: ringed.id });
   }
 
   // a sure kill without losing the attacker (weakest target first)
@@ -3960,6 +4099,7 @@ export function stateProblem(s) {
     if (c.focus !== undefined && !(Object.hasOwn(FOCUS.kinds, c.focus) && c.focus !== 'balanced' && c.owner !== null)) return `bad focus of ${c.name}`;
     if (c.order !== undefined && !(Object.hasOwn(UNIT_TYPES, c.order) && c.owner !== null)) return `bad order of ${c.name}`;
     if (c.unrest !== undefined && !(isInt(c.unrest) && c.unrest >= 0 && c.unrest <= UNREST.turns)) return `bad unrest of ${c.name}`;
+    if (c.siege !== undefined && !(isInt(c.siege) && c.siege >= 1 && c.siege < SIEGE.starve && c.owner !== null)) return `bad siege of ${c.name}`;
   }
   const taken = new Set();
   for (const u of s.units) {

@@ -2,6 +2,18 @@
 
 Newest entry on top. Format: date – what was done – test status – questions for Vladimír.
 
+## 2026-11-30 – Encirclement (v0.61.0)
+- **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.61.0) is ahead of `main` (v0.37.0) – please merge it.
+- Starting state green (160 logic tests + smoke).
+- Phase 27 was done, so a new Phase 28 (sieges), own improvement. Standing next to a city only halted its growth; there was no way to wear a strong garrison down short of assaulting it. Now a ring of units starves a city.
+- `SIEGE` in `rules.js` (`minUnits` 3, `starve` 3). In `game.js`: `encirclers`, `cityEncircled`, `siegeGaps` (open gate tiles and units still needed – for the planner task), `siegeTurns`, `starveIn`, `siegeText`, `starveCities`. An encircled city pays nothing (`cityIncomeParts`; the treasury counts it as lost ⛓), its garrison doesn't heal (`turnHeal`, so the forecast, rest spot and the AI's healing retreat all know it; forecast reason 'siege'). At the start of the owner's turn (after calming, before growth and income) the ring count rises; at 3 the city loses a size (size 1 is spared) and the count restarts; a broken ring resets it. A replayable `siege` event (count, starvation, lifted) and chronicle lines; capture clears the count.
+- Advisor: new `siege` hint (⛓, right after an unguarded city): a unit that can strike a besieger and survive (a kill first), else one that can step onto a free tile next to the city.
+- UI: iron chain ring around the tile (only when the whole ring is in sight), "⛓ Encircled: no income, the garrison can't heal · starves in N turns" in the city panel and tooltip (own cities, and enemy cities with the ring in sight), trade line "once the ring is broken", banner news when a city of yours is encircled, starves or is freed, sounds, help text.
+- No AI change yet (next task). Balance (30 AI-vs-AI games, default settings, 300 half-turns max): wins 13 : 17, 0 stalemates (before 12 : 15, 3); 46 rings, 5 starvations, 16 rings broken.
+- State structure: `state.version` 39 (optional `city.siege`), trivial migration; `stateProblem` validates it.
+- Tests: +3 logic (ring geometry incl. gaps, three in a row, an own unit outside, impassable tiles, neutral; income/ledger/heal/forecast; starvation over real end turns with replay, sounds, saves, size 1, broken ring, capture, validation, migration; advisor striker / runner / city). Smoke test: three AI warriors around a player city – panel, tooltip and advisor (`artifacts/screenshot-siege.png`).
+- Status: `npm run check` green (163 logic tests + smoke).
+
 ## 2026-11-30 – Army recovery (v0.60.0)
 - Same run as the rest spot, so no extra version bump (v0.60.0).
 - Phase 27 (recovery), own improvement, fourth task. After a battle the player had to click every unit to learn how long it needs to recover; the army list showed only HP.

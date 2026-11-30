@@ -7,7 +7,7 @@ import {
   upgradeOptions, upgradeUnit, canDisband, disbandRefund, disbandUnit, chargeReady, movesAfterAttack, pursuesInto,
   updateSightings, lastSeen, lastSeenAt, lastSeenText, armyOverview, ARMY_STATUS, ruinBelieved,
   canExplore, setExplore, canPillage, pillageKind, pillage, isPillaged, pillageTurnsLeft, canRepair, repair,
-  rallyPath, setRally, clearRally, swapPartners, swapUnits, canBuildRoad, buildRoad, canFell, fellForest, canPlant, plantForest, saplingRoundsLeft, canFarm, buildFarm, farmCities, timelineFor, adviseTurn, suggestRecruit, growthText, tradeText, tradeRoute, unrestText, focusOf, focusText, setFocus, levy, levyProblem, setRecruitOrder, clearRecruitOrder, recruitOrderText, enemyTurnReplay,
+  rallyPath, setRally, clearRally, swapPartners, swapUnits, canBuildRoad, buildRoad, canFell, fellForest, canPlant, plantForest, saplingRoundsLeft, canFarm, buildFarm, farmCities, timelineFor, adviseTurn, suggestRecruit, growthText, tradeText, tradeRoute, unrestText, siegeText, focusOf, focusText, setFocus, levy, levyProblem, setRecruitOrder, clearRecruitOrder, recruitOrderText, enemyTurnReplay,
   perkAttackMult, perkOptions, perkChoices, perkText, learnPerk, seasonInfo, seasonStarted, riverCrossCost, frostBound, frostLoss, harvestGold, winterCamp, campSaves, incomeLedger, lostText, sackRisk,
   attackOutlook, attackOutlooks, outlookText, moveExposure, exposureText, healForecast, healText, healAt, restSpot, restText,
 } from './game.js';
@@ -19,7 +19,7 @@ import { GAME_VERSION, GAME_DATE } from './version.js';
 import { runAITurn } from './ai.js';
 import { SHORTCUTS, keyAction, recruitKey } from './keys.js';
 import { render, canvasSize, pickHex, tileCenter } from './render.js';
-import { key } from './hex.js';
+import { key, neighbors } from './hex.js';
 import {
   UNIT_TYPES, TERRAIN, PLAYERS, DIFFICULTY, BUILDINGS, RANKS, FACTIONS, MAP_SIZES, RIVER, HAPPENINGS, FORTIFY, FORCED_MARCH, TERRITORY, ECONOMY, RESOURCES, HIGH_GROUND, CHARGE, INSPIRE, RUINS, PILLAGE, REPAIR, ROADWORK, TIMBER, PLANTING, FARMS, SENTRY, FOCUS, LEVY, PERKS, SEASONS, LEDGER, OUTLOOK,
 } from './rules.js';
@@ -476,6 +476,7 @@ function updateHud() {
       <p>Income +${ci.income} gold/turn · Garrison defense +${ci.defensePct} % · Healing +${ci.heal}</p>
       <p class="growth">${sizeText(city)}</p>`;
     if (city.owner === 0 && unrestText(state, city)) html += `<p class="unrest">✊ ${unrestText(state, city)}</p>`;
+    if (siegeShown(city)) html += `<p class="siege">⛓ ${siegeText(state, city)}</p>`;
     if (city.owner === 0) html += `<p class="trade ${tradeRoute(state, city)}">🛤 ${tradeText(state, city)}</p>`;
     if (city.owner === 0 && harvestGold(state, city)) html += `<p class="harvest">🍂 Autumn harvest: +${harvestGold(state, city)} gold</p>`;
     if (city.owner === 0 && (state.current !== 0 || busy())) html += `<p class="focus">${focusText(city)}</p>`;
@@ -1018,12 +1019,21 @@ function unitTipText(u) {
     + `Attack ${fmt(s.attack)} · Defense ${fmt(s.defense)}${s.notes.length ? ` (${s.notes.join(', ')})` : ''} · Range ${s.range} · Move ${s.move}`;
 }
 
+// Is the ring around this city something the player can see? (own cities always; others only with every
+// tile around them in sight, so a gap hidden in the fog doesn't give itself away)
+function siegeShown(city) {
+  if (city.owner === null || !siegeText(state, city)) return false;
+  if (city.owner === 0) return true;
+  const vis = visibleTiles(state, 0);
+  return [city, ...neighbors(city.q, city.r)].filter((t) => state.tiles[key(t.q, t.r)]).every((t) => vis.has(key(t.q, t.r)));
+}
+
 function cityTipText(city) {
   const ci = cityInfo(state, city);
   const owner = city.owner === null ? 'neutral' : PLAYERS[city.owner].name;
   const gar = ci.garrison ? UNIT_TYPES[ci.garrison.type].name : 'no garrison';
   const bs = (city.buildings || []).map((b) => BUILDINGS[b].name).join(', ');
-  return `${city.name} (${owner}): +${ci.income} gold/turn · defense +${ci.defensePct} % · ${gar}${bs ? ` · ${bs}` : ''}\n${sizeText(city)}${city.owner === 0 ? `\n${tradeText(state, city)}` : ''}${city.owner === 0 && unrestText(state, city) ? `\n${unrestText(state, city)}` : ''}${city.owner === 0 ? `\n${focusText(city)}` : ''}${city.owner === 0 && city.order ? `\n⏳ ${recruitOrderText(state, city)}` : ''}`;
+  return `${city.name} (${owner}): +${ci.income} gold/turn · defense +${ci.defensePct} % · ${gar}${bs ? ` · ${bs}` : ''}\n${sizeText(city)}${city.owner === 0 ? `\n${tradeText(state, city)}` : ''}${city.owner === 0 && unrestText(state, city) ? `\n${unrestText(state, city)}` : ''}${siegeShown(city) ? `\n⛓ ${siegeText(state, city)}` : ''}${city.owner === 0 ? `\n${focusText(city)}` : ''}${city.owner === 0 && city.order ? `\n⏳ ${recruitOrderText(state, city)}` : ''}`;
 }
 
 // City size line: own cities also show their growth progress; for others (the AI's progress is
@@ -1106,6 +1116,7 @@ function doEndTurn(force = false) {
       .map((e) => `${UNIT_TYPES[e.unitType].name} recruited in ${state.cities.find((c) => c.id === e.cityId).name} as ordered (−${e.cost} gold).`));
     grew.push(...ended.filter((e) => e.type === 'calm' && e.player === 0)
       .map((e) => `${state.cities.find((c) => c.id === e.cityId).name} has accepted your rule and pays taxes again.`));
+    grew.push(...ended.filter((e) => e.type === 'siege' && e.player === 0).map(siegeNews).filter(Boolean));
     events.push(...ended.filter((e) => e.type === 'volley')); // the AI's walls shoot at the end of its turn
     // the report must be made before the animation, which plays the events on top of `before`
     const report = state.winner === null ? turnReport(before, events, 0) : null;
@@ -1126,6 +1137,15 @@ function doEndTurn(force = false) {
     showNotice(happened, [...grew, ...stopped], report, seasonNews());
     draw();
   }, 250);
+}
+
+// Banner line for a change in the ring around one of the player's cities ('' when nothing worth saying).
+function siegeNews(e) {
+  const name = state.cities.find((c) => c.id === e.cityId).name;
+  if (e.starved) return `⛓ ${name} starves in the enemy ring and shrinks to size ${e.size}.`;
+  if (e.lifted) return `⛓ The ring around ${name} is broken – it pays and heals again.`;
+  if (e.siege === 1) return `⛓ ${name} is encircled: no gold and no healing there until you break the ring.`;
+  return '';
 }
 
 // Why a move order stopped, for the banner.

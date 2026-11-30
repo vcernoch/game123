@@ -387,6 +387,7 @@ export const ADVISOR = {
   buildOrder: ['market', 'walls', 'barracks', 'temple', 'infirmary', 'watchtower', 'academy'],
   kinds: {
     undefended: { icon: '🛡', order: 0 },
+    siege:      { icon: '⛓', order: 0.5 },
     finish:     { icon: '⚔', order: 1 },
     wounded:    { icon: '✚', order: 2 },
     champion:   { icon: '🎖', order: 2.2 },
@@ -436,6 +437,15 @@ export const UNREST = {
   garrisonCalm: 2,
 };
 
+// Encirclement: a player's city is encircled when at least `minUnits` enemy units stand right next to it and every
+// other passable tile around it is next to one of them – an own unit on any tile around the city breaks the ring.
+// An encircled city pays no gold and its garrison doesn't heal. At the start of each of the owner's turns the
+// city counts its turns in the ring; after `starve` in a row it loses a size (not below 1) and the count starts anew.
+export const SIEGE = {
+  minUnits: 3,
+  starve: 3,
+};
+
 // City focus: every own city works towards one goal, chosen by its owner at any time on their turn.
 // `gold` is added to the city's income (a city never pays less than 0; a restless one pays nothing anyway),
 // `growth` = growth progress per owner's turn (0 = growth halted), `defBonus` = extra garrison defense
@@ -479,6 +489,7 @@ export const LEDGER = {
     unrest: { icon: '🔥', name: 'unrest' },
     pillaged: { icon: '⛏', name: 'pillaged mine' },
     cut: { icon: '🛤', name: 'trade route cut' },
+    siege: { icon: '⛓', name: 'encircled' },
   },
 };
 

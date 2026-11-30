@@ -26,6 +26,7 @@ export function soundFor(ev, viewer = 0) {
     case 'volley': return 'hit';
     case 'grow': return 'boon';
     case 'calm': return 'boon';
+    case 'siege': return (ev.player === viewer) === !!ev.lifted ? 'boon' : 'bane'; // a ring is bad news for the city's owner
     case 'focus': return 'click';
     case 'perk': return 'click';
     case 'levy': return null; // the spawn right after it plays the recruit sound

@@ -1205,6 +1205,44 @@ try {
   await page.screenshot({ path: 'artifacts/screenshot-unrest.png' });
   await page.keyboard.press('Escape');
 
+  // encirclement: three AI warriors around a city of the player close it; panel, tooltip and advisor tell, chains on the map
+  const ringed = await page.evaluate(async () => {
+    const hex = await import('./src/hex.js');
+    const rnd = await import('./src/render.js');
+    window.__game.newGame(321, { fog: false, happenings: false });
+    const st = window.__game.getState();
+    const city = st.cities.find((c) => !c.capital && hex.neighbors(c.q, c.r).every((n) => st.tiles[hex.key(n.q, n.r)]
+      && !st.cities.some((x) => x.q === n.q && x.r === n.r)));
+    if (!city) return { error: 'no city with a full ring of tiles' };
+    city.owner = 0; city.size = 2;
+    const ring = hex.neighbors(city.q, city.r);
+    for (const n of ring) st.tiles[hex.key(n.q, n.r)].terrain = 'plains';
+    st.units = st.units.filter((u) => hex.distance(u, city) > 1);
+    const g = await import('./src/game.js');
+    for (const i of [0, 2, 4]) g.spawnUnit(st, 'warrior', 1, ring[i].q, ring[i].r);
+    g.drainEvents(st);
+    window.__game.refresh();
+    const rect = document.getElementById('board').getBoundingClientRect();
+    const k = rect.width / rnd.canvasSize(st).w;
+    const c = rnd.tileCenter(city.q, city.r);
+    return { id: city.id, name: city.name, at: { x: rect.left + c.x * k, y: rect.top + c.y * k } };
+  });
+  if (ringed.error) throw new Error(`encirclement: ${ringed.error}`);
+  await page.mouse.click(ringed.at.x, ringed.at.y);
+  await page.mouse.move(ringed.at.x + 40, ringed.at.y + 40);
+  await page.mouse.move(ringed.at.x, ringed.at.y);
+  const ringInfo = await page.evaluate(() => ({
+    line: document.querySelector('#info .siege')?.textContent || '',
+    tip: document.getElementById('tooltip').textContent,
+    advisor: document.getElementById('advisor')?.textContent || '',
+  }));
+  if (!ringInfo.line.startsWith('⛓ Encircled: no income, the garrison can\'t heal · starves in 3 turns')
+    || !ringInfo.tip.includes('⛓ Encircled') || !ringInfo.advisor.includes(`${ringed.name} is encircled`)) {
+    throw new Error(`encirclement: ${JSON.stringify(ringInfo)}`);
+  }
+  await page.screenshot({ path: 'artifacts/screenshot-siege.png' });
+  await page.keyboard.press('Escape');
+
   // pillage: a unit on the AI's gold mine plunders it with the panel button, another one on its horses with P
   const raid = await page.evaluate(async () => {
     const g = await import('./src/game.js');

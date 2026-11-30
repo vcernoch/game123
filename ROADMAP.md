@@ -155,5 +155,10 @@ Check off `[x]` when done. Add new ideas to the end of the relevant phase or to 
 - [x] AI healing retreat: a wounded AI unit retreats where it heals – own territory over the wild, no frost in winter, an infirmary city first – using the same healing rules as the forecast (`restHp`, `HEAL_RETREAT`)
 - [x] Army recovery: the army list shows under a wounded unit's HP (✚) in how many turns of rest where it stands it is whole again (– when not soon, with a tooltip), and the summary counts the wounded
 
+## Phase 28 – sieges (own improvements)
+- [x] Encirclement (⛓): 3+ enemy units next to a city with every other passable tile around it next to one of them close the ring (an own unit on any tile around keeps a gate open) – the city pays no gold, its garrison doesn't heal, and every 3 of its owner's turns in the ring it starves a size (not below 1); chains on the map, city panel, tooltip, treasury, banner, advisor tells how to break it
+- [ ] AI sieges: the AI closes rings around player cities it can't take at once (filling the gaps) and breaks rings around its own cities
+- [ ] Siege planner: selecting an enemy city shows the gate tiles still open and how many more units the ring needs; the advisor points at a ring one unit short
+
 ## Ideas (unordered)
 - Diplomacy with multiple AIs

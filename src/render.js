@@ -1,7 +1,7 @@
 // Canvas rendering. No game logic, only drawing the state.
 import { hexToPixel, hexCorners, pixelToHex, key, neighbors, DIRS } from './hex.js';
 import { TERRAIN, UNIT_TYPES, PLAYERS, NEUTRAL_COLOR, RANKS, GROWTH, OUTLOOK, EXPOSURE } from './rules.js';
-import { territoryMap, ruinBelieved, isPillaged, citySize, cityUnrest, focusOf, seasonAt } from './game.js';
+import { territoryMap, ruinBelieved, isPillaged, citySize, cityUnrest, focusOf, seasonAt, cityEncircled } from './game.js';
 
 export const HEX_SIZE = 32;
 const PAD = 8;
@@ -106,6 +106,11 @@ export function render(ctx, state, view = {}) {
   }
 
   for (const city of state.cities) if (known(city.q, city.r)) drawCity(ctx, city);
+  // chains around encircled cities – only when the whole ring is in sight (a gap in the fog stays a secret)
+  for (const city of state.cities) {
+    const ringSeen = seen(city.q, city.r) && neighbors(city.q, city.r).every((n) => seen(n.q, n.r));
+    if (ringSeen && cityEncircled(state, city)) drawSiege(ctx, tileCenter(city.q, city.r));
+  }
 
   if (view.path && view.path.length > 1) drawPath(ctx, view.path, view.pathTurns, view.pathFaint);
   if (view.exposure) drawExposureBadge(ctx, view.exposure);
@@ -1066,6 +1071,31 @@ function drawOrder(ctx, x, y) {
   ctx.stroke();
   ctx.fillRect(x - 4.5, y - 6, 9, 1.5);
   ctx.fillRect(x - 4.5, y + 4.5, 9, 1.5);
+  ctx.restore();
+}
+
+// Encirclement: a ring of dark iron chain links around the city tile.
+function drawSiege(ctx, c) {
+  ctx.save();
+  const R = HEX_SIZE * 0.78;
+  const links = 12;
+  for (let i = 0; i < links; i++) {
+    const a = (i / links) * Math.PI * 2;
+    ctx.save();
+    ctx.translate(c.x + Math.cos(a) * R, c.y + Math.sin(a) * R);
+    ctx.rotate(a + Math.PI / 2);
+    ctx.beginPath();
+    // links alternate: face-on (an oval) and edge-on (a short bar)
+    if (i % 2 === 0) ctx.ellipse(0, 0, 4.6, 2.7, 0, 0, Math.PI * 2);
+    else { ctx.moveTo(-4, 0); ctx.lineTo(4, 0); }
+    ctx.strokeStyle = 'rgba(15,15,18,0.95)';
+    ctx.lineWidth = 3.6;
+    ctx.stroke();
+    ctx.strokeStyle = '#c9cdd4';
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+    ctx.restore();
+  }
   ctx.restore();
 }
 
