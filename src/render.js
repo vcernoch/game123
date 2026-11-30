@@ -39,6 +39,7 @@ function hexPath(ctx, cx, cy, size) {
 //          swaps: Set(unitId) of own units the selected unit can swap places with (while picking),
 //          inspired: Set(unitId) of own units inspired by the selected hero (small gold chevron badge),
 //          exposure: { q, r, kind, count } badge at the end of a move (see EXPOSURE),
+//          restSpot: { q, r } the best tile in reach for a wounded selected unit to heal (green outline + cross),
 //          outlook: Map(unitId -> 'kill'|'win'|'even'|'lose'|'die') expected result of attacking that target,
 //          flankers: Set(unitId) of own units flanking the hovered target (marked with a small ⚔ badge),
 //          visible/explored: Set of keys for fog of war (missing = everything visible), viewer: player at the screen }
@@ -108,6 +109,7 @@ export function render(ctx, state, view = {}) {
 
   if (view.path && view.path.length > 1) drawPath(ctx, view.path, view.pathTurns, view.pathFaint);
   if (view.exposure) drawExposureBadge(ctx, view.exposure);
+  if (view.restSpot) drawRestSpot(ctx, view.restSpot);
 
   // rally points of own cities: a dashed line to the selected city's flag (or the tile being picked)
   if (view.rallyLine && view.rallyLine.length > 1) drawRallyLine(ctx, view.rallyLine);
@@ -697,6 +699,35 @@ function drawEnemyReach(ctx, reach) {
     ctx.lineWidth = 1;
     ctx.stroke();
   }
+  ctx.restore();
+}
+
+// Rest spot of a wounded selected unit: a green outline on the tile and a green disc with a white cross
+// at its top-left (clear of the outlook badge at the top-right and the exposure badge at the bottom-right).
+function drawRestSpot(ctx, spot) {
+  const c = tileCenter(spot.q, spot.r);
+  ctx.save();
+  hexPath(ctx, c.x, c.y, HEX_SIZE - 3);
+  ctx.strokeStyle = '#5fd47a';
+  ctx.lineWidth = 2.5;
+  ctx.setLineDash([6, 3]);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  const bx = c.x - HEX_SIZE * 0.5;
+  const by = c.y - HEX_SIZE * 0.5;
+  const r = HEX_SIZE * 0.22;
+  ctx.beginPath();
+  ctx.arc(bx, by, r, 0, Math.PI * 2);
+  ctx.fillStyle = '#2f9e4f';
+  ctx.fill();
+  ctx.strokeStyle = '#1a1a1a';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  const d = r * 0.6;
+  const w = r * 0.28;
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(bx - w / 2, by - d, w, d * 2);
+  ctx.fillRect(bx - d, by - w / 2, d * 2, w);
   ctx.restore();
 }
 

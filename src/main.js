@@ -9,7 +9,7 @@ import {
   canExplore, setExplore, canPillage, pillageKind, pillage, isPillaged, pillageTurnsLeft, canRepair, repair,
   rallyPath, setRally, clearRally, swapPartners, swapUnits, canBuildRoad, buildRoad, canFell, fellForest, canPlant, plantForest, saplingRoundsLeft, canFarm, buildFarm, farmCities, timelineFor, adviseTurn, suggestRecruit, growthText, tradeText, tradeRoute, unrestText, focusOf, focusText, setFocus, levy, levyProblem, setRecruitOrder, clearRecruitOrder, recruitOrderText, enemyTurnReplay,
   perkAttackMult, perkOptions, perkChoices, perkText, learnPerk, seasonInfo, seasonStarted, riverCrossCost, frostBound, frostLoss, harvestGold, winterCamp, campSaves, incomeLedger, lostText, sackRisk,
-  attackOutlook, attackOutlooks, outlookText, moveExposure, exposureText, healForecast, healText, healAt,
+  attackOutlook, attackOutlooks, outlookText, moveExposure, exposureText, healForecast, healText, healAt, restSpot, restText,
 } from './game.js';
 import { createAnimator } from './anim.js';
 import { decideTap } from './input.js';
@@ -304,6 +304,7 @@ function drawBoard() {
     ...paths,
     exposure: mine ? exposureView(u, paths) : null,
     enemyReach: reachView(u),
+    restSpot: mine ? restView(u) : null,
     ...rallyView(),
   });
 }
@@ -333,6 +334,19 @@ function frostLine(u) {
 function healLine(u) {
   if (u.owner !== 0 || state.winner !== null || frostBound(state, u)) return '';
   const text = healText(healForecast(state, u));
+  return text ? `<p class="heal">${text}</p>` : '';
+}
+
+// The best tile in reach for a wounded own unit to heal, as the player sees it (null when staying is as good).
+function restView(u) {
+  if (u.owner !== 0) return null;
+  return restSpot(state, u, visibleTiles(state, 0), exploredTiles(state, 0));
+}
+
+// Unit panel line: where in reach the wounded unit would heal sooner than where it stands.
+function restLine(u) {
+  if (u.owner !== 0 || u.owner !== state.current || busy()) return '';
+  const text = restText(state, restView(u));
   return text ? `<p class="heal">${text}</p>` : '';
 }
 
@@ -368,7 +382,7 @@ function updateHud() {
     html += `<h3>${u.name ? `<span class="hero">${esc(u.name)}</span> ` : ''}${t.name} <span class="tag" style="background:${PLAYERS[u.owner].color}">${PLAYERS[u.owner].name}</span></h3>
       <p>HP ${u.hp}/${t.hp} · Attack ${fmt(t.atk * rankMult(u) * perkAttackMult(u))} · Defense ${fmt(t.def * rankMult(u))} · Range ${t.range}</p>
       <p>Move ${fmt(u.movesLeft)}/${unitMove(state, u)}${u.fortified ? '' : u.hasAttacked ? (u.movesLeft > 0 ? ' · already attacked' : ' · done for this turn') : ''}${chargeReady(state, u) ? ` · <span class="charge">charge ready (+${Math.round(CHARGE.atkBonus * 100)} %)</span>` : ''}</p>
-      <p>${rankLine(u)}</p>${perkText(u) ? `<p class="perks">Perks: ${perkText(u)}</p>` : ''}${inspireLine(u)}${bountyLine(u)}${outlookLine(u)}${reachLine(u)}${healLine(u)}${frostLine(u)}${t.desc ? `<p class="hint">${t.desc}</p>` : ''}`;
+      <p>${rankLine(u)}</p>${perkText(u) ? `<p class="perks">Perks: ${perkText(u)}</p>` : ''}${inspireLine(u)}${bountyLine(u)}${outlookLine(u)}${reachLine(u)}${healLine(u)}${restLine(u)}${frostLine(u)}${t.desc ? `<p class="hint">${t.desc}</p>` : ''}`;
     if (u.owner === 0 && !busy() && state.current === 0 && perkChoices(u)) html += perkPanel(u);
     if (u.goto && u.owner === 0) {
       const r = planRoute(state, u, u.goto.q, u.goto.r);

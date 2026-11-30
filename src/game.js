@@ -4,7 +4,7 @@ import { generateMap, hasRiverEdge } from './map.js';
 import {
   TERRAIN, UNIT_TYPES, PLAYERS, ECONOMY, VISION, DIFFICULTY, BUILDINGS, BUILDING_EFFECTS, RANKS, XP, ROAD_COST, RIVER, FLANK, HIGH_GROUND, CHARGE, SKIRMISH, PURSUIT, INSPIRE,
   FACTIONS, NO_FACTION, MAP_SIZES, HAPPENINGS, FORTIFY, TERRITORY, RESOURCES,
-  UPGRADES, UPGRADE, DISBAND, SIGHTINGS, RUINS, EXPLORE, PILLAGE, SACK, BOUNTY, REPAIR, ROADWORK, TIMBER, PLANTING, FARMS, SENTRY, VOLLEY, FORCED_MARCH, ANIM_SPEEDS, HEROES, MILESTONES, ADVISOR, GROWTH, TRADE, UNREST, FOCUS, LEVY, PERKS, SEASONS, LEDGER, OUTLOOK, EXPOSURE, HEAL_FORECAST,
+  UPGRADES, UPGRADE, DISBAND, SIGHTINGS, RUINS, EXPLORE, PILLAGE, SACK, BOUNTY, REPAIR, ROADWORK, TIMBER, PLANTING, FARMS, SENTRY, VOLLEY, FORCED_MARCH, ANIM_SPEEDS, HEROES, MILESTONES, ADVISOR, GROWTH, TRADE, UNREST, FOCUS, LEVY, PERKS, SEASONS, LEDGER, OUTLOOK, EXPOSURE, HEAL_FORECAST, REST_SPOT,
 } from './rules.js';
 import { createRng } from './rng.js';
 
@@ -1875,6 +1875,71 @@ export function healText(f) {
   return `✚ ${change}${full}`;
 }
 
+// ---------- rest spot ----------
+// Where in reach this turn a wounded own unit gets whole soonest: every tile it can move to (explored, free,
+// not a foreign city) plus staying, judged by the healing forecast from that tile (moving there costs this
+// turn's healing except in an own city). Tiles where the visible enemies could destroy it next turn – with the
+// HP it has after this turn's healing – are left out.
+// Ranked by own turns to full HP (never = last), then HP at the end of this turn, then the expected damage
+// there, then the move cost. Returns { q, r, turns, now, stayTurns, stayNow, kind, damage, cityId } for the
+// best spot only when it beats staying (fewer turns, or as many but more HP now or a safe tile instead
+// of a deadly one), else null. `visible` / `explored` are the owner's view (null = sees all). Changes nothing.
+export function restSpot(state, unit, visible = null, explored = null, limit = REST_SPOT.limit) {
+  if (!unit || state.winner !== null || unit.owner !== state.current || unit.movesLeft <= 0) return null;
+  const max = UNIT_TYPES[unit.type].hp;
+  if (unit.hp >= max) return null;
+  const judge = (q, r, cost) => {
+    const moved = unit.q !== q || unit.r !== r;
+    const u = moved ? { ...unit, q, r, moved: true, fortified: false } : unit;
+    const view = moved ? { ...state, units: state.units.map((x) => (x.id === unit.id ? u : x)) } : state;
+    const f = healForecast(view, u, limit);
+    const exp = moveExposure(state, unit, q, r, visible, explored);
+    // the enemy strikes after this turn's healing (or frost), so judge the danger with the HP it will have then
+    const hits = exp.attackers.reduce((n, a) => n + a.damage, 0);
+    const kind = hits >= f.hp ? 'deadly' : exp.kind === 'deadly' ? 'exposed' : exp.kind;
+    return { q, r, cost, turns: f.turns, now: f.hp - unit.hp, kind, damage: exp.damage };
+  };
+  const never = (t) => (t === null ? Infinity : t);
+  const better = (a, b) => never(a.turns) - never(b.turns) || b.now - a.now || a.damage - b.damage || a.cost - b.cost;
+  const stay = judge(unit.q, unit.r, 0);
+  let best = null;
+  for (const [k, cost] of reachable(state, unit)) {
+    const [q, r] = k.split(',').map(Number);
+    if ((q === unit.q && r === unit.r) || (explored && !explored.has(k)) || unitAt(state, q, r)) continue;
+    const city = cityAt(state, q, r);
+    if (city && city.owner !== unit.owner) continue; // taking a city is not resting
+    const spot = judge(q, r, cost);
+    if (spot.kind === 'deadly') continue;
+    if (!best || better(spot, best) < 0) best = spot;
+  }
+  if (!best) return null;
+  const wins = never(best.turns) < never(stay.turns)
+    || (never(best.turns) === never(stay.turns) && (best.now > stay.now || stay.kind === 'deadly'));
+  if (!wins) return null;
+  const city = cityAt(state, best.q, best.r);
+  return { q: best.q, r: best.r, turns: best.turns, now: best.now, stayTurns: stay.turns, stayNow: stay.now,
+    kind: best.kind, damage: best.damage, cityId: city ? city.id : null };
+}
+
+// "✚ Better rest in reach: Brookby – fully healed in 2 turns (6 if it stays here)" for the unit panel ('' for none).
+export function restText(state, spot) {
+  if (!spot) return '';
+  const city = spot.cityId !== null ? state.cities.find((c) => c.id === spot.cityId) : null;
+  const where = city ? city.name : 'the marked tile';
+  const hp = (n) => `${n < 0 ? '−' : '+'}${Math.abs(n)} HP`;
+  const turns = (t) => `${t} turn${t === 1 ? '' : 's'}`;
+  let gain;
+  if (spot.turns === null) gain = `${hp(spot.now)} at the end of the turn (${hp(spot.stayNow)} if it stays here)`;
+  else {
+    const there = spot.turns === 1 ? 'fully healed after this turn' : `fully healed in ${turns(spot.turns)}`;
+    const here = spot.stayTurns === null ? 'not soon if it stays here'
+      : spot.stayTurns === spot.turns ? `${hp(spot.now)} this turn instead of ${hp(spot.stayNow)}` : `${turns(spot.stayTurns)} if it stays here`;
+    gain = `${there} (${here})`;
+  }
+  const risk = spot.kind === 'exposed' ? `; enemies could strike there (up to −${spot.damage} HP)` : '';
+  return `✚ Better rest in reach: ${where} – ${gain}${risk}`;
+}
+
 // "⚔ Drill, 🌲 Pathfinder" for panels and tooltips ('' without perks).
 export const perkText = (unit) => perksOf(unit).map((p) => `${PERKS.kinds[p].icon} ${PERKS.kinds[p].name}`).join(', ');
 
@@ -3568,7 +3633,11 @@ export function adviseTurn(state, player) {
       && threats.has(key(u.q, u.r)) && !(city && city.owner === player);
   });
   if (hurt) {
-    add('wounded', `${unitTitle(hurt)} is badly wounded (${hurt.hp}/${UNIT_TYPES[hurt.type].hp} HP) and within enemy reach – pull it back to rest.`,
+    // name an own city in reach when resting there heals it sooner (the panel and map show other spots)
+    const spot = restSpot(state, hurt, visible, explored);
+    const haven = spot && spot.cityId !== null && spot.turns !== null ? state.cities.find((c) => c.id === spot.cityId) : null;
+    const rest = haven ? ` in ${haven.name} (fully healed ${spot.turns === 1 ? 'after this turn' : `in ${spot.turns} turns`})` : '';
+    add('wounded', `${unitTitle(hurt)} is badly wounded (${hurt.hp}/${UNIT_TYPES[hurt.type].hp} HP) and within enemy reach – pull it back to rest${rest}.`,
       hurt, { unitId: hurt.id });
   }
 

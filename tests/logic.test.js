@@ -7308,3 +7308,119 @@ test('healing forecast: HP change at the end of the turn and turns to full where
   assert.equal(f.now, 1);
   assert.equal(f.turns, 11, '6, then winter 5-4-3, then +1 a turn');
 });
+
+test('rest spot: the tile in reach where a wounded unit heals fully soonest, only when it beats staying; safe, fog, advisor', async () => {
+  const { restSpot, restText, healForecast, moveExposure } = await import('../src/game.js');
+  const s = createGame({ seed: 1, fog: false, happenings: false });
+  s.units = [];
+  const capital = s.cities.find((c) => c.owner === 0 && c.capital);
+  const free = (t) => TERRAIN[t.terrain].passable && !cityAt(s, t.q, t.r) && !unitAt(s, t.q, t.r);
+  const next = Object.values(s.tiles).find((t) => distance(t, capital) === 1 && free(t));
+  const u = spawnUnit(s, 'warrior', 0, next.q, next.r);
+  u.hp = 3; u.moved = false; u.movesLeft = unitMove(s, u); u.hasAttacked = false;
+  const before = JSON.stringify(s);
+  const spot = restSpot(s, u);
+  assert.equal(JSON.stringify(s), before, 'pure');
+  // next to the capital: +2 a turn in the own territory (4 turns), the capital heals more even after the move
+  assert.equal(cityHeal(capital), 3);
+  assert.deepEqual(spot, { q: capital.q, r: capital.r, turns: 3, now: 3, stayTurns: 4, stayNow: 2, kind: 'safe', damage: 0, cityId: capital.id });
+  assert.equal(restText(s, spot), `✚ Better rest in reach: ${capital.name} – fully healed in 3 turns (4 turns if it stays here)`);
+  // the forecast from the capital after the move agrees
+  const there = { ...u, q: capital.q, r: capital.r, moved: true };
+  assert.equal(healForecast({ ...s, units: [there] }, there).turns, spot.turns);
+  // no suggestion: healthy, no moves left, not its turn, a garrison stands in the city
+  u.hp = 10; assert.equal(restSpot(s, u), null, 'healthy');
+  u.hp = 3; u.movesLeft = 0; assert.equal(restSpot(s, u), null, 'no moves');
+  u.movesLeft = unitMove(s, u);
+  s.current = 1; assert.equal(restSpot(s, u), null, 'not its turn'); s.current = 0;
+  const guard = spawnUnit(s, 'warrior', 0, capital.q, capital.r);
+  assert.equal(restSpot(s, u), null, 'the capital is taken, nothing else beats +2 at home');
+  s.units = s.units.filter((x) => x !== guard);
+  // at 8/10 both heal it fully after this turn – no gain, no suggestion
+  u.hp = 8;
+  assert.equal(restSpot(s, u), null, 'as good as staying');
+  // wording of the other cases on built spots
+  assert.equal(restText(s, { ...spot, turns: 1, now: 2, stayTurns: 1, stayNow: 1 }),
+    `✚ Better rest in reach: ${capital.name} – fully healed after this turn (+2 HP this turn instead of +1 HP)`);
+  assert.equal(restText(s, { ...spot, cityId: null, turns: null, now: 0, stayTurns: null, stayNow: -1 }),
+    '✚ Better rest in reach: the marked tile – +0 HP at the end of the turn (−1 HP if it stays here)');
+  assert.equal(restText(s, { ...spot, stayTurns: null, kind: 'exposed', damage: 4 }),
+    `✚ Better rest in reach: ${capital.name} – fully healed in 3 turns (not soon if it stays here); enemies could strike there (up to −4 HP)`);
+  assert.equal(restText(s, null), '');
+  u.hp = 3;
+  // out in the wild far from cities: moving into the own territory loses this turn's healing but +2 after that
+  let w = null;
+  for (const t of Object.values(s.tiles)) {
+    if (!free(t) || territoryOwner(s, t.q, t.r) !== undefined || s.cities.some((c) => distance(c, t) < 4)) continue;
+    w = spawnUnit(s, 'warrior', 0, t.q, t.r);
+    w.hp = 2; w.moved = false; w.movesLeft = unitMove(s, w); w.hasAttacked = false;
+    if ([...reachable(s, w).keys()].some((k) => territoryOwner(s, ...k.split(',').map(Number)) === 0)) break;
+    s.units = s.units.filter((x) => x !== w);
+    w = null;
+  }
+  const ws = restSpot(s, w);
+  assert.ok(ws, 'a spot in the territory');
+  assert.equal(territoryOwner(s, ws.q, ws.r), 0);
+  assert.equal(ws.now, 0);
+  assert.equal(ws.stayTurns, 8, '+1 a turn in the wild');
+  assert.equal(ws.turns, 5, 'nothing this turn, then +2 a turn');
+  assert.equal(ws.cityId, null);
+  assert.match(restText(s, ws), /^✚ Better rest in reach: the marked tile – fully healed in 5 turns \(8 turns if it stays here\)$/);
+  // fog: an unexplored tile is never suggested
+  const explored = new Set(Object.values(s.tiles).map((t) => key(t.q, t.r)));
+  explored.delete(key(ws.q, ws.r));
+  const fogged = restSpot(s, w, null, explored);
+  assert.ok(!fogged || key(fogged.q, fogged.r) !== key(ws.q, ws.r));
+  s.units = s.units.filter((x) => x !== w);
+  // a tile where the visible enemies could destroy it is left out, an exposed one carries the risk
+  u.hp = 1;
+  const far = Object.values(s.tiles).filter((t) => free(t) && distance(t, capital) === 2 && distance(t, u) >= 2);
+  const foe = spawnUnit(s, 'horseman', 1, far[0].q, far[0].r);
+  const danger = restSpot(s, u);
+  assert.equal(moveExposure(s, u, capital.q, capital.r).kind, 'deadly', 'the horseman would kill it even in the capital');
+  // …but the enemy strikes after the city healed it: deadly only when the hits reach the healed HP
+  const hit = moveExposure(s, u, capital.q, capital.r).damage;
+  if (hit >= 1 + cityHeal(capital)) assert.ok(!danger || danger.q !== capital.q || danger.r !== capital.r, 'never a deadly tile');
+  else assert.deepEqual([danger.q, danger.r, danger.kind], [capital.q, capital.r, 'exposed']);
+  if (danger) assert.ok(danger.kind !== 'deadly' && danger.damage < 1 + danger.now);
+  if (danger && danger.kind === 'exposed') assert.match(restText(s, danger), /; enemies could strike there \(up to −\d+ HP\)$/);
+  // two horsemen: the capital (and everything they reach) is deadly even after healing
+  const foe2 = spawnUnit(s, 'horseman', 1, far[1].q, far[1].r);
+  const both = moveExposure(s, u, capital.q, capital.r);
+  if (both.attackers.reduce((n, a) => n + a.damage, 0) >= 1 + cityHeal(capital)) {
+    const d2 = restSpot(s, u);
+    assert.ok(!d2 || d2.q !== capital.q || d2.r !== capital.r);
+  }
+  s.units = s.units.filter((x) => x !== foe2);
+  // the enemy can't be seen: the tile counts as safe
+  const hidden = new Set([...explored].filter((k) => k !== key(foe.q, foe.r)));
+  const blind = restSpot(s, u, hidden, explored);
+  assert.ok(blind && blind.kind === 'safe');
+  s.units = s.units.filter((x) => x !== foe);
+  // advisor: a badly wounded unit in enemy reach is told to rest in the city that heals it soonest
+  u.hp = 3;
+  const enemy = spawnUnit(s, 'archer', 1, far[0].q, far[0].r);
+  const tips = adviseTurn(s, 0);
+  const tip = tips.find((t) => t.kind === 'wounded');
+  assert.ok(threatTiles(s, 0).has(key(u.q, u.r)), 'the archer can strike it');
+  assert.ok(tip, 'wounded hint');
+  const sp = restSpot(s, u, visibleTiles(s, 0), exploredTiles(s, 0));
+  assert.equal(sp.cityId, capital.id);
+  assert.equal(tip.text, `${unitTitle(u)} is badly wounded (3/10 HP) and within enemy reach – pull it back to rest in ${capital.name} (fully healed in ${sp.turns} turns).`);
+  s.units = s.units.filter((x) => x !== enemy);
+  // through an AI game every suggestion is a free, reachable, non-deadly tile that heals sooner
+  const g = createGame({ seed: 5, fog: true, happenings: false });
+  let seen = 0;
+  for (let i = 0; i < 80 && g.winner === null; i++) {
+    for (const x of g.units.filter((v) => v.owner === g.current)) {
+      const sp = restSpot(g, x, visibleTiles(g, g.current), exploredTiles(g, g.current));
+      if (!sp) continue;
+      assert.ok(reachable(g, x).has(key(sp.q, sp.r)) && !unitAt(g, sp.q, sp.r));
+      assert.notEqual(sp.kind, 'deadly');
+      assert.ok((sp.turns ?? Infinity) <= (sp.stayTurns ?? Infinity));
+      seen++;
+    }
+    runAITurn(g); endTurn(g);
+  }
+  assert.ok(seen > 0, 'some wounded unit had a better rest spot');
+});

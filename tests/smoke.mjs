@@ -1933,7 +1933,7 @@ try {
     g.drainEvents(st);
     window.__game.refresh();
     window.__healSpot = { home, cap };
-    return { expect: g.healText(g.healForecast(st, u)), capHeal: g.healAt(st, u, cap.q, cap.r).heal };
+    return { expect: g.healText(g.healForecast(st, u)), capHeal: g.healAt(st, u, cap.q, cap.r).heal, rest: g.restText(st, g.restSpot(st, u)) };
   });
   // the panels above re-laid out – let the page settle before measuring the tiles on screen
   await page.waitForTimeout(400);
@@ -1954,6 +1954,15 @@ try {
     throw new Error(`healing forecast: panel "${healInfo}", tooltip "${healTip}", expected "${healing.expect}"`);
   }
   await page.screenshot({ path: 'artifacts/screenshot-heal.png' });
+  // rest spot: the capital heals it a turn sooner – the panel says so and the map marks it
+  if (!healing.rest.startsWith('✚ Better rest in reach: ') || !healInfo.includes(healing.rest)) {
+    throw new Error(`rest spot: panel "${healInfo}", expected "${healing.rest}"`);
+  }
+  await page.mouse.move(5, 5);
+  await page.screenshot({ path: 'artifacts/screenshot-rest.png', clip: await page.evaluate(() => {
+    const r = document.getElementById('board').getBoundingClientRect();
+    return { x: Math.max(0, r.left), y: Math.max(0, r.top), width: Math.min(r.width, 900), height: Math.min(r.height, 700) };
+  }) });
 
   if (errors.length) throw new Error(errors.join('\n'));
   console.log(`SMOKE OK – turn ${turn}, screenshots in artifacts/`);

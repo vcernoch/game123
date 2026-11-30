@@ -224,6 +224,10 @@ export const TERRITORY = { radius: 2, healIdle: 2 };
 // Healing forecast in the unit panel: how many own turns of rest ahead are looked at (longer = "not soon").
 export const HEAL_FORECAST = { limit: 12 };
 
+// Rest spot: for a wounded own unit the tile in reach this turn where it heals fully soonest (if better than
+// staying). `limit` = turns of look-ahead per tile (shorter than the forecast – it runs for every tile in reach).
+export const REST_SPOT = { limit: 10 };
+
 // Map resources on tiles near cities. They only count inside a city's territory, for that city.
 // gold: extra income; horses: cheaper horsemen recruited in that city.
 export const RESOURCES = {

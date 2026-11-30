@@ -2,6 +2,17 @@
 
 Newest entry on top. Format: date – what was done – test status – questions for Vladimír.
 
+## 2026-11-30 – Rest spot (v0.60.0)
+- **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.60.0) is ahead of `main` (v0.37.0) – please merge it.
+- Starting state green (158 logic tests + smoke).
+- Phase 27 (recovery), own improvement, second task. The healing forecast tells how a unit heals where it stands, but not whether a step elsewhere would be better – and moving costs the turn's healing except in an own city, so the answer isn't obvious. Now the game shows it.
+- `REST_SPOT` in `rules.js` (`limit` 10 turns of look-ahead per tile). In `game.js`: `restSpot(state, unit, visible, explored)` – every free, explored tile in reach (not a foreign city) is judged by `healForecast` after moving there; tiles where the visible enemies' hits would reach the HP the unit has after this turn's healing are skipped (the enemy strikes after the heal); ranked by turns to full, then HP now, then exposure damage, then move cost; returned only when it beats staying. `restText` ("✚ Better rest in reach: Your Capital – fully healed in 2 turns (3 turns if it stays here)").
+- UI: dashed green outline with a ✚ badge at the top-left of the tile while a wounded own unit is selected (canvas), panel line, help text. The advisor's badly-wounded hint now says "pull it back to rest in Brookby (fully healed in 2 turns)" when the spot is an own city.
+- One version bump for this run (v0.60.0), the other tasks of the run are logged under it.
+- No AI change. No state structure change (`state.version` stays 38).
+- Tests: +1 logic (capital beats home territory with exact numbers, pure, agrees with the forecast; healthy / no moves / not its turn / city occupied / no gain give null; wording of all cases; wild → own territory 5 vs 8 turns; fog skips unexplored tiles, an unseen enemy doesn't count; a horseman makes the capital deadly even after healing; advisor names the capital; through a fogged AI game every suggestion is reachable, free, not deadly and no slower). Smoke test: the existing healing scenario also checks the rest line in the panel (`artifacts/screenshot-rest.png`).
+- Status: `npm run check` green (159 logic tests + smoke).
+
 ## 2026-11-30 – Healing forecast (v0.59.0)
 - **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.59.0) is ahead of `main` (v0.37.0) – please merge it.
 - Starting state green (157 logic tests + smoke).
