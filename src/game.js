@@ -957,6 +957,13 @@ export function cityEncircled(state, city) {
   return encirclers(state, city).length > 0;
 }
 
+// Sortie: attack bonus for a unit in its own encircled city striking one of the units of the ring (0 otherwise).
+export function sortieBonus(state, attacker, defender) {
+  const city = cityAt(state, attacker.q, attacker.r);
+  if (!city || city.owner !== attacker.owner) return 0;
+  return encirclers(state, city).some((u) => u.id === defender.id) ? SIEGE.sortie : 0;
+}
+
 // The tiles around the city that still keep it open: passable tiles next to it that no enemy unit stands on or
 // next to (an own unit standing there counts as open too). [] for an encircled city or a neutral one.
 // `need` = how many more enemy units must stand next to the city for the ring (with the gates closed).
@@ -1030,7 +1037,9 @@ export function siegeText(state, city) {
   if (!cityEncircled(state, city)) return '';
   const left = starveIn(city);
   const hunger = left === null ? 'nothing left to starve' : `starves in ${left} turn${left === 1 ? '' : 's'} (−1 size)`;
-  return `Encircled: no income, the garrison can't heal · ${hunger}`;
+  const inside = unitAt(state, city.q, city.r);
+  const sally = inside && inside.owner === city.owner ? ` · a sortie hits the ring with +${Math.round(SIEGE.sortie * 100)} % attack` : '';
+  return `Encircled: no income, the garrison can't heal · ${hunger}${sally}`;
 }
 
 // At the start of a player's turn their encircled cities count another turn in the ring; at SIEGE.starve the city
@@ -2347,7 +2356,8 @@ export function previewAttack(state, attacker, defender) {
   const flank = flankBonus(state, attacker, defender);
   const high = highGroundBonus(state, attacker, defender);
   const charge = chargeBonus(state, attacker, defender);
-  const atk = attackPower(state, attacker, defender) * hpFactor(attacker) * (1 + flank + high + charge);
+  const sortie = sortieBonus(state, attacker, defender);
+  const atk = attackPower(state, attacker, defender) * hpFactor(attacker) * (1 + flank + high + charge + sortie);
   const def = defenseValue(state, defender, attacker) * (1 + riverDefense(state, attacker, defender));
   const damage = Math.max(1, Math.round((4 * atk) / def));
   const defenderHp = Math.max(0, defender.hp - damage);
@@ -2364,7 +2374,7 @@ export function previewAttack(state, attacker, defender) {
   // bounty = gold the attacker's side earns for the kill; bountyLost = what the enemy earns if the attacker falls
   const bounty = kills ? bountyFor(defender) : 0;
   const bountyLost = dies && !kills ? bountyFor(attacker) : 0;
-  return { damage, counter, kills, dies, flank, high, charge, inspired, bounty, bountyLost };
+  return { damage, counter, kills, dies, flank, high, charge, sortie, inspired, bounty, bountyLost };
 }
 
 // ---------- attack outlook ----------
@@ -3802,7 +3812,8 @@ export function adviseTurn(state, player) {
       .sort((a, b) => distance(a, ringed) - distance(b, ringed) || a.id - b.id)[0];
     const hunger = starveIn(ringed);
     const why = `${ringed.name} is encircled – no gold, no healing${hunger === null ? '' : `, it starves in ${hunger} turn${hunger === 1 ? '' : 's'}`}`;
-    const how = striker ? ` Break the ring: ${unitTitle(striker.u)} can ${striker.p.kills ? 'destroy' : 'strike'} the ${UNIT_TYPES[striker.t.type].name}.`
+    const sally = striker && striker.p.sortie ? ` in a sortie (+${Math.round(striker.p.sortie * 100)} %)` : '';
+    const how = striker ? ` Break the ring: ${unitTitle(striker.u)} can ${striker.p.kills ? 'destroy' : 'strike'} the ${UNIT_TYPES[striker.t.type].name}${sally}.`
       : runner ? ` Break the ring: move ${unitTitle(runner)} onto a free tile next to the city.` : '';
     const helper = striker ? striker.u : runner;
     add('siege', `${why}.${how}`, helper || ringed, helper ? { unitId: helper.id } : { cityId: ringed.id });

@@ -46,6 +46,8 @@ import { SEASONS, ROAD_COST } from '../src/rules.js';
 import { distance, key, neighbors } from '../src/hex.js';
 import { encirclers, cityEncircled, siegeGaps, siegeTurns, starveIn, siegeText, starveCities, siegePlan, siegePlanText, gateSpots as gateSpotsG, turnHeal as turnHealS, healForecast as healForecastS, healText as healTextS } from '../src/game.js';
 import { SIEGE } from '../src/rules.js';
+import { sortieBonus } from '../src/game.js';
+import { scoreAttack } from '../src/ai.js';
 import { siegeGoals, gateSpots, reliefGoals, SIEGE_GOAL, SIEGE_BONUS, SIEGE_DETOUR } from '../src/ai.js';
 import {
   RESOURCES, FORTIFY, TERRITORY, ECONOMY, UNIT_TYPES, TERRAIN, BUILDINGS, BUILDING_EFFECTS, RANKS, XP, FACTIONS, MAP_SIZES, RIVER, HAPPENINGS, FLANK, HIGH_GROUND, CHARGE, REPAIR,
@@ -7547,9 +7549,10 @@ test('encirclement: three enemies around a city close it; gaps, an own unit outs
   assert.equal(f.reason, 'siege');
   assert.equal(f.turns, null);
   assert.match(healTextS(f), /no healing: the city is encircled/);
-  assert.equal(siegeText(s, city), 'Encircled: no income, the garrison can\'t heal · nothing left to starve');
+  const sally = ' · a sortie hits the ring with +25 % attack'; // the garrison inside can break out (see the sortie test)
+  assert.equal(siegeText(s, city), `Encircled: no income, the garrison can't heal · nothing left to starve${sally}`);
   city.size = 2;
-  assert.equal(siegeText(s, city), `Encircled: no income, the garrison can't heal · starves in ${SIEGE.starve} turns (−1 size)`);
+  assert.equal(siegeText(s, city), `Encircled: no income, the garrison can't heal · starves in ${SIEGE.starve} turns (−1 size)${sally}`);
   city.siege = SIEGE.starve - 1;
   assert.equal(starveIn(city), 1);
   assert.match(siegeText(s, city), /starves in 1 turn \(/);
@@ -7738,6 +7741,77 @@ test('AI sieges: melee units head for the gate that closes the ring around a gar
   assert.deepEqual(siegeGoals(s, a, know), [], 'an empty city is simply taken');
   city.owner = null;
   assert.deepEqual(siegeGoals(s, a, know), []);
+});
+
+test('sortie: a garrison striking the ring from its encircled city gets +25 %, only then; preview, attack, texts, advisor, AI', () => {
+  const { s, city, ring } = siegeSetup(0);
+  s.current = 0;
+  const foes = [0, 2, 4].map((i) => spawnUnit(s, 'warrior', 1, ring[i].q, ring[i].r));
+  const g = spawnUnit(s, 'warrior', 0, city.q, city.r);
+  g.movesLeft = unitMove(s, g); g.hasAttacked = false;
+  assert.ok(cityEncircled(s, city));
+  assert.equal(SIEGE.sortie, 0.25);
+  assert.equal(sortieBonus(s, g, foes[0]), SIEGE.sortie);
+  const p = previewAttack(s, g, foes[0]);
+  assert.equal(p.sortie, SIEGE.sortie);
+  // the same strike without the bonus deals less
+  SIEGE.sortie = 0;
+  const plain = previewAttack(s, g, foes[0]);
+  SIEGE.sortie = 0.25;
+  assert.equal(plain.sortie, 0);
+  assert.ok(p.damage > plain.damage, `${p.damage} > ${plain.damage}`);
+  assert.equal(p.flank, plain.flank);
+  // the attack deals what the preview says
+  const hp = foes[0].hp;
+  assert.ok(attack(s, g.id, foes[0].id));
+  assert.equal(foes[0].hp, Math.max(0, hp - p.damage));
+  // the siege text mentions it only with a garrison inside
+  assert.match(siegeText(s, city), / · a sortie hits the ring with \+25 % attack$/);
+  // not from outside the city, not against a unit that isn't part of the ring, not when the ring is open
+  const outside = spawnUnit(s, 'warrior', 1, city.q + 5, city.r);
+  const a = spawnUnit(s, 'archer', 0, city.q, city.r);
+  s.units = s.units.filter((u) => u.id !== g.id); // the archer is now the garrison
+  assert.equal(sortieBonus(s, a, outside), 0, 'a unit far away is not part of the ring');
+  assert.equal(sortieBonus(s, a, foes[1]), SIEGE.sortie, 'an archer inside counts too');
+  const far = { q: ring[1].q + ring[1].q - city.q, r: ring[1].r + ring[1].r - city.r };
+  const helper = spawnUnit(s, 'warrior', 0, far.q, far.r);
+  assert.equal(sortieBonus(s, helper, foes[1]), 0, 'only from inside the city');
+  assert.equal(previewAttack(s, helper, foes[1]).sortie, 0);
+  helper.q = ring[1].q; helper.r = ring[1].r; // an own unit at a gate opens the ring
+  assert.equal(cityEncircled(s, city), false);
+  assert.equal(sortieBonus(s, a, foes[1]), 0);
+  assert.equal(siegeText(s, city), '');
+  s.units = s.units.filter((u) => u.id !== helper.id && u.id !== outside.id);
+  assert.ok(cityEncircled(s, city));
+  // an enemy unit inside a city doesn't sortie from it
+  const theirs = { ...a, owner: 1 };
+  assert.equal(sortieBonus(s, theirs, foes[1]), 0);
+  // the advisor names the sortie when the garrison is the one that can break the ring
+  a.movesLeft = unitMove(s, a); a.hasAttacked = false;
+  const tip = adviseTurn(s, 0).find((t) => t.kind === 'siege');
+  assert.equal(tip.unitId, a.id);
+  assert.match(tip.text, /Break the ring: Archer can (strike|destroy) the Warrior in a sortie \(\+25 %\)\.$/);
+  // the AI values breaking out of a ring: the same strike scores more inside the ring than with the ring open
+  const t = foes[1];
+  const inRing = scoreAttack(s, a, t);
+  const opener = spawnUnit(s, 'scout', 0, ring[1].q, ring[1].r);
+  const open = scoreAttack(s, a, t);
+  s.units = s.units.filter((u) => u.id !== opener.id);
+  assert.ok(inRing - open >= SIEGE.aiSortie, `${inRing} vs ${open}`);
+});
+
+test('sortie: an AI garrison in an encircled city strikes the ring in its turn', () => {
+  const { s, city, ring } = siegeSetup(1);
+  const foes = [0, 2, 4].map((i) => spawnUnit(s, 'warrior', 0, ring[i].q, ring[i].r));
+  foes[1].hp = 3;
+  const g = spawnUnit(s, 'spearman', 1, city.q, city.r);
+  g.movesLeft = unitMove(s, g); g.hasAttacked = false;
+  s.current = 1;
+  const before = foes.map((f) => f.hp);
+  runAITurn(s);
+  assert.ok(g.hasAttacked || !getUnit(s, g.id), 'the garrison attacked');
+  const hit = foes.filter((f, i) => !getUnit(s, f.id) || f.hp < before[i]);
+  assert.ok(hit.length >= 1, 'a besieger was hit');
 });
 
 test('AI sieges: units near an own encircled city go for the besiegers or a free gate and break the ring', () => {

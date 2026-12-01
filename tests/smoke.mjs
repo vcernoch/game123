@@ -1243,6 +1243,29 @@ try {
   await page.screenshot({ path: 'artifacts/screenshot-siege.png' });
   await page.keyboard.press('Escape');
 
+  // sortie: a garrison in the encircled city sees the bonus in the attack preview and the city panel names it
+  const sortie = await page.evaluate(async (id) => {
+    const rnd = await import('./src/render.js');
+    const g = await import('./src/game.js');
+    const st = window.__game.getState();
+    const city = st.cities.find((c) => c.id === id);
+    const me = g.spawnUnit(st, 'warrior', 0, city.q, city.r);
+    me.movesLeft = 1; me.hasAttacked = false;
+    g.drainEvents(st);
+    window.__game.refresh();
+    const foe = g.encirclers(st, city)[0];
+    const rect = document.getElementById('board').getBoundingClientRect();
+    const k = rect.width / rnd.canvasSize(st).w;
+    const at = (p) => { const c = rnd.tileCenter(p.q, p.r); return { x: rect.left + c.x * k, y: rect.top + c.y * k }; };
+    return { me: at(me), foe: at(foe) };
+  }, ringed.id);
+  await page.mouse.click(sortie.me.x, sortie.me.y);
+  await page.mouse.move(sortie.foe.x + 1, sortie.foe.y + 1);
+  const sortieTip = await page.textContent('#tooltip');
+  if (!sortieTip.includes('sortie +25 %')) throw new Error(`sortie: tooltip does not show the bonus (${sortieTip})`);
+  await page.screenshot({ path: 'artifacts/screenshot-sortie.png' });
+  await page.keyboard.press('Escape');
+
   // siege planner: two player units at the gates of a garrisoned AI city; selecting it marks the closing tiles
   const gates = await page.evaluate(async () => {
     const hex = await import('./src/hex.js');

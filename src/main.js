@@ -168,6 +168,7 @@ function attackLabel(attacker, target, preview) {
   if (preview.flank) label = `${label.replace('Attack', 'Flanking attack')} (+${Math.round(preview.flank * 100)} %)`;
   if (preview.high) label += ` · high ground +${Math.round(preview.high * 100)} %`;
   if (preview.charge) label += ` · charge +${Math.round(preview.charge * 100)} %`;
+  if (preview.sortie) label += ` · sortie +${Math.round(preview.sortie * 100)} %`;
   if (preview.inspired) label += ` · target inspired (defense +${Math.round(preview.inspired * 100)} %)`;
   const keep = preview.dies ? 0 : movesAfterAttack(state, attacker);
   if (keep > 0) label += ` · then ${fmt(keep)} move to pull back`;

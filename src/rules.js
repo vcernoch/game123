@@ -442,9 +442,13 @@ export const UNREST = {
 // other passable tile around it is next to one of them – an own unit on any tile around the city breaks the ring.
 // An encircled city pays no gold and its garrison doesn't heal. At the start of each of the owner's turns the
 // city counts its turns in the ring; after `starve` in a row it loses a size (not below 1) and the count starts anew.
+// Sortie: a unit standing in its own encircled city that attacks one of the besiegers strikes with `sortie` more
+// attack (the garrison has nothing to lose); `aiSortie` is how much the AI's attack score values breaking the ring.
 export const SIEGE = {
   minUnits: 3,
   starve: 3,
+  sortie: 0.25,
+  aiSortie: 3,
 };
 
 // City focus: every own city works towards one goal, chosen by its owner at any time on their turn.

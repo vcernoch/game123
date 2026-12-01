@@ -2,6 +2,19 @@
 
 Newest entry on top. Format: date – what was done – test status – questions for Vladimír.
 
+## 2026-12-01 – Sortie (v0.62.0)
+- **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.62.0) is ahead of `main` (v0.37.0) – please merge it.
+- Starting state green (166 logic tests + smoke).
+- Phase 28 (sieges) was done; I added one more own improvement to it. A garrison trapped in a ring had no answer of its own – only units from outside could break it. Now it can break out.
+- `SIEGE.sortie` 0.25 and `SIEGE.aiSortie` 3 in `rules.js`. In `game.js`: `sortieBonus(state, attacker, defender)` – an attacker standing in its own encircled city striking one of `encirclers` gets +25 % attack (not from outside, not against units outside the ring, not once a gate is open); `previewAttack` adds it next to flank/high ground/charge and returns `sortie`, so `attack`, the outlook badges and the AI all use it. `siegeText` adds "· a sortie hits the ring with +25 % attack" when an own unit is inside. The advisor's break-the-ring hint says "… in a sortie (+25 %)" when the striker is the garrison.
+- AI: `scoreAttack` (now exported for the test) adds `SIEGE.aiSortie` for a sortie, so a garrison prefers the ring over other targets.
+- UI: attack preview label "· sortie +25 %"; help text.
+- Balance (20 AI-vs-AI games, Normal, 300 half-turns max): wins 6 : 14 with and without sorties – strength-neutral.
+- No state structure change.
+- Test adjusted (not weakened): the encirclement test's exact `siegeText` checks now end with the sortie note, because the garrison it places inside can sortie.
+- Tests: +2 logic (bonus only inside the own encircled city against the ring, archer too, not from outside, not after a gate opens, not for an enemy unit; preview vs no bonus, the attack deals the preview damage, siege text, advisor text, AI score; a real AI turn: the garrison strikes a besieger). Smoke test: a garrison in the encircled city shows "sortie +25 %" in the attack tooltip (`artifacts/screenshot-sortie.png`).
+- Status: `npm run check` green (168 logic tests + smoke).
+
 ## 2026-11-30 – Siege planner (v0.61.0)
 - Same run as encirclement, so no extra version bump (v0.61.0).
 - Phase 28 (sieges), third task. The ring rule (3 units, every gate covered) is easy to state but hard to see on the map – which tile does the next unit need? Now the game shows it.

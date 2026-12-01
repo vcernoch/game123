@@ -8,7 +8,7 @@ import {
   focusOf, setFocus, citySieged, gateSpots, encirclers, cityEncircled, isPassable, canLevy, levy, marchReach, forceMarch, canWithdraw, pursuitTile, perkOptions, learnPerk, frostBound, campSaves, bountyFor, restHp,
 } from './game.js';
 export { gateSpots }; // the siege planner shares it with the player's view
-import { UNIT_TYPES, TERRAIN, ROADWORK, TIMBER, PLANTING, FARMS, GROWTH, FOCUS, LEVY, FORCED_MARCH, PURSUIT, PERKS, SEASONS } from './rules.js';
+import { UNIT_TYPES, TERRAIN, ROADWORK, TIMBER, PLANTING, FARMS, GROWTH, FOCUS, LEVY, FORCED_MARCH, PURSUIT, PERKS, SEASONS, SIEGE } from './rules.js';
 
 // What the AI knows about the map. On hard it sees everything, otherwise only what it has explored and sees.
 export function aiKnowledge(state, me) {
@@ -491,12 +491,13 @@ export function upgradeSomething(state, me, know = aiKnowledge(state, me)) {
   }
 }
 
-function scoreAttack(state, unit, target) {
+export function scoreAttack(state, unit, target) {
   const p = previewAttack(state, unit, target);
   if (p.dies && !p.kills) return -Infinity;
   let s = p.damage * 2 - p.counter * 1.5 * difficultyOf(state, unit.owner).caution;
   if (p.kills) s += 10;
   s += p.bounty * 0.75; // a named hero is a prized target (worth more the more it has killed)
+  if (p.sortie) s += SIEGE.aiSortie; // a garrison breaking out of a ring frees the city's gold and healing
   // focus: prefer finishing weakened targets and more valuable units
   s += (1 - target.hp / UNIT_TYPES[target.type].hp) * 3;
   s += UNIT_TYPES[target.type].cost / 10;
