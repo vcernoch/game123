@@ -7,7 +7,7 @@ import {
   upgradeOptions, upgradeUnit, canDisband, disbandRefund, disbandUnit, chargeReady, movesAfterAttack, pursuesInto,
   updateSightings, lastSeen, lastSeenAt, lastSeenText, armyOverview, ARMY_STATUS, ruinBelieved,
   canExplore, setExplore, canPillage, pillageKind, pillage, isPillaged, pillageTurnsLeft, canRepair, repair,
-  rallyPath, setRally, clearRally, swapPartners, swapUnits, canBuildRoad, buildRoad, canFell, fellForest, canPlant, plantForest, saplingRoundsLeft, canFarm, buildFarm, farmCities, timelineFor, adviseTurn, suggestRecruit, growthText, tradeText, tradeRoute, unrestText, siegeText, siegePlan, siegePlanText, focusOf, focusText, setFocus, levy, levyProblem, setRecruitOrder, clearRecruitOrder, recruitOrderText, enemyTurnReplay,
+  rallyPath, setRally, clearRally, swapPartners, swapUnits, canBuildRoad, buildRoad, canFell, fellForest, canPlant, plantForest, saplingRoundsLeft, canFarm, buildFarm, farmCities, timelineFor, adviseTurn, suggestRecruit, growthText, tradeText, tradeRoute, unrestText, breachText, siegeText, siegePlan, siegePlanText, focusOf, focusText, setFocus, levy, levyProblem, setRecruitOrder, clearRecruitOrder, recruitOrderText, enemyTurnReplay,
   perkAttackMult, perkOptions, perkChoices, perkText, learnPerk, seasonInfo, seasonStarted, riverCrossCost, frostBound, frostLoss, harvestGold, winterCamp, campSaves, incomeLedger, lostText, sackRisk,
   attackOutlook, attackOutlooks, outlookText, moveExposure, exposureText, healForecast, healText, healAt, restSpot, restText,
 } from './game.js';
@@ -21,7 +21,7 @@ import { SHORTCUTS, keyAction, recruitKey } from './keys.js';
 import { render, canvasSize, pickHex, tileCenter } from './render.js';
 import { key, neighbors } from './hex.js';
 import {
-  UNIT_TYPES, TERRAIN, PLAYERS, DIFFICULTY, BUILDINGS, RANKS, FACTIONS, MAP_SIZES, RIVER, HAPPENINGS, FORTIFY, FORCED_MARCH, TERRITORY, ECONOMY, RESOURCES, HIGH_GROUND, CHARGE, INSPIRE, RUINS, PILLAGE, REPAIR, ROADWORK, TIMBER, PLANTING, FARMS, SENTRY, FOCUS, LEVY, PERKS, SEASONS, LEDGER, OUTLOOK,
+  UNIT_TYPES, TERRAIN, PLAYERS, DIFFICULTY, BUILDINGS, RANKS, FACTIONS, MAP_SIZES, RIVER, HAPPENINGS, FORTIFY, FORCED_MARCH, TERRITORY, ECONOMY, RESOURCES, HIGH_GROUND, CHARGE, INSPIRE, RUINS, PILLAGE, REPAIR, ROADWORK, TIMBER, PLANTING, FARMS, SENTRY, FOCUS, LEVY, PERKS, SEASONS, LEDGER, OUTLOOK, BREACH,
 } from './rules.js';
 
 const SAVE_KEY = 'game123-save';
@@ -169,6 +169,7 @@ function attackLabel(attacker, target, preview) {
   if (preview.high) label += ` · high ground +${Math.round(preview.high * 100)} %`;
   if (preview.charge) label += ` · charge +${Math.round(preview.charge * 100)} %`;
   if (preview.sortie) label += ` · sortie +${Math.round(preview.sortie * 100)} %`;
+  if (preview.breach) label += ` · 🧱 breaches the walls for ${BREACH.turns} turns`;
   if (preview.inspired) label += ` · target inspired (defense +${Math.round(preview.inspired * 100)} %)`;
   const keep = preview.dies ? 0 : movesAfterAttack(state, attacker);
   if (keep > 0) label += ` · then ${fmt(keep)} move to pull back`;
@@ -486,6 +487,7 @@ function updateHud() {
       <p>Income +${ci.income} gold/turn · Garrison defense +${ci.defensePct} % · Healing +${ci.heal}</p>
       <p class="growth">${sizeText(city)}</p>`;
     if (city.owner === 0 && unrestText(state, city)) html += `<p class="unrest">✊ ${unrestText(state, city)}</p>`;
+    if (breachText(city)) html += `<p class="breach">🧱 ${breachText(city)}</p>`;
     if (siegeShown(city)) html += `<p class="siege">⛓ ${siegeText(state, city)}</p>`;
     const plan = siegePlanText(siegePlan(state, city, 0, visibleTiles(state, 0)));
     if (plan) html += `<p class="siege-plan">⛓ ${plan}</p>`;
@@ -1045,7 +1047,7 @@ function cityTipText(city) {
   const owner = city.owner === null ? 'neutral' : PLAYERS[city.owner].name;
   const gar = ci.garrison ? UNIT_TYPES[ci.garrison.type].name : 'no garrison';
   const bs = (city.buildings || []).map((b) => BUILDINGS[b].name).join(', ');
-  return `${city.name} (${owner}): +${ci.income} gold/turn · defense +${ci.defensePct} % · ${gar}${bs ? ` · ${bs}` : ''}\n${sizeText(city)}${city.owner === 0 ? `\n${tradeText(state, city)}` : ''}${city.owner === 0 && unrestText(state, city) ? `\n${unrestText(state, city)}` : ''}${siegeShown(city) ? `\n⛓ ${siegeText(state, city)}` : ''}${city.owner === 0 ? `\n${focusText(city)}` : ''}${city.owner === 0 && city.order ? `\n⏳ ${recruitOrderText(state, city)}` : ''}`;
+  return `${city.name} (${owner}): +${ci.income} gold/turn · defense +${ci.defensePct} % · ${gar}${bs ? ` · ${bs}` : ''}\n${sizeText(city)}${city.owner === 0 ? `\n${tradeText(state, city)}` : ''}${city.owner === 0 && unrestText(state, city) ? `\n${unrestText(state, city)}` : ''}${breachText(city) ? `\n🧱 ${breachText(city)}` : ''}${siegeShown(city) ? `\n⛓ ${siegeText(state, city)}` : ''}${city.owner === 0 ? `\n${focusText(city)}` : ''}${city.owner === 0 && city.order ? `\n⏳ ${recruitOrderText(state, city)}` : ''}`;
 }
 
 // City size line: own cities also show their growth progress; for others (the AI's progress is
@@ -1128,6 +1130,8 @@ function doEndTurn(force = false) {
       .map((e) => `${UNIT_TYPES[e.unitType].name} recruited in ${state.cities.find((c) => c.id === e.cityId).name} as ordered (−${e.cost} gold).`));
     grew.push(...ended.filter((e) => e.type === 'calm' && e.player === 0)
       .map((e) => `${state.cities.find((c) => c.id === e.cityId).name} has accepted your rule and pays taxes again.`));
+    grew.push(...ended.filter((e) => e.type === 'breach' && e.breach === 0 && e.player === 0)
+      .map((e) => `The walls of ${state.cities.find((c) => c.id === e.cityId).name} are mended.`));
     grew.push(...ended.filter((e) => e.type === 'siege' && e.player === 0).map(siegeNews).filter(Boolean));
     events.push(...ended.filter((e) => e.type === 'volley')); // the AI's walls shoot at the end of its turn
     // the report must be made before the animation, which plays the events on top of `before`

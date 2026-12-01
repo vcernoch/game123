@@ -451,6 +451,15 @@ export const SIEGE = {
   aiSortie: 3,
 };
 
+// Breach: a catapult that strikes the garrison of an enemy city with walls knocks a hole in them. For `turns` of the
+// city owner's turns (counted down at the start of each) the walls give no defense and don't shoot; striking again
+// starts the count anew. A captured city keeps the hole – the new owner mends it the same way. `aiBreach` is how much
+// the AI's attack score values opening walls that still stand.
+export const BREACH = {
+  turns: 3,
+  aiBreach: 2,
+};
+
 // City focus: every own city works towards one goal, chosen by its owner at any time on their turn.
 // `gold` is added to the city's income (a city never pays less than 0; a restless one pays nothing anyway),
 // `growth` = growth progress per owner's turn (0 = growth halted), `defBonus` = extra garrison defense

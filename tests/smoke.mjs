@@ -1297,6 +1297,51 @@ try {
   await page.screenshot({ path: 'artifacts/screenshot-siege-plan.png' });
   await page.keyboard.press('Escape');
 
+  // breach: a catapult of the player strikes the garrison of a walled AI city; the preview says it, the walls open
+  const wall = await page.evaluate(async () => {
+    const hex = await import('./src/hex.js');
+    const rnd = await import('./src/render.js');
+    const g = await import('./src/game.js');
+    window.__game.newGame(321, { fog: false, happenings: false });
+    const st = window.__game.getState();
+    const city = st.cities.find((c) => !c.capital && hex.neighbors(c.q, c.r).every((n) => st.tiles[hex.key(n.q, n.r)]
+      && !st.cities.some((x) => x.q === n.q && x.r === n.r)));
+    city.owner = 1; city.buildings = ['walls'];
+    const n0 = hex.neighbors(city.q, city.r)[0];
+    const far = { q: 2 * n0.q - city.q, r: 2 * n0.r - city.r };
+    if (!st.tiles[hex.key(far.q, far.r)] || st.cities.some((x) => x.q === far.q && x.r === far.r)) return { error: 'no tile for the catapult' };
+    for (const t of [n0, far]) st.tiles[hex.key(t.q, t.r)].terrain = 'plains';
+    st.units = st.units.filter((u) => hex.distance(u, city) > 2);
+    const gar = g.spawnUnit(st, 'spearman', 1, city.q, city.r);
+    const cat = g.spawnUnit(st, 'catapult', 0, far.q, far.r);
+    cat.movesLeft = 1; cat.hasAttacked = false;
+    g.drainEvents(st);
+    window.__game.refresh();
+    const rect = document.getElementById('board').getBoundingClientRect();
+    const k = rect.width / rnd.canvasSize(st).w;
+    const at = (p) => { const c = rnd.tileCenter(p.q, p.r); return { x: rect.left + c.x * k, y: rect.top + c.y * k }; };
+    return { id: city.id, cat: at(cat), city: at(gar) };
+  });
+  if (wall.error) throw new Error(`breach: ${wall.error}`);
+  await page.mouse.click(wall.cat.x, wall.cat.y);
+  await page.mouse.move(wall.city.x + 1, wall.city.y + 1);
+  const wallTip = await page.textContent('#tooltip');
+  if (!wallTip.includes('🧱 breaches the walls for 3 turns')) throw new Error(`breach: tooltip does not say it (${wallTip})`);
+  await page.mouse.click(wall.city.x, wall.city.y);
+  await page.waitForFunction(() => !window.__game.isBusy(), null, { timeout: 5000 });
+  await page.keyboard.press('Escape');
+  await page.mouse.click(wall.city.x, wall.city.y);
+  await page.mouse.move(wall.city.x + 40, wall.city.y + 40);
+  await page.mouse.move(wall.city.x, wall.city.y);
+  const wallInfo = await page.evaluate((id) => ({ breach: window.__game.getState().cities.find((c) => c.id === id).breach,
+    line: document.querySelector('#info .breach')?.textContent || '', tip: document.getElementById('tooltip').textContent }), wall.id);
+  if (wallInfo.breach !== 3 || !wallInfo.line.startsWith('🧱 Walls breached: no wall defense, no volley · mended in 3 turns')
+    || !wallInfo.tip.includes('🧱 Walls breached')) {
+    throw new Error(`breach: ${JSON.stringify(wallInfo)}`);
+  }
+  await page.screenshot({ path: 'artifacts/screenshot-breach.png' });
+  await page.keyboard.press('Escape');
+
   // pillage: a unit on the AI's gold mine plunders it with the panel button, another one on its horses with P
   const raid = await page.evaluate(async () => {
     const g = await import('./src/game.js');

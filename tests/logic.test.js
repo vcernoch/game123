@@ -7884,3 +7884,133 @@ test('siege planner: open gates, the best next tiles and a ring one unit short; 
   // every tile around taken by own units except one that a far unit can't reach: no hint
   assert.equal(siegePlanText({ encircled: false, at: 5, gaps: [], need: 0, spots: [], closing: false }), 'Siege: 5 units of yours at the gates – no free gate tile left to close the ring');
 });
+
+import { cityBreach, wallsStand, breachesWalls, breachText, mendWalls } from '../src/game.js';
+import { BREACH } from '../src/rules.js';
+
+// A walled city of player 1 with a warrior inside and a catapult of player 0 two tiles away (player 0 to move).
+function breachSetup() {
+  const { s, city, ring } = siegeSetup(1);
+  city.buildings = ['walls'];
+  const g = spawnUnit(s, 'warrior', 1, city.q, city.r);
+  const far = { q: ring[0].q + ring[0].q - city.q, r: ring[0].r + ring[0].r - city.r };
+  tileAt(s, far.q, far.r).terrain = 'plains';
+  const cat = spawnUnit(s, 'catapult', 0, far.q, far.r);
+  s.current = 0;
+  for (const u of s.units) { u.movesLeft = unitMove(s, u); u.hasAttacked = false; }
+  return { s, city, ring, g, cat };
+}
+
+test('breach: a catapult hit opens the walls for the owner\'s next turns – no wall defense, no volley; mend, replay, saves', () => {
+  const { s, city, ring, g: first, cat } = breachSetup();
+  let g = first;
+  assert.equal(BREACH.turns, 3);
+  assert.ok(wallsStand(city));
+  assert.equal(breachText(city), '');
+  const w = spawnUnit(s, 'warrior', 0, ring[3].q, ring[3].r);
+  w.movesLeft = unitMove(s, w); w.hasAttacked = false;
+  const defBefore = defenseValue(s, g, w);
+  const pctBefore = cityInfo(s, city).defensePct;
+  assert.equal(unitSummary(s, g).notes.includes('city with walls'), true);
+  // only a siege engine striking a unit in its own walled city breaches
+  assert.equal(breachesWalls(s, cat, g), true);
+  assert.equal(previewAttack(s, cat, g).breach, true);
+  assert.equal(previewAttack(s, w, g).breach, false);
+  assert.equal(breachesWalls(s, cat, w), false, 'a unit outside a city');
+  // the volley targets the warrior next to the walls before the breach
+  assert.equal(volleyTarget(s, city).id, w.id);
+  const threatBefore = threatTiles(s, 0).get(key(ring[3].q, ring[3].r));
+  const before = cloneState(s);
+  drainEvents(s);
+  const hp = g.hp;
+  const p = previewAttack(s, cat, g);
+  assert.ok(attack(s, cat.id, g.id));
+  assert.equal(g.hp, hp - p.damage, 'the catapult deals the preview damage (walls never counted for it)');
+  assert.equal(cityBreach(city), BREACH.turns);
+  assert.equal(wallsStand(city), false);
+  assert.ok(s.log.some((e) => /Catapult breached the walls of /.test(e.msg)));
+  const evs = drainEvents(s);
+  const ev = evs.find((e) => e.type === 'attack');
+  assert.deepEqual({ cityId: ev.breach.cityId, turns: ev.breach.turns }, { cityId: city.id, turns: BREACH.turns });
+  for (const e of evs) applyEvent(before, e);
+  assert.equal(before.cities.find((c) => c.id === city.id).breach, BREACH.turns, 'the attack event replays the breach');
+  assert.equal(ev.killed, true, 'the breach comes with the hit even when the garrison falls');
+  g = spawnUnit(s, 'warrior', 1, city.q, city.r); // a new garrison of the same kind
+  // without walls standing the garrison defends worse, the walls don't shoot, the threat overlay forgets them
+  assert.ok(defenseValue(s, g, w) < defBefore, `${defenseValue(s, g, w)} < ${defBefore}`);
+  assert.equal(defenseValue(s, g, w), defBefore / (1 + BUILDING_EFFECTS.wallsDefense));
+  assert.ok(cityInfo(s, city).defensePct < pctBefore);
+  assert.equal(volleyTarget(s, city), null);
+  assert.equal(threatTiles(s, 0).get(key(ring[3].q, ring[3].r)), threatBefore - 1, 'the garrison still counts, the walls not');
+  assert.ok(unitSummary(s, g).notes.includes('city with breached walls'));
+  assert.equal(breachText(city), 'Walls breached: no wall defense, no volley · mended in 3 turns');
+  assert.equal(stateProblem(s), null);
+  // a second hit restarts the count but isn't logged again
+  city.breach = 1;
+  const logs = s.log.length;
+  g.hp = UNIT_TYPES.warrior.hp;
+  cat.hasAttacked = false; cat.movesLeft = unitMove(s, cat);
+  assert.ok(attack(s, cat.id, g.id));
+  assert.equal(cityBreach(city), BREACH.turns);
+  assert.equal(s.log.slice(logs).some((e) => /breached/.test(e.msg)), false);
+  // the count goes down at the start of the owner's turns only; the 3rd one mends the walls
+  drainEvents(s);
+  const seen = [];
+  for (let i = 1; i <= BREACH.turns; i++) {
+    const copy = cloneState(s);
+    endTurn(s); // player 0 ends → player 1 starts
+    const got = drainEvents(s);
+    for (const e of got) applyEvent(copy, e);
+    assert.equal(cityBreach(copy.cities.find((c) => c.id === city.id)), cityBreach(city), 'breach events replay');
+    seen.push(cityBreach(city));
+    assert.ok(got.some((e) => e.type === 'breach' && e.cityId === city.id && e.breach === BREACH.turns - i));
+    if (i < BREACH.turns) {
+      assert.equal(breachText(city), `Walls breached: no wall defense, no volley · mended in ${BREACH.turns - i} turn${BREACH.turns - i === 1 ? '' : 's'}`);
+      endTurn(s); // player 1 ends → player 0: nothing changes
+      assert.equal(cityBreach(city), BREACH.turns - i);
+      drainEvents(s);
+    }
+  }
+  assert.deepEqual(seen, [2, 1, 0]);
+  assert.equal(city.breach, undefined);
+  assert.ok(wallsStand(city));
+  assert.ok(s.log.some((e) => /the walls of .* are mended/.test(e.msg)));
+  assert.equal(soundFor({ type: 'breach', player: 1, breach: 0 }, 1), 'repair');
+  assert.equal(soundFor({ type: 'breach', player: 1, breach: 2 }, 1), null);
+  // mendWalls skips other players' cities and ended games
+  city.breach = 2;
+  assert.deepEqual(mendWalls(s, 0), []);
+  assert.equal(city.breach, 2);
+  s.winner = 0;
+  assert.deepEqual(mendWalls(s, 1), []);
+  s.winner = null;
+  // a captured city keeps the hole; validation and migration
+  city.owner = 0;
+  assert.equal(stateProblem(s), null);
+  city.breach = 0;
+  assert.match(stateProblem(s), /bad breach/);
+  city.breach = BREACH.turns + 1;
+  assert.match(stateProblem(s), /bad breach/);
+  city.breach = 'x';
+  assert.match(stateProblem(s), /bad breach/);
+  delete city.breach;
+  const old = cloneState(s);
+  old.version = 39;
+  assert.equal(migrateState(old).version, STATE_VERSION);
+  assert.equal(STATE_VERSION, 40);
+});
+
+test('breach: the AI values opening standing walls and its catapult breaches them in a real turn', () => {
+  const { s, city, g, cat } = breachSetup();
+  const standing = scoreAttack(s, cat, g);
+  city.breach = 2;
+  const open = scoreAttack(s, cat, g);
+  assert.equal(standing - open, BREACH.aiBreach, 'same preview, only the walls differ');
+  delete city.breach;
+  // swap sides: the AI (player 1) has the catapult, the player holds the walled city
+  city.owner = 0; g.owner = 0; cat.owner = 1;
+  s.current = 1;
+  cat.movesLeft = unitMove(s, cat); cat.hasAttacked = false;
+  runAITurn(s);
+  assert.equal(cityBreach(city), BREACH.turns, 'the AI catapult hit the garrison and breached the walls');
+});

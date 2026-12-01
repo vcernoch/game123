@@ -4,7 +4,7 @@ import { generateMap, hasRiverEdge } from './map.js';
 import {
   TERRAIN, UNIT_TYPES, PLAYERS, ECONOMY, VISION, DIFFICULTY, BUILDINGS, BUILDING_EFFECTS, RANKS, XP, ROAD_COST, RIVER, FLANK, HIGH_GROUND, CHARGE, SKIRMISH, PURSUIT, INSPIRE,
   FACTIONS, NO_FACTION, MAP_SIZES, HAPPENINGS, FORTIFY, TERRITORY, RESOURCES,
-  UPGRADES, UPGRADE, DISBAND, SIGHTINGS, RUINS, EXPLORE, PILLAGE, SACK, BOUNTY, REPAIR, ROADWORK, TIMBER, PLANTING, FARMS, SENTRY, VOLLEY, FORCED_MARCH, ANIM_SPEEDS, HEROES, MILESTONES, ADVISOR, GROWTH, TRADE, UNREST, FOCUS, LEVY, PERKS, SEASONS, LEDGER, OUTLOOK, EXPOSURE, HEAL_FORECAST, REST_SPOT, SIEGE,
+  UPGRADES, UPGRADE, DISBAND, SIGHTINGS, RUINS, EXPLORE, PILLAGE, SACK, BOUNTY, REPAIR, ROADWORK, TIMBER, PLANTING, FARMS, SENTRY, VOLLEY, FORCED_MARCH, ANIM_SPEEDS, HEROES, MILESTONES, ADVISOR, GROWTH, TRADE, UNREST, FOCUS, LEVY, PERKS, SEASONS, LEDGER, OUTLOOK, EXPOSURE, HEAL_FORECAST, REST_SPOT, SIEGE, BREACH,
 } from './rules.js';
 import { createRng } from './rng.js';
 
@@ -132,7 +132,7 @@ function countStat(state, name, player) {
   state.stats[name][player]++;
 }
 
-export const STATE_VERSION = 39;
+export const STATE_VERSION = 40;
 
 // Converts a saved state of an older version to the current one; returns null for an unknown format.
 export function migrateState(s) {
@@ -296,6 +296,10 @@ export function migrateState(s) {
   if (s.version === 38) {
     // encirclement arrived in version 39 – a missing `city.siege` means no turns in a ring yet
     s.version = 39;
+  }
+  if (s.version === 39) {
+    // breaches arrived in version 40 – a missing `city.breach` means the walls (if any) stand
+    s.version = 40;
   }
   return s.version === STATE_VERSION ? s : null;
 }
@@ -477,6 +481,10 @@ export function applyEvent(state, ev) {
     if (ev.killed) removeUnit(state, ev.defenderId);
     if (ev.died) removeUnit(state, ev.attackerId);
     if (ev.bounty) state.gold[ev.bountyTo] += ev.bounty; // the bounty for a fallen hero
+    if (ev.breach) {
+      const c = state.cities.find((x) => x.id === ev.breach.cityId);
+      if (c) c.breach = ev.breach.turns;
+    }
   } else if (ev.type === 'march') {
     const u = getUnit(state, ev.unitId);
     if (u) { u.marched = true; u.moved = true; u.hp = ev.hp; u.movesLeft = ev.movesLeft; delete u.fortified; delete u.sentry; }
@@ -512,6 +520,9 @@ export function applyEvent(state, ev) {
       if (ev.siege) c.siege = ev.siege; else delete c.siege;
       if (ev.starved) { c.size = ev.size; c.growth = 0; }
     }
+  } else if (ev.type === 'breach') {
+    const c = state.cities.find((x) => x.id === ev.cityId);
+    if (c) { if (ev.breach > 0) c.breach = ev.breach; else delete c.breach; }
   } else if (ev.type === 'calm') {
     const c = state.cities.find((x) => x.id === ev.cityId);
     if (c) delete c.unrest;
@@ -1154,10 +1165,52 @@ export function citySight(city) {
   return VISION.city + (hasBuilding(city, 'watchtower') ? BUILDING_EFFECTS.watchtowerSight : 0);
 }
 
+// ---------- breach ----------
+// `city.breach` = owner's turns until a hole a catapult knocked in the walls is mended (missing = the walls stand).
+
+export function cityBreach(city) {
+  return city.breach || 0;
+}
+
+// Do the city's walls work right now (built and not breached)?
+export function wallsStand(city) {
+  return hasBuilding(city, 'walls') && !cityBreach(city);
+}
+
+// Would this attack breach walls? A catapult striking a unit that stands in its own city with walls.
+export function breachesWalls(state, attacker, defender) {
+  if (!attacker || !defender || !UNIT_TYPES[attacker.type].siege) return false;
+  const city = cityAt(state, defender.q, defender.r);
+  return !!city && city.owner !== null && city.owner === defender.owner && hasBuilding(city, 'walls');
+}
+
+// Breach line for panels and tooltips ('' when the walls stand or there are none).
+export function breachText(city) {
+  if (!hasBuilding(city, 'walls') || !cityBreach(city)) return '';
+  const n = cityBreach(city);
+  return `Walls breached: no wall defense, no volley · mended in ${n} turn${n === 1 ? '' : 's'}`;
+}
+
+// At the start of a player's turn the breaches in their cities' walls shrink by one; a mended wall is
+// announced. Emits a replayable 'breach' event for every change. Returns the cities whose walls were mended.
+export function mendWalls(state, player) {
+  if (state.winner !== null) return [];
+  const mended = [];
+  for (const city of state.cities.filter((c) => c.owner === player && cityBreach(c) > 0)) {
+    city.breach = cityBreach(city) - 1;
+    emit(state, { type: 'breach', cityId: city.id, player, breach: city.breach });
+    if (city.breach > 0) continue;
+    delete city.breach;
+    mended.push(city);
+    addLog(state, `${PLAYERS[player].name}: the walls of ${city.name} are mended`, { by: player, at: [city] });
+  }
+  return mended;
+}
+
 // Garrison defense multiplier in an own city (city + walls, if any).
 // A fortress focus adds its bonus (siege engines ignore both, see defenseValue).
 export function cityDefenseMult(city) {
-  return (1 + CITY_DEF_BONUS) * (hasBuilding(city, 'walls') ? 1 + BUILDING_EFFECTS.wallsDefense : 1) * (1 + cityFocus(city).defBonus);
+  return (1 + CITY_DEF_BONUS) * (wallsStand(city) ? 1 + BUILDING_EFFECTS.wallsDefense : 1) * (1 + cityFocus(city).defBonus);
 }
 
 // Unit cost when recruiting in the given city (barracks and the owner's faction make it cheaper).
@@ -1431,7 +1484,7 @@ export function threatTiles(state, player, know = null) {
   }
   // known enemy cities with walls shoot the tiles around them at the end of their owner's turn
   for (const c of state.cities) {
-    if (c.owner === null || c.owner === player || !hasBuilding(c, 'walls') || !know.knows(c.q, c.r)) continue;
+    if (c.owner === null || c.owner === player || !wallsStand(c) || !know.knows(c.q, c.r)) continue;
     for (const t of Object.values(state.tiles)) {
       if (distance(t, c) > VOLLEY.range || (t.q === c.q && t.r === c.r)) continue;
       if (know.knows(t.q, t.r) && isPassable(state, t.q, t.r)) out.set(key(t.q, t.r), (out.get(key(t.q, t.r)) || 0) + 1);
@@ -2274,7 +2327,7 @@ export function unitSummary(state, unit) {
   const terr = terrainDefense(state, unit, tile);
   if (terr) notes.push(`${TERRAIN[tile.terrain].name.toLowerCase()} +${Math.round(terr * 100)} %`);
   const city = cityAt(state, unit.q, unit.r);
-  if (city && city.owner === unit.owner) notes.push(hasBuilding(city, 'walls') ? 'city with walls' : 'city');
+  if (city && city.owner === unit.owner) notes.push(wallsStand(city) ? 'city with walls' : hasBuilding(city, 'walls') ? 'city with breached walls' : 'city');
   if (unit.fortified) notes.push('fortified');
   const muse = inspiredBy(state, unit);
   if (muse) notes.push(`inspired by ${muse.name} +${Math.round(INSPIRE.defBonus * 100)} %`);
@@ -2374,7 +2427,8 @@ export function previewAttack(state, attacker, defender) {
   // bounty = gold the attacker's side earns for the kill; bountyLost = what the enemy earns if the attacker falls
   const bounty = kills ? bountyFor(defender) : 0;
   const bountyLost = dies && !kills ? bountyFor(attacker) : 0;
-  return { damage, counter, kills, dies, flank, high, charge, sortie, inspired, bounty, bountyLost };
+  const breach = breachesWalls(state, attacker, defender);
+  return { damage, counter, kills, dies, flank, high, charge, sortie, inspired, bounty, bountyLost, breach };
 }
 
 // ---------- attack outlook ----------
@@ -2436,7 +2490,7 @@ export function moveExposure(state, unit, q, r, visible = null, explored = null)
     attackers.push({ id: e.id, damage: previewAttack(view, ghost, here).damage });
   }
   attackers.sort((a, b) => b.damage - a.damage || a.id - b.id);
-  const volleys = state.cities.filter((c) => c.owner !== null && c.owner !== unit.owner && hasBuilding(c, 'walls')
+  const volleys = state.cities.filter((c) => c.owner !== null && c.owner !== unit.owner && wallsStand(c)
     && know.knows(c.q, c.r) && distance(c, { q, r }) <= VOLLEY.range && distance(c, { q, r }) > 0).length;
   const hits = attackers.reduce((n, a) => n + a.damage, 0);
   // a volley never takes a unit below VOLLEY.minHp, so it alone can't be fatal
@@ -2653,6 +2707,14 @@ export function attack(state, attackerId, defenderId) {
   const fight = { by: a.owner, at: [{ q: a.q, r: a.r }, { q: d.q, r: d.r }], also: [d.owner] };
   fight.seen = seenBy(state, fight);
   const ev = { type: 'attack', attackerId: a.id, defenderId: d.id, damage: res.damage, counter: 0, killed: d.hp <= 0, died: false, movesLeft: keep };
+  if (res.breach) {
+    // the stone hits the walls before anything else happens, whoever survives
+    const city = cityAt(state, d.q, d.r);
+    const fresh = !cityBreach(city);
+    city.breach = BREACH.turns;
+    ev.breach = { cityId: city.id, turns: BREACH.turns };
+    if (fresh) ev.breach.fresh = true;
+  }
   emit(state, ev);
   if (d.hp <= 0) {
     const chase = pursuitFrom(state, a, d); // computed while the defender still stands there
@@ -2694,6 +2756,10 @@ export function attack(state, attackerId, defenderId) {
   if (d.name) ev.defenderName = d.name;
   if (a.kills) ev.attackerKills = a.kills;
   if (d.kills) ev.defenderKills = d.kills;
+  if (ev.breach && ev.breach.fresh) {
+    const city = state.cities.find((c) => c.id === ev.breach.cityId);
+    addLog(state, `${PLAYERS[a.owner].name}: ${aName} breached the walls of ${city.name}`, fight);
+  }
   checkWinner(state);
   return true;
 }
@@ -3011,6 +3077,7 @@ export function endTurn(state) {
     }
   }
   calmCities(state, state.current);
+  mendWalls(state, state.current);
   starveCities(state, state.current);
   growCities(state, state.current);
   state.gold[state.current] += incomeOf(state, state.current);
@@ -3043,7 +3110,7 @@ export function nextAnimSpeed(id) {
 // The enemy unit a city's walls would shoot now, or null: an owned city with walls, an enemy unit within
 // VOLLEY.range that still has more than VOLLEY.minHp; the weakest first, then the lowest id.
 export function volleyTarget(state, city) {
-  if (city.owner === null || !hasBuilding(city, 'walls')) return null;
+  if (city.owner === null || !wallsStand(city)) return null;
   const targets = state.units.filter((u) => u.owner !== city.owner && distance(u, city) <= VOLLEY.range && u.hp > VOLLEY.minHp);
   targets.sort((a, b) => a.hp - b.hp || a.id - b.id);
   return targets[0] || null;
@@ -4164,6 +4231,7 @@ export function stateProblem(s) {
     if (c.focus !== undefined && !(Object.hasOwn(FOCUS.kinds, c.focus) && c.focus !== 'balanced' && c.owner !== null)) return `bad focus of ${c.name}`;
     if (c.order !== undefined && !(Object.hasOwn(UNIT_TYPES, c.order) && c.owner !== null)) return `bad order of ${c.name}`;
     if (c.unrest !== undefined && !(isInt(c.unrest) && c.unrest >= 0 && c.unrest <= UNREST.turns)) return `bad unrest of ${c.name}`;
+    if (c.breach !== undefined && !(isInt(c.breach) && c.breach >= 1 && c.breach <= BREACH.turns && c.owner !== null)) return `bad breach of ${c.name}`;
     if (c.siege !== undefined && !(isInt(c.siege) && c.siege >= 1 && c.siege < SIEGE.starve && c.owner !== null)) return `bad siege of ${c.name}`;
   }
   const taken = new Set();

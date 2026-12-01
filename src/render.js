@@ -1170,11 +1170,44 @@ function drawSize(ctx, city, x, y) {
   }
 }
 
+// Breached walls: the stone rim with its upper right side knocked out – rubble in the gap and a dark crack.
+function drawBreachedWalls(ctx, x, y) {
+  const pts = hexCorners(x, y, HEX_SIZE - 8);
+  ctx.beginPath();
+  // corners 0..5 of a pointy-top hex start at the upper right; leave out the edge from corner 5 to corner 0
+  ctx.moveTo(pts[0].x, pts[0].y);
+  for (let i = 1; i <= 5; i++) ctx.lineTo(pts[i].x, pts[i].y);
+  ctx.setLineDash([4, 3]);
+  ctx.strokeStyle = '#a89f8d';
+  ctx.lineWidth = 3;
+  ctx.stroke();
+  ctx.setLineDash([]);
+  const gap = { x: (pts[5].x + pts[0].x) / 2, y: (pts[5].y + pts[0].y) / 2 };
+  ctx.fillStyle = '#c2b59a';
+  ctx.strokeStyle = 'rgba(0,0,0,0.7)';
+  ctx.lineWidth = 1;
+  for (const [dx, dy, r] of [[-7, -2, 3], [0, -1, 3.4], [6, 3, 2.6], [-2, 5, 2.4]]) {
+    ctx.beginPath();
+    ctx.arc(gap.x + dx, gap.y + dy, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  }
+  ctx.beginPath();
+  ctx.moveTo(gap.x - 9, gap.y - 5);
+  ctx.lineTo(gap.x - 4, gap.y - 1);
+  ctx.lineTo(gap.x - 7, gap.y + 3);
+  ctx.lineTo(gap.x - 2, gap.y + 8);
+  ctx.strokeStyle = '#2a1c10';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+}
+
 // Small building markers: walls = stone rim, market = coin, barracks = flag, watchtower = tower,
 // temple = sun, infirmary = red cross, academy = blue star.
 function drawBuildings(ctx, city, x, y) {
   const has = (b) => city.buildings && city.buildings.includes(b);
-  if (has('walls')) {
+  if (has('walls') && city.breach) drawBreachedWalls(ctx, x, y);
+  else if (has('walls')) {
     hexPath(ctx, x, y, HEX_SIZE - 8);
     ctx.setLineDash([4, 3]);
     ctx.strokeStyle = '#d9d4c7';

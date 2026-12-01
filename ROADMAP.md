@@ -160,6 +160,7 @@ Check off `[x]` when done. Add new ideas to the end of the relevant phase or to 
 - [x] AI sieges: AI melee units near a garrisoned enemy city head for the gate tiles that close the ring soonest and hold them; units near an own encircled city go for the besiegers or step onto a free gate
 - [x] Siege planner: selecting an enemy city (with every tile around it in sight) marks the gate tiles that bring the ring closest to closing (steel outline, chain badge), the city panel counts your units at the gates; the advisor names a unit that can close a ring one unit short
 - [x] Sortie: a unit inside its own encircled city that attacks one of the besiegers strikes with +25 % attack; attack preview, city panel, advisor's break-the-ring hint and help name it; the AI's garrisons value breaking out
+- [x] Breach (🧱): a catapult that strikes the garrison of a walled enemy city knocks a hole in the walls – until the start of the owner's 3rd turn the walls give no defense and don't shoot (another hit restarts the count, a captured city keeps the hole); attack preview, rubble on the map, city panel and tooltip, banner when mended; the AI values opening standing walls
 
 ## Ideas (unordered)
 - Diplomacy with multiple AIs

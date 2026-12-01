@@ -175,6 +175,7 @@ fieldset .seed-row + small { margin-left: 0; }
 .trade.none { opacity: 0.75; }
 .unrest { color: #ffb36b; }
 .siege { color: #c9ced8; font-weight: 600; }
+.breach { color: #e0b98a; font-weight: 600; }
 .siege-plan { color: #c9ced8; }
 .focus-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 8px; }
 .focus-btns button { padding-left: 6px; padding-right: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

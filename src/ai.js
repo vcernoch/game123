@@ -5,10 +5,10 @@ import {
   unitAt, getUnit, tileAt, fortify, difficultyOf, visibleTiles, exploredTiles, build, hasBuilding, unitCost, buildingCost, factionOf,
   threatTiles, cityAt, upgradeOptions, upgradeUnit, ruinBelieved, canPillage, pillage, isPillaged, repair, pillageTurnsLeft, territoryOwner,
   swapPartners, swapUnits, canBuildRoad, buildRoad, roadLinks, canFell, fellForest, canPlant, plantForest, canFarm, buildFarm, farmCities, growthRate, citySize, tradeTargets, cutsAt, cityUnrest,
-  focusOf, setFocus, citySieged, gateSpots, encirclers, cityEncircled, isPassable, canLevy, levy, marchReach, forceMarch, canWithdraw, pursuitTile, perkOptions, learnPerk, frostBound, campSaves, bountyFor, restHp,
+  focusOf, setFocus, citySieged, gateSpots, encirclers, cityEncircled, isPassable, canLevy, levy, marchReach, forceMarch, canWithdraw, pursuitTile, perkOptions, learnPerk, frostBound, campSaves, bountyFor, restHp, wallsStand,
 } from './game.js';
 export { gateSpots }; // the siege planner shares it with the player's view
-import { UNIT_TYPES, TERRAIN, ROADWORK, TIMBER, PLANTING, FARMS, GROWTH, FOCUS, LEVY, FORCED_MARCH, PURSUIT, PERKS, SEASONS, SIEGE } from './rules.js';
+import { UNIT_TYPES, TERRAIN, ROADWORK, TIMBER, PLANTING, FARMS, GROWTH, FOCUS, LEVY, FORCED_MARCH, PURSUIT, PERKS, SEASONS, SIEGE, BREACH } from './rules.js';
 
 // What the AI knows about the map. On hard it sees everything, otherwise only what it has explored and sees.
 export function aiKnowledge(state, me) {
@@ -498,6 +498,7 @@ export function scoreAttack(state, unit, target) {
   if (p.kills) s += 10;
   s += p.bounty * 0.75; // a named hero is a prized target (worth more the more it has killed)
   if (p.sortie) s += SIEGE.aiSortie; // a garrison breaking out of a ring frees the city's gold and healing
+  if (p.breach && wallsStand(cityAt(state, target.q, target.r))) s += BREACH.aiBreach; // open standing walls for the others
   // focus: prefer finishing weakened targets and more valuable units
   s += (1 - target.hp / UNIT_TYPES[target.type].hp) * 3;
   s += UNIT_TYPES[target.type].cost / 10;

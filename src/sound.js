@@ -26,6 +26,7 @@ export function soundFor(ev, viewer = 0) {
     case 'volley': return 'hit';
     case 'grow': return 'boon';
     case 'calm': return 'boon';
+    case 'breach': return ev.breach === 0 ? (ev.player === viewer ? 'repair' : null) : null; // only a mended wall is heard
     case 'siege': return (ev.player === viewer) === !!ev.lifted ? 'boon' : 'bane'; // a ring is bad news for the city's owner
     case 'focus': return 'click';
     case 'perk': return 'click';

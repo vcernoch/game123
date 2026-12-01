@@ -2,6 +2,19 @@
 
 Newest entry on top. Format: date – what was done – test status – questions for Vladimír.
 
+## 2026-12-01 – Breach (v0.63.0)
+- **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.63.0) is ahead of `main` (v0.37.0) – please merge it.
+- Starting state green (168 logic tests + smoke).
+- Phase 28 (sieges) was done; I added one more own improvement to it. Catapults only ignored walls for their own strike, so walls kept shielding the garrison against everyone else and kept shooting. Now a catapult opens the way for the rest of the army.
+- `BREACH` in `rules.js` (`turns` 3, `aiBreach` 2). In `game.js`: `cityBreach`, `wallsStand` (walls built and not breached), `breachesWalls`, `breachText`, `mendWalls`. A siege engine striking a unit in its own walled city sets `city.breach = 3` (also when the garrison falls; another hit restarts the count, logged only the first time). `cityDefenseMult`, the wall volley, the threat overlay and move exposure use `wallsStand`. At the start of the owner's turn (`endTurn`, after `calmCities`) the breach drops by 1 and emits a replayable `breach` event; at 0 the walls are mended (chronicle, banner, `repair` sound). A captured city keeps the hole. `previewAttack` returns `breach`, the attack event carries it for replay.
+- AI: `scoreAttack` adds `BREACH.aiBreach` when a catapult hit would open walls that still stand.
+- UI: attack preview "· 🧱 breaches the walls for 3 turns", a "🧱 walls breached" floater, the wall rim on the tile gets a gap with rubble and a crack, city panel and tooltip line "🧱 Walls breached: no wall defense, no volley · mended in N turns", unit tooltip "city with breached walls", banner "The walls of … are mended."; help text.
+- Balance (20 AI-vs-AI games, Normal, 300 half-turns max): wins 7 : 12, 1 stalemate (before: 6 : 14); breaches are rare in AI games (AI catapults seldom reach walled cities), so it mostly matters for the player's sieges.
+- State structure: `state.version` 40 (optional `city.breach`), trivial migration; `stateProblem` validates it.
+- Tests: +2 logic (only catapults vs a garrison in its own walled city, preview, attack and replay, breach with a killed garrison, defense without walls, no volley, threat overlay, texts, restart without a second log, countdown only on the owner's turns with replayed events, mended, sounds, validation, migration; AI score difference and a real AI turn breaching the player's walls). Smoke test: a catapult's attack tooltip names the breach, the attack opens the walls, city panel and tooltip show it (`artifacts/screenshot-breach.png`).
+- Also: `package-lock.json` version brought in line with `package.json` (it was left at 0.61.0).
+- Status: `npm run check` green (170 logic tests + smoke).
+
 ## 2026-12-01 – Sortie (v0.62.0)
 - **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.62.0) is ahead of `main` (v0.37.0) – please merge it.
 - Starting state green (166 logic tests + smoke).
