@@ -4,7 +4,7 @@ import { generateMap, hasRiverEdge } from './map.js';
 import {
   TERRAIN, UNIT_TYPES, PLAYERS, ECONOMY, VISION, DIFFICULTY, BUILDINGS, BUILDING_EFFECTS, RANKS, XP, ROAD_COST, RIVER, FLANK, HIGH_GROUND, CHARGE, SKIRMISH, PURSUIT, INSPIRE,
   FACTIONS, NO_FACTION, MAP_SIZES, HAPPENINGS, FORTIFY, TERRITORY, RESOURCES,
-  UPGRADES, UPGRADE, DISBAND, SIGHTINGS, RUINS, EXPLORE, PILLAGE, SACK, BOUNTY, REPAIR, ROADWORK, TIMBER, PLANTING, FARMS, SENTRY, VOLLEY, FORCED_MARCH, ANIM_SPEEDS, HEROES, MILESTONES, ADVISOR, GROWTH, TRADE, UNREST, FOCUS, LEVY, PERKS, SEASONS, LEDGER, OUTLOOK, EXPOSURE, HEAL_FORECAST, REST_SPOT, SIEGE, BREACH,
+  UPGRADES, UPGRADE, DISBAND, SIGHTINGS, RUINS, EXPLORE, PILLAGE, SACK, BOUNTY, REPAIR, ROADWORK, TIMBER, PLANTING, FARMS, SENTRY, VOLLEY, FORCED_MARCH, ANIM_SPEEDS, HEROES, MILESTONES, ADVISOR, GROWTH, TRADE, UNREST, FOCUS, LEVY, PERKS, SEASONS, LEDGER, OUTLOOK, EXPOSURE, HEAL_FORECAST, REST_SPOT, SIEGE, BREACH, STOCKADE,
 } from './rules.js';
 import { createRng } from './rng.js';
 
@@ -132,7 +132,7 @@ function countStat(state, name, player) {
   state.stats[name][player]++;
 }
 
-export const STATE_VERSION = 40;
+export const STATE_VERSION = 41;
 
 // Converts a saved state of an older version to the current one; returns null for an unknown format.
 export function migrateState(s) {
@@ -300,6 +300,10 @@ export function migrateState(s) {
   if (s.version === 39) {
     // breaches arrived in version 40 – a missing `city.breach` means the walls (if any) stand
     s.version = 40;
+  }
+  if (s.version === 40) {
+    // stockades arrived in version 41 – a missing `tile.stockade` means no palisade
+    s.version = 41;
   }
   return s.version === STATE_VERSION ? s : null;
 }
@@ -549,7 +553,8 @@ export function applyEvent(state, ev) {
     if (u && ev.xp !== undefined) { u.xp = ev.xp; u.hp = ev.hp; if (ev.name) u.name = ev.name; }
   } else if (ev.type === 'pillage') {
     const t = tileAt(state, ev.q, ev.r);
-    if (t && ev.farm) delete t.farm;
+    if (t && ev.stockade) delete t.stockade;
+    else if (t && ev.farm) delete t.farm;
     else if (t) t.pillagedUntil = ev.until;
     const u = getUnit(state, ev.unitId);
     if (u) { u.movesLeft = 0; u.hasAttacked = true; delete u.fortified; delete u.sentry; }
@@ -581,6 +586,12 @@ export function applyEvent(state, ev) {
   } else if (ev.type === 'farm') {
     const t = tileAt(state, ev.q, ev.r);
     if (t) t.farm = true;
+    const u = getUnit(state, ev.unitId);
+    if (u) { u.movesLeft = 0; u.hasAttacked = true; delete u.fortified; delete u.sentry; }
+    if (ev.gold) state.gold[ev.player] -= ev.gold;
+  } else if (ev.type === 'stockade') {
+    const t = tileAt(state, ev.q, ev.r);
+    if (t) t.stockade = true;
     const u = getUnit(state, ev.unitId);
     if (u) { u.movesLeft = 0; u.hasAttacked = true; delete u.fortified; delete u.sentry; }
     if (ev.gold) state.gold[ev.player] -= ev.gold;
@@ -1389,6 +1400,7 @@ export function chargeReady(state, unit) {
 export function chargeBonus(state, attacker, defender) {
   if (!chargeReady(state, attacker)) return 0;
   const t = tileAt(state, defender.q, defender.r);
+  if (stockadeShelters(state, defender)) return 0; // the palisade breaks the charge
   return t && CHARGE.blockedBy.includes(t.terrain) ? 0 : CHARGE.atkBonus;
 }
 
@@ -2329,6 +2341,7 @@ export function unitSummary(state, unit) {
   const city = cityAt(state, unit.q, unit.r);
   if (city && city.owner === unit.owner) notes.push(wallsStand(city) ? 'city with walls' : hasBuilding(city, 'walls') ? 'city with breached walls' : 'city');
   if (unit.fortified) notes.push('fortified');
+  if (stockadeShelters(state, unit)) notes.push(`stockade +${Math.round(STOCKADE.defBonus * 100)} %`);
   const muse = inspiredBy(state, unit);
   if (muse) notes.push(`inspired by ${muse.name} +${Math.round(INSPIRE.defBonus * 100)} %`);
   return {
@@ -2387,7 +2400,7 @@ export function defenseValue(state, unit, attacker = null) {
   const t = tileAt(state, unit.q, unit.r);
   let d = UNIT_TYPES[unit.type].def * rankMult(unit) * (1 + terrainDefense(state, unit, t)) * vsMult(unit, attacker);
   if (unit.fortified) d *= 1 + FORTIFY.defBonus;
-  d *= 1 + inspireBonus(state, unit);
+  d *= 1 + inspireBonus(state, unit) + stockadeBonus(state, unit, attacker);
   const city = cityAt(state, unit.q, unit.r);
   if (city && city.owner === unit.owner) {
     const siege = attacker && UNIT_TYPES[attacker.type].siege;
@@ -2428,7 +2441,8 @@ export function previewAttack(state, attacker, defender) {
   const bounty = kills ? bountyFor(defender) : 0;
   const bountyLost = dies && !kills ? bountyFor(attacker) : 0;
   const breach = breachesWalls(state, attacker, defender);
-  return { damage, counter, kills, dies, flank, high, charge, sortie, inspired, bounty, bountyLost, breach };
+  const stockade = stockadeBonus(state, defender, attacker);
+  return { damage, counter, kills, dies, flank, high, charge, sortie, inspired, bounty, bountyLost, breach, stockade };
 }
 
 // ---------- attack outlook ----------
@@ -3336,6 +3350,75 @@ export function buildFarm(state, unitId) {
   return ev;
 }
 
+// ---------- stockades ----------
+// tile.stockade = true: a palisade (see STOCKADE in rules.js). It belongs to the land, not to a player: it
+// shelters the units of whoever holds the territory it stands on.
+
+// Does a stockade shelter the unit where it stands? Its tile has one, lies in the unit owner's territory and
+// isn't a city (a city has its own walls).
+export function stockadeShelters(state, unit) {
+  const tile = unit && tileAt(state, unit.q, unit.r);
+  if (!tile || !tile.stockade || cityAt(state, unit.q, unit.r)) return false;
+  return territoryOwner(state, unit.q, unit.r) === unit.owner;
+}
+
+// Defense bonus of a stockade for the unit (0 when it isn't sheltered, or against a siege engine).
+export function stockadeBonus(state, unit, attacker = null) {
+  if (attacker && UNIT_TYPES[attacker.type].siege) return 0;
+  return stockadeShelters(state, unit) ? STOCKADE.defBonus : 0;
+}
+
+// Can the unit raise a stockade on the tile it stands on? An own unit of the current player (any kind) that
+// hasn't attacked and has moves left, on a tile of its own territory without a stockade, not a city or a ruin.
+// `affordable` = also checks the gold.
+export function canStockade(state, unit, { affordable = true } = {}) {
+  if (!unit || unit.owner !== state.current || state.winner !== null) return false;
+  if (unit.hasAttacked || unit.movesLeft <= 0) return false;
+  const tile = tileAt(state, unit.q, unit.r);
+  if (!tile || tile.stockade || tile.ruin || cityAt(state, unit.q, unit.r)) return false;
+  if (territoryOwner(state, unit.q, unit.r) !== unit.owner) return false;
+  return !affordable || state.gold[unit.owner] >= STOCKADE.gold;
+}
+
+// Raises a stockade under the unit. Returns the 'stockade' event or null when not allowed.
+export function buildStockade(state, unitId) {
+  const unit = getUnit(state, unitId);
+  if (!canStockade(state, unit)) return null;
+  const tile = tileAt(state, unit.q, unit.r);
+  const city = state.cities.find((c) => c.id === territoryMap(state).get(key(tile.q, tile.r)));
+  tile.stockade = true;
+  state.gold[unit.owner] -= STOCKADE.gold;
+  unit.movesLeft = 0;
+  unit.hasAttacked = true;
+  delete unit.fortified;
+  delete unit.goto;
+  delete unit.explore;
+  delete unit.sentry;
+  const ev = { type: 'stockade', unitId: unit.id, player: unit.owner, q: tile.q, r: tile.r, gold: STOCKADE.gold };
+  emit(state, ev);
+  addLog(state, `${PLAYERS[unit.owner].name}: ${UNIT_TYPES[unit.type].name} raised a stockade near ${city.name} (−${STOCKADE.gold} gold)`, {
+    by: unit.owner, at: [tile],
+  });
+  return ev;
+}
+
+// Burns the enemy stockade under the unit (part of pillage): the palisade is gone, the raider takes a little loot.
+function razeStockade(state, unit, tile, victim, city) {
+  delete tile.stockade;
+  state.gold[unit.owner] += STOCKADE.razeGold;
+  unit.movesLeft = 0;
+  unit.hasAttacked = true;
+  delete unit.fortified;
+  delete unit.goto;
+  delete unit.explore;
+  delete unit.sentry;
+  const ev = { type: 'pillage', stockade: true, unitId: unit.id, player: unit.owner, victim, q: tile.q, r: tile.r, gold: STOCKADE.razeGold };
+  emit(state, ev);
+  addLog(state, `${PLAYERS[unit.owner].name}: ${UNIT_TYPES[unit.type].name} burnt down a stockade near ${city.name} (+${STOCKADE.razeGold} gold)`,
+    { by: unit.owner, also: [victim], at: [tile] });
+  return ev;
+}
+
 // ---------- pillage ----------
 // tile.pillagedUntil = the round in which a pillaged resource works again (see PILLAGE in rules.js).
 
@@ -3363,15 +3446,17 @@ export function canPillage(state, unit) {
   if (UNIT_TYPES[unit.type].noCapture || unit.hasAttacked || unit.movesLeft <= 0) return false;
   const tile = tileAt(state, unit.q, unit.r);
   if (!tile || cityAt(state, unit.q, unit.r)) return false;
-  if (!tile.farm && (!tile.resource || isPillaged(state, tile))) return false;
+  if (!tile.stockade && !tile.farm && (!tile.resource || isPillaged(state, tile))) return false;
   const realm = territoryOwner(state, unit.q, unit.r);
   return realm !== undefined && realm !== null && realm !== unit.owner;
 }
 
-// What pillaging the tile under the unit would do: 'farm' (burn an enemy farm), 'resource' or null.
+// What pillaging the tile under the unit would do: 'stockade' (burn an enemy palisade – it goes first, it
+// shelters the defenders), 'farm' (burn an enemy farm), 'resource' or null.
 export function pillageKind(state, unit) {
   if (!canPillage(state, unit)) return null;
-  return tileAt(state, unit.q, unit.r).farm ? 'farm' : 'resource';
+  const tile = tileAt(state, unit.q, unit.r);
+  return tile.stockade ? 'stockade' : tile.farm ? 'farm' : 'resource';
 }
 
 // Pillages the resource under the unit. Returns the 'pillage' event or null when not allowed.
@@ -3381,6 +3466,7 @@ export function pillage(state, unitId) {
   const tile = tileAt(state, unit.q, unit.r);
   const victim = territoryOwner(state, unit.q, unit.r);
   const city = state.cities.find((c) => c.id === territoryMap(state).get(key(tile.q, tile.r)));
+  if (tile.stockade) return razeStockade(state, unit, tile, victim, city);
   if (tile.farm) return burnFarm(state, unit, tile, victim);
   // the owner misses exactly PILLAGE.turns of its own turns: if it moves before the pillager in a round, its
   // next turn is in the next round
@@ -3744,7 +3830,8 @@ export function turnReport(before, events, viewer) {
     } else if (ev.type === 'disband') {
       wounded.delete(ev.unitId);
     } else if (ev.type === 'pillage' && ev.victim === viewer && ev.player !== viewer) {
-      if (ev.farm) rep.burnt = (rep.burnt || 0) + 1; // the owner always notices: the farm is gone
+      if (ev.stockade) rep.razed = (rep.razed || 0) + 1; // the owner always notices: the palisade is gone
+      else if (ev.farm) rep.burnt = (rep.burnt || 0) + 1; // the owner always notices: the farm is gone
       else rep.pillaged++; // the owner always notices: the resource stops paying
       rep.spots.push({ q: ev.q, r: ev.r, kind: 'pillage' });
     }
@@ -3769,6 +3856,7 @@ export function reportText(rep) {
   if (rep.bountyGold) parts.push(`The enemy claimed ${rep.bountyGold} gold of bounty for ${joinList(rep.bountyLost || [])}.`);
   if (rep.pillaged) parts.push(`${rep.pillaged === 1 ? 'A resource' : `${rep.pillaged} resources`} of yours ${rep.pillaged === 1 ? 'was' : 'were'} pillaged.`);
   if (rep.burnt) parts.push(`${rep.burnt === 1 ? 'A farm' : `${rep.burnt} farms`} of yours ${rep.burnt === 1 ? 'was' : 'were'} burnt.`);
+  if (rep.razed) parts.push(`${rep.razed === 1 ? 'A stockade' : `${rep.razed} stockades`} of yours ${rep.razed === 1 ? 'was' : 'were'} burnt down.`);
   if (rep.wounded) parts.push(`${rep.wounded} unit${rep.wounded === 1 ? ' was' : 's were'} wounded.`);
   if (rep.fell) parts.push(`${rep.fell} attacker${rep.fell === 1 ? '' : 's'} fell to your counterattacks${rep.bountyWon ? ` (bounty +${rep.bountyWon} gold)` : ''}.`);
   if (!parts.length) return '';
@@ -3777,7 +3865,7 @@ export function reportText(rep) {
 
 // Whether the report contains a loss (the banner turns red).
 export function reportIsBad(rep) {
-  return Object.keys(rep.lost).length > 0 || rep.citiesLost.length > 0 || rep.wounded > 0 || (rep.pillaged || 0) > 0 || (rep.burnt || 0) > 0;
+  return Object.keys(rep.lost).length > 0 || rep.citiesLost.length > 0 || rep.wounded > 0 || (rep.pillaged || 0) > 0 || (rep.burnt || 0) > 0 || (rep.razed || 0) > 0;
 }
 
 // ---------- enemy turn replay ----------
@@ -3796,7 +3884,7 @@ export function eventTiles(st, ev) {
   if (ev.type === 'fortify' || ev.type === 'upgrade') return at(getUnit(st, ev.unitId));
   if (ev.type === 'volley') return [...at(ev), ...city()];
   if (ev.type === 'focus' || ev.type === 'perk') return []; // the owner's choice – nothing to watch
-  if (['march', 'disband', 'ruin', 'pillage', 'repair', 'road', 'fell', 'plant', 'farm'].includes(ev.type)) return at(ev);
+  if (['march', 'disband', 'ruin', 'pillage', 'repair', 'road', 'fell', 'plant', 'farm', 'stockade'].includes(ev.type)) return at(ev);
   return null;
 }
 
@@ -4216,6 +4304,7 @@ export function stateProblem(s) {
     if (!t || k !== key(t.q, t.r) || !TERRAIN[t.terrain]) return `bad tile ${k}`;
     if (t.sapling !== undefined && !(isInt(t.sapling) && t.sapling >= 1 && t.terrain === 'plains')) return `bad saplings on ${k}`;
     if (t.farm !== undefined && !(t.farm === true && t.terrain === 'plains')) return `bad farm on ${k}`;
+    if (t.stockade !== undefined && !(t.stockade === true && TERRAIN[t.terrain].passable)) return `bad stockade on ${k}`;
   }
   if (!Array.isArray(s.cities) || !s.cities.length) return 'no cities';
   if (!Array.isArray(s.units)) return 'no units';

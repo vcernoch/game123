@@ -284,6 +284,15 @@ export const PLANTING = { gold: 3, rounds: 4, aiReserve: 20 };
 // at most once per turn.
 export const FARMS = { gold: 5, perCity: 2, aiReserve: 18 };
 
+// Stockades: a unit of any kind that hasn't attacked and still has moves left, standing on a tile of its own
+// territory (not a city or a ruin, no stockade yet), can raise a palisade there for `gold`; the unit's turn ends.
+// A stockade shelters the units of whoever holds the land it stands on (the territory's owner – so it changes
+// sides with the city): `defBonus` more defense and no cavalry charge against them; siege engines ignore it.
+// An enemy raider (not a scout) standing on it can burn it down like a farm (pillage) for `razeGold`.
+// The AI raises one per turn with gold above `aiReserve` for a unit that stays put in its own land with a
+// visible enemy within `aiThreat` tiles.
+export const STOCKADE = { gold: 6, defBonus: 0.25, razeGold: 2, aiReserve: 14, aiThreat: 3 };
+
 // Ancient ruins: scattered over the map in pairs (one nearer each capital, about equally far, so neither
 // side is favoured). The first unit of any kind to end its move on a ruin explores it and gets one reward.
 // perPair: one pair per this many map tiles (small 1, medium 2, large 4 pairs).

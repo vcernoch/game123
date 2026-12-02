@@ -2,6 +2,20 @@
 
 Newest entry on top. Format: date – what was done – test status – questions for Vladimír.
 
+## 2026-12-02 – Stockade (v0.64.0)
+- **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.64.0) is ahead of `main` (v0.37.0) – please merge it.
+- Starting state green (170 logic tests + smoke).
+- Phase 28 was done, so a new Phase 29 (holding the land), own improvement. Units in the open could only dig in (fortify, lost on the first move) – there was no way to prepare a line between cities. Now a unit can build a lasting field work.
+- `STOCKADE` in `rules.js` (`gold` 6, `defBonus` 0.25, `razeGold` 2, `aiReserve` 14, `aiThreat` 3). In `game.js`: `tile.stockade = true`; `stockadeShelters` (a stockade on a non-city tile of the unit owner's territory – so it serves whoever holds the land and changes sides with the city), `stockadeBonus` (0 against siege engines), `canStockade` / `buildStockade` (own territory, not a city or a ruin, ends the turn, replayable `stockade` event). `defenseValue` adds the bonus (so the threat overlay, move exposure, outlook badges and the AI see it), `chargeBonus` is 0 against a sheltered unit, `previewAttack` returns `stockade`, `unitSummary` notes it.
+- Razing: `canPillage` / `pillageKind` know an enemy stockade ('stockade' goes before a farm or resource – it shelters the defenders); `razeStockade` removes it for +2 gold; the `pillage` event carries `stockade` for replay; the enemy turn report says "A stockade of yours was burnt down."
+- AI: `raiseStockade` – with gold above the reserve, one unit a turn that stays put in own land (hasn't attacked, moves left) with a visible enemy within 3 tiles raises one (most enemies near first, then better cover). AI units standing on a player stockade burn it (the existing pillage step).
+- UI: ring of sharpened stakes with a gate on the tile, "🪵 Raise stockade (6 gold)" button and O key, "🔥 Burn stockade (+2 gold)" for raiders, tile panel line, "stockade +25 %" in the unit tooltip, attack preview "· target behind a stockade (defense +25 %)", floater, build sound, help text, shortcut overlay.
+- Balance (20 AI-vs-AI games, Normal, 300 half-turns max): wins 6 : 13, 1 stalemate (without stockades 6 : 14, 0); 71 stockades raised, 8 burnt – strength-neutral.
+- State structure: `state.version` 41 (optional `tile.stockade`), trivial migration; `stateProblem` validates it.
+- Test adjusted (not weakened): the breach test asserted `STATE_VERSION === 40`; it now checks `>= 40`, since the version moved on with stockades.
+- Tests: +3 logic (build, gold, replay, log, key, sound, shelter +25 %, preview, no charge, catapults ignore it, only for the land's owner and flips with the city, saves/migration/validation; who can't, too poor, the AI's reserve and enemy condition; razing before a farm, replay, report, scouts can't, a real AI turn burns the player's). Smoke test: a warrior raises a stockade with the panel button – gold, chronicle, tooltip (`artifacts/screenshot-stockade.png`); the "Same map again" comparison ignores stockades.
+- Status: `npm run check` green (173 logic tests + smoke).
+
 ## 2026-12-01 – Breach (v0.63.0)
 - **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.63.0) is ahead of `main` (v0.37.0) – please merge it.
 - Starting state green (168 logic tests + smoke).

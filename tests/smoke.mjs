@@ -810,10 +810,10 @@ try {
   await page.screenshot({ path: 'artifacts/screenshot-mobile.png', fullPage: true });
 
   // "Same map again" on the game-over banner restarts the same map with the same settings
-  // (looted ruins, pillaged resources, built roads, felled forests, planted saplings and farms are the only changes a game makes to its map – undo them before comparing)
+  // (looted ruins, pillaged resources, built roads, felled forests, planted saplings, farms and stockades are the only changes a game makes to its map – undo them before comparing)
   const endTiles = await page.evaluate(() => JSON.stringify(Object.fromEntries(Object.entries(window.__game.getState().tiles)
     .map(([k, t]) => {
-      const { ruinGone, pillagedUntil, roadBuilt, felled, sapling, planted, farm, ...rest } = t;
+      const { ruinGone, pillagedUntil, roadBuilt, felled, sapling, planted, farm, stockade, ...rest } = t;
       if (roadBuilt) delete rest.road;
       if (felled) rest.terrain = 'forest';
       if (planted) rest.terrain = 'plains';
@@ -1686,6 +1686,51 @@ try {
   await page.mouse.move(field.x, field.y);
   if (!(await page.textContent('#info')).includes('farm (the city next to it grows faster)')) throw new Error('farms: the tile panel does not mention the farm');
   await page.screenshot({ path: 'artifacts/screenshot-farm.png' });
+
+  // stockade: a warrior next to the capital raises a palisade with the panel button – gold, chronicle, tile panel,
+  // and an AI horseman's attack on it shows the shelter in the preview
+  const post = await page.evaluate(async () => {
+    const g = await import('./src/game.js');
+    const rnd = await import('./src/render.js');
+    window.__game.newGame(31, { fog: false, happenings: false });
+    const st = window.__game.getState();
+    st.units = st.units.filter((u) => u.owner !== 0);
+    st.gold[0] = 8;
+    const cap = st.cities.find((c) => c.capital && c.owner === 0);
+    const hexDist = (a, b) => Math.max(Math.abs(a.q - b.q), Math.abs(a.r - b.r), Math.abs(a.q + a.r - b.q - b.r));
+    const t = Object.values(st.tiles).find((x) => hexDist(x, cap) === 2 && g.isFree(st, x.q, x.r) && !x.ruin
+      && g.territoryOwner(st, x.q, x.r) === 0);
+    if (!t) return { error: 'no tile' };
+    t.terrain = 'plains';
+    const u = g.spawnUnit(st, 'warrior', 0, t.q, t.r);
+    u.movesLeft = 2; u.hasAttacked = false;
+    g.drainEvents(st);
+    window.__game.refresh();
+    const rect = document.getElementById('board').getBoundingClientRect();
+    const k = rect.width / rnd.canvasSize(st).w;
+    const c = rnd.tileCenter(t.q, t.r);
+    return { q: t.q, r: t.r, id: u.id, x: rect.left + c.x * k, y: rect.top + c.y * k };
+  });
+  if (post.error) throw new Error(`stockade: ${post.error}`);
+  await page.mouse.click(post.x, post.y);
+  if (!(await page.textContent('#info')).includes('Raise stockade (6 gold)')) throw new Error('stockade: no button in the unit panel');
+  await page.click('#info button[data-stockade]');
+  await page.waitForFunction(() => !window.__game.isBusy(), null, { timeout: 10000 });
+  const raised = await page.evaluate(async (p) => {
+    const g = await import('./src/game.js');
+    const st = window.__game.getState();
+    const u = g.getUnit(st, p.id);
+    return { stockade: st.tiles[`${p.q},${p.r}`].stockade, gold: st.gold[0], log: document.getElementById('log').textContent,
+      notes: g.unitSummary(st, u).notes };
+  }, post);
+  if (raised.stockade !== true || raised.gold !== 2 || !raised.log.includes('raised a stockade') || !raised.notes.includes('stockade +25 %')) {
+    throw new Error(`stockade: ${JSON.stringify(raised)}`);
+  }
+  await page.keyboard.press('Escape');
+  await page.mouse.move(post.x, post.y);
+  const postTip = await page.textContent('#tooltip');
+  if (!postTip.includes('stockade +25 %')) throw new Error(`stockade: the unit tooltip does not name it (${postTip})`);
+  await page.screenshot({ path: 'artifacts/screenshot-stockade.png' });
 
   // rivers: large map without fog, hovering a river tile shows its description in the panel
   await page.setViewportSize({ width: 1280, height: 800 });

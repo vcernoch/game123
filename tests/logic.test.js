@@ -7997,7 +7997,7 @@ test('breach: a catapult hit opens the walls for the owner\'s next turns – no 
   const old = cloneState(s);
   old.version = 39;
   assert.equal(migrateState(old).version, STATE_VERSION);
-  assert.equal(STATE_VERSION, 40);
+  assert.ok(STATE_VERSION >= 40, 'breaches arrived in version 40');
 });
 
 test('breach: the AI values opening standing walls and its catapult breaches them in a real turn', () => {
@@ -8013,4 +8013,178 @@ test('breach: the AI values opening standing walls and its catapult breaches the
   cat.movesLeft = unitMove(s, cat); cat.hasAttacked = false;
   runAITurn(s);
   assert.equal(cityBreach(city), BREACH.turns, 'the AI catapult hit the garrison and breached the walls');
+});
+
+// ---------- stockades ----------
+import { canStockade, buildStockade, stockadeShelters, stockadeBonus } from '../src/game.js';
+import { raiseStockade } from '../src/ai.js';
+import { STOCKADE } from '../src/rules.js';
+
+// A warrior of the player on plains next to its capital, an enemy horseman two tiles away (fog off).
+function stockadeSetup() {
+  const t = plantSetup();
+  t.s.happenings = false;
+  t.s.gold[0] = 20;
+  return t;
+}
+
+test('stockade: raising one costs gold, ends the turn, replays, and shelters the land owner\'s units', () => {
+  const { s, cap, tile, u } = stockadeSetup();
+  assert.ok(STATE_VERSION >= 41, 'stockades arrived in version 41');
+  assert.ok(canStockade(s, u));
+  const def = defenseValue(s, u);
+  const before = cloneState(s);
+  const ev = buildStockade(s, u.id);
+  assert.equal(ev.type, 'stockade');
+  assert.equal(s.gold[0], 20 - STOCKADE.gold);
+  assert.equal(tile.stockade, true);
+  assert.equal(u.movesLeft, 0);
+  assert.ok(u.hasAttacked, 'the unit\'s turn is over');
+  assert.ok(!canStockade(s, u), 'not twice');
+  assert.match(s.log.at(-1).msg, new RegExp(`^You: Warrior raised a stockade near ${cap.name} \\(−${STOCKADE.gold} gold\\)$`));
+  const evs = drainEvents(s);
+  for (const e of evs) applyEvent(before, e);
+  assert.deepEqual(snapshot(before), snapshot(s));
+  assert.equal(before.gold[0], s.gold[0]);
+  assert.equal(tileAt(before, tile.q, tile.r).stockade, true);
+  assert.deepEqual(eventTiles(before, ev), [{ q: tile.q, r: tile.r }]);
+  assert.equal(soundFor(ev, 0), 'build');
+  assert.equal(keyAction('o').type, 'stockade');
+  assert.equal(keyAction('O').type, 'stockade');
+  // shelter: +25 % defense, a note in the summary, a smaller hit in the preview
+  assert.ok(stockadeShelters(s, u));
+  assert.ok(Math.abs(defenseValue(s, u) / def - (1 + STOCKADE.defBonus)) < 1e-9);
+  assert.ok(unitSummary(s, u).notes.includes(`stockade +${Math.round(STOCKADE.defBonus * 100)} %`));
+  const spot = neighbors(tile.q, tile.r).map((n) => tileAt(s, n.q, n.r))
+    .find((x) => x && isPassable(s, x.q, x.r) && !cityAt(s, x.q, x.r) && !unitAt(s, x.q, x.r));
+  const foe = spawnUnit(s, 'horseman', 1, spot.q, spot.r);
+  const p = previewAttack(s, foe, u);
+  assert.equal(p.stockade, STOCKADE.defBonus);
+  delete tile.stockade;
+  const bare = previewAttack(s, foe, u);
+  assert.equal(bare.stockade, 0);
+  assert.ok(p.damage <= bare.damage);
+  // the palisade breaks a cavalry charge
+  foe.movesLeft = unitMove(s, foe) - 2; foe.hasAttacked = false;
+  tile.terrain = 'plains';
+  assert.equal(chargeBonus(s, foe, u), CHARGE.atkBonus);
+  tile.stockade = true;
+  assert.equal(chargeBonus(s, foe, u), 0);
+  // catapults ignore it
+  const cat = spawnUnit(s, 'catapult', 1, spot.q, spot.r);
+  assert.equal(stockadeBonus(s, u, cat), 0);
+  assert.equal(previewAttack(s, cat, u).stockade, 0);
+  s.units = s.units.filter((x) => x.id !== cat.id && x.id !== foe.id);
+  // it serves whoever holds the land: an enemy standing on it gets nothing, until the city changes hands
+  s.units = s.units.filter((x) => x.id !== u.id);
+  const intruder = spawnUnit(s, 'warrior', 1, tile.q, tile.r);
+  assert.ok(!stockadeShelters(s, intruder));
+  assert.equal(stockadeBonus(s, intruder), 0);
+  cap.owner = 1;
+  assert.ok(stockadeShelters(s, intruder));
+  cap.owner = 0;
+  s.units = s.units.filter((x) => x.id !== intruder.id);
+  s.units.push(u);
+  // saves keep the stockade, an old save migrates, nonsense is rejected
+  const back = importGame(exportGame(s, GAME_VERSION));
+  assert.equal(back.error, undefined);
+  assert.equal(back.state.tiles[key(tile.q, tile.r)].stockade, true);
+  const old = cloneState(s);
+  old.version = 40;
+  assert.equal(migrateState(old).version, STATE_VERSION);
+  const bad = cloneState(s);
+  bad.tiles[key(tile.q, tile.r)].stockade = 1;
+  assert.match(stateProblem(bad), /stockade/);
+  assert.equal(stateProblem(cloneState(s)), null);
+});
+
+test('stockade: who can\'t raise one, and the AI raises one where its unit faces the enemy with gold to spare', () => {
+  const cases = [
+    ['attacked', (s, u) => { u.hasAttacked = true; }],
+    ['no moves', (s, u) => { u.movesLeft = 0; }],
+    ['not own turn', (s) => { s.current = 1; }],
+    ['already one', (s, u, tile) => { tile.stockade = true; }],
+    ['ruin', (s, u, tile) => { tile.ruin = 'treasure'; }],
+    ['outside the territory', (s, u, tile, cap) => { cap.owner = 1; }],
+  ];
+  for (const [why, spoil] of cases) {
+    const { s, cap, tile, u } = stockadeSetup();
+    spoil(s, u, tile, cap);
+    assert.ok(!canStockade(s, u, { affordable: false }), why);
+  }
+  // in a city: never
+  {
+    const { s, cap, u } = stockadeSetup();
+    u.q = cap.q; u.r = cap.r;
+    assert.ok(!canStockade(s, u, { affordable: false }), 'city');
+  }
+  // too poor: offered (disabled), not allowed
+  {
+    const { s, u } = stockadeSetup();
+    s.gold[0] = STOCKADE.gold - 1;
+    assert.ok(canStockade(s, u, { affordable: false }));
+    assert.ok(!canStockade(s, u));
+    assert.equal(buildStockade(s, u.id), null);
+  }
+  // AI: the same picture with the sides swapped
+  const { s, tile, u } = stockadeSetup();
+  for (const c of s.cities) c.owner = c.owner === 0 ? 1 : c.owner === 1 ? 0 : null;
+  u.owner = 1;
+  s.current = 1;
+  const know = aiKnowledge(s, 1);
+  s.units = s.units.filter((x) => x.id === u.id);
+  s.gold[1] = 100;
+  assert.equal(raiseStockade(s, 1, know), null, 'no enemy near – no stockade');
+  const spot = Object.values(s.tiles).find((x) => isPassable(s, x.q, x.r) && !cityAt(s, x.q, x.r) && distance(x, u) === STOCKADE.aiThreat);
+  const foe = spawnUnit(s, 'warrior', 0, spot.q, spot.r);
+  s.gold[1] = STOCKADE.aiReserve + STOCKADE.gold - 1;
+  assert.equal(raiseStockade(s, 1, know), null, 'keeps its reserve');
+  s.gold[1] = STOCKADE.aiReserve + STOCKADE.gold;
+  const ev = raiseStockade(s, 1, know);
+  assert.equal(ev && ev.type, 'stockade');
+  assert.equal(tile.stockade, true);
+  assert.equal(s.gold[1], STOCKADE.aiReserve);
+  assert.equal(raiseStockade(s, 1, know), null, 'one per unit and tile');
+});
+
+test('stockade: an enemy raider burns it down before a farm; replay, report, the AI burns the player\'s', () => {
+  const { s, cap, tile, u } = burnSetup();
+  tile.stockade = true;
+  assert.equal(pillageKind(s, u), 'stockade');
+  const gold = s.gold[0];
+  const before = cloneState(s);
+  const ev = pillage(s, u.id);
+  assert.equal(ev.type, 'pillage');
+  assert.equal(ev.stockade, true);
+  assert.equal(ev.victim, 1);
+  assert.equal(s.gold[0], gold + STOCKADE.razeGold);
+  assert.equal(tile.stockade, undefined, 'the palisade is gone');
+  assert.equal(tile.farm, true, 'the farm is still there for another raid');
+  assert.match(s.log.at(-1).msg, new RegExp(`^You: Warrior burnt down a stockade near ${cap.name} \\(\\+${STOCKADE.razeGold} gold\\)$`));
+  const evs = drainEvents(s);
+  const replay = cloneState(before);
+  for (const e of evs) applyEvent(replay, e);
+  assert.deepEqual(snapshot(replay), snapshot(s));
+  assert.equal(tileAt(replay, tile.q, tile.r).stockade, undefined);
+  assert.equal(tileAt(replay, tile.q, tile.r).farm, true);
+  const rep = turnReport(before, evs, 1);
+  assert.equal(rep.razed, 1);
+  assert.equal(rep.burnt, 0);
+  assert.equal(reportText(rep), 'Enemy turn: A stockade of yours was burnt down.');
+  assert.ok(reportIsBad(rep));
+  assert.equal(reportText({ ...rep, razed: 2 }), 'Enemy turn: 2 stockades of yours were burnt down.');
+  // scouts don't raze; own stockades aren't burnt
+  const s2 = burnSetup();
+  s2.tile.stockade = true;
+  s2.u.type = 'scout';
+  assert.ok(!canPillage(s2.s, s2.u));
+  // the AI raider standing on the player's stockade burns it
+  const a = stockadeSetup();
+  a.tile.stockade = true;
+  a.s.units = [];
+  const raider = spawnUnit(a.s, 'warrior', 1, a.tile.q, a.tile.r);
+  a.s.current = 1;
+  raider.movesLeft = unitMove(a.s, raider); raider.hasAttacked = false;
+  runAITurn(a.s);
+  assert.equal(a.tile.stockade, undefined, 'the AI burnt the stockade it stood on');
 });

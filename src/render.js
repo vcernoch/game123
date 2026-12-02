@@ -64,6 +64,7 @@ export function render(ctx, state, view = {}) {
       if (t.sapling !== undefined) drawSaplings(ctx, c.x, c.y);
       if (t.farm) drawFarm(ctx, c.x, c.y);
       if (t.road) drawRoad(ctx, state, t, c);
+      if (t.stockade) drawStockade(ctx, c.x, c.y);
       if (t.resource) drawResource(ctx, t.resource, c.x + 13, c.y - 12);
       if (t.resource && isPillaged(state, t)) drawPillaged(ctx, c.x + 13, c.y - 12);
       if ((t.ruin || t.ruinGone) && ruinBelieved(state, t.q, t.r, view.viewer ?? 0)) drawRuin(ctx, c.x - 13, c.y - 12);
@@ -948,6 +949,39 @@ function drawFarm(ctx, x, y) {
     ctx.beginPath();
     ctx.moveTo(x + dx - 2, y + 12);
     ctx.lineTo(x + dx + 2, y - 4);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+// A stockade: a ring of sharpened wooden stakes around the tile, open towards the bottom like a gate, so the
+// unit standing in it stays readable.
+function drawStockade(ctx, x, y) {
+  ctx.save();
+  const R = HEX_SIZE - 8;
+  const gate = (a) => Math.abs(a - Math.PI / 2) < 0.45; // the gap at the bottom
+  // a rail binding the stakes together
+  ctx.strokeStyle = 'rgba(60, 35, 12, 0.85)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.ellipse(x, y + 1, R, R * 0.92, 0, Math.PI / 2 + 0.45, Math.PI / 2 - 0.45 + Math.PI * 2);
+  ctx.stroke();
+  for (let i = 0; i < 16; i++) {
+    const a = -Math.PI / 2 + (i / 16) * Math.PI * 2;
+    if (gate(a)) continue;
+    const sx = x + Math.cos(a) * R;
+    const sy = y + Math.sin(a) * R * 0.92;
+    ctx.fillStyle = i % 2 ? '#c48c4c' : '#a87038';
+    ctx.strokeStyle = 'rgba(45, 25, 8, 0.9)';
+    ctx.lineWidth = 0.9;
+    ctx.beginPath();
+    ctx.moveTo(sx - 2.6, sy + 4);
+    ctx.lineTo(sx - 2.6, sy - 3.5);
+    ctx.lineTo(sx, sy - 7.5);
+    ctx.lineTo(sx + 2.6, sy - 3.5);
+    ctx.lineTo(sx + 2.6, sy + 4);
+    ctx.closePath();
+    ctx.fill();
     ctx.stroke();
   }
   ctx.restore();

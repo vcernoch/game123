@@ -114,7 +114,7 @@ export function createAnimator(redraw, isVisible = () => true, onShow = () => {}
       addFloater(tileCenter(ev.q, ev.r), ruinFloat(ev), '#d9cbff');
       await tween(PAUSE_MS * 2, () => {});
     } else if (ev.type === 'pillage') {
-      addFloater(tileCenter(ev.q, ev.r), `🔥 ${ev.farm ? 'farm burnt' : 'pillaged'} +${ev.gold}`, '#ffb36b');
+      addFloater(tileCenter(ev.q, ev.r), `🔥 ${ev.stockade ? 'stockade burnt' : ev.farm ? 'farm burnt' : 'pillaged'} +${ev.gold}`, '#ffb36b');
       await tween(PAUSE_MS * 2, () => {});
     } else if (ev.type === 'repair') {
       addFloater(tileCenter(ev.q, ev.r), '🔧 repaired', '#bfe8a6');
@@ -127,6 +127,9 @@ export function createAnimator(redraw, isVisible = () => true, onShow = () => {}
       await tween(PAUSE_MS * 2, () => {});
     } else if (ev.type === 'farm') {
       addFloater(tileCenter(ev.q, ev.r), `🌾 farm −${ev.gold}`, '#f0d98a');
+      await tween(PAUSE_MS * 2, () => {});
+    } else if (ev.type === 'stockade') {
+      addFloater(tileCenter(ev.q, ev.r), `🪵 stockade −${ev.gold}`, '#e0c08a');
       await tween(PAUSE_MS * 2, () => {});
     } else if (ev.type === 'fell') {
       addFloater(tileCenter(ev.q, ev.r), `🪓 timber +${ev.gold}`, '#e8d3a6');

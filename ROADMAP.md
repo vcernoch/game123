@@ -162,5 +162,8 @@ Check off `[x]` when done. Add new ideas to the end of the relevant phase or to 
 - [x] Sortie: a unit inside its own encircled city that attacks one of the besiegers strikes with +25 % attack; attack preview, city panel, advisor's break-the-ring hint and help name it; the AI's garrisons value breaking out
 - [x] Breach (🧱): a catapult that strikes the garrison of a walled enemy city knocks a hole in the walls – until the start of the owner's 3rd turn the walls give no defense and don't shoot (another hit restarts the count, a captured city keeps the hole); attack preview, rubble on the map, city panel and tooltip, banner when mended; the AI values opening standing walls
 
+## Phase 29 – holding the land (own improvements)
+- [x] Stockade (🪵 / O): a unit that hasn't attacked and has a move left raises a palisade on a tile of its own territory (not a city or a ruin) for 6 gold and ends its turn; it gives the units of whoever holds the land +25 % defense and shelters them from cavalry charges (catapults ignore it), changes sides with the city, and an enemy raider (not a scout) burns it down with pillage (+2 gold); stakes on the map, tile panel, unit tooltip, attack preview, chronicle, enemy turn report; the AI raises one where its unit faces the enemy and burns the player's it stands on
+
 ## Ideas (unordered)
 - Diplomacy with multiple AIs

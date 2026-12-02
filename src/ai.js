@@ -5,10 +5,10 @@ import {
   unitAt, getUnit, tileAt, fortify, difficultyOf, visibleTiles, exploredTiles, build, hasBuilding, unitCost, buildingCost, factionOf,
   threatTiles, cityAt, upgradeOptions, upgradeUnit, ruinBelieved, canPillage, pillage, isPillaged, repair, pillageTurnsLeft, territoryOwner,
   swapPartners, swapUnits, canBuildRoad, buildRoad, roadLinks, canFell, fellForest, canPlant, plantForest, canFarm, buildFarm, farmCities, growthRate, citySize, tradeTargets, cutsAt, cityUnrest,
-  focusOf, setFocus, citySieged, gateSpots, encirclers, cityEncircled, isPassable, canLevy, levy, marchReach, forceMarch, canWithdraw, pursuitTile, perkOptions, learnPerk, frostBound, campSaves, bountyFor, restHp, wallsStand,
+  focusOf, setFocus, citySieged, gateSpots, encirclers, cityEncircled, isPassable, canLevy, levy, marchReach, forceMarch, canWithdraw, pursuitTile, perkOptions, learnPerk, frostBound, campSaves, bountyFor, restHp, wallsStand, canStockade, buildStockade,
 } from './game.js';
 export { gateSpots }; // the siege planner shares it with the player's view
-import { UNIT_TYPES, TERRAIN, ROADWORK, TIMBER, PLANTING, FARMS, GROWTH, FOCUS, LEVY, FORCED_MARCH, PURSUIT, PERKS, SEASONS, SIEGE, BREACH } from './rules.js';
+import { UNIT_TYPES, TERRAIN, ROADWORK, TIMBER, PLANTING, FARMS, GROWTH, FOCUS, LEVY, FORCED_MARCH, PURSUIT, PERKS, SEASONS, SIEGE, BREACH, STOCKADE } from './rules.js';
 
 // What the AI knows about the map. On hard it sees everything, otherwise only what it has explored and sees.
 export function aiKnowledge(state, me) {
@@ -63,6 +63,7 @@ export function runAITurn(state) {
   for (const u of state.units.filter((x) => x.owner === me && x.raided)) withdraw(state, u, danger.get());
   // pursuit: foot soldiers that destroyed a defender advance when it is safe or presses an enemy city
   for (const u of state.units.filter((x) => x.owner === me && x.pursuit)) pursue(state, u, know, danger.get());
+  raiseStockade(state, me, know);
   makeCamp(state, me);
   fellTimber(state, me, know); // before recruiting, so the timber gold can buy a unit
   recruit(state, me);
@@ -174,6 +175,23 @@ export function layFarm(state, me, know = aiKnowledge(state, me), garrisons = ne
     if (score > bestScore || (score === bestScore && u.id < best.id)) { best = u; bestScore = score; }
   }
   return best ? buildFarm(state, best.id) : null;
+}
+
+// Stockades: with spare gold, one unit a turn that stays put in its own land (hasn't attacked, moves left)
+// with a visible enemy within STOCKADE.aiThreat tiles raises a palisade where it stands – the unit facing the
+// most enemies first, then the one on the better cover. Returns the 'stockade' event or null.
+export function raiseStockade(state, me, know = aiKnowledge(state, me)) {
+  if (state.gold[me] < STOCKADE.aiReserve + STOCKADE.gold) return null;
+  let best = null;
+  let bestScore = 0;
+  for (const u of state.units) {
+    if (u.owner !== me || !canStockade(state, u)) continue;
+    const foes = enemiesNear(state, u, know, STOCKADE.aiThreat).length;
+    if (!foes) continue;
+    const score = foes * 10 + TERRAIN[tileAt(state, u.q, u.r).terrain].defBonus;
+    if (score > bestScore || (score === bestScore && u.id < best.id)) { best = u; bestScore = score; }
+  }
+  return best ? buildStockade(state, best.id) : null;
 }
 
 // Carries out lined-up melee strikes in the order they were planned (later plans assume the earlier hits);
