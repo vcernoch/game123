@@ -2,6 +2,16 @@
 
 Newest entry on top. Format: date – what was done – test status – questions for Vladimír.
 
+## 2026-12-02 – Stockade advisor (v0.65.0)
+- **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.65.0) is ahead of `main` (v0.37.0) – please merge it.
+- Starting state green (173 logic tests + smoke).
+- Phase 29 (holding the land), second own improvement. The AI already raises stockades where it faces the enemy, but the player had to notice the chance alone, and the raid alert didn't watch stockades even though raiders burn them first.
+- `ADVISOR.stockadeThreats` 2 and the `stockade` advisor kind (🪵, order 4.5) in `rules.js`. In `game.js`: `stockadeHolder(state, units, threats)` – the own unit that can raise a stockade right now (`canStockade`, gold included) on a tile 2+ visible enemies (or known walls) could strike next turn (`threatTiles`); most threatened first, then the lowest id. `adviseTurn` adds "Warrior holds the line within reach of 2 enemies – raise a stockade there (6 gold) for +25 % defense." and skips the unit already flagged as badly wounded or as an endangered champion (they should pull back, not dig in).
+- Raid alert: `raidThreat` also counts own stockades; the text says "… next to your stockade near X and can burn it down next turn" (a stockade burns before a farm or resource, like `pillageKind`).
+- Help text lists the new hint. No AI change, no state structure change.
+- Tests: +1 logic (no enemy / one enemy → no hint, two → hint with text, unit and tile; too poor, already sheltered, no moves, wounded, outside own land → none; raising it ends the hint; a raider next to the stockade is flagged).
+- Status: `npm run check` green (174 logic tests + smoke).
+
 ## 2026-12-02 – Stockade (v0.64.0)
 - **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.64.0) is ahead of `main` (v0.37.0) – please merge it.
 - Starting state green (170 logic tests + smoke).

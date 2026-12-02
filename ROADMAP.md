@@ -164,6 +164,7 @@ Check off `[x]` when done. Add new ideas to the end of the relevant phase or to 
 
 ## Phase 29 – holding the land (own improvements)
 - [x] Stockade (🪵 / O): a unit that hasn't attacked and has a move left raises a palisade on a tile of its own territory (not a city or a ruin) for 6 gold and ends its turn; it gives the units of whoever holds the land +25 % defense and shelters them from cavalry charges (catapults ignore it), changes sides with the city, and an enemy raider (not a scout) burns it down with pillage (+2 gold); stakes on the map, tile panel, unit tooltip, attack preview, chronicle, enemy turn report; the AI raises one where its unit faces the enemy and burns the player's it stands on
+- [x] Stockade advisor (🪵 hint): an own unit in own land (not a city) that 2+ visible enemies could strike next turn and that can raise a stockade right now is told to raise one there (most threatened first; the badly wounded and famous heroes are told to pull back instead); the raid alert now also flags an enemy raider on or next to an own stockade
 
 ## Ideas (unordered)
 - Diplomacy with multiple AIs

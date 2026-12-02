@@ -4068,6 +4068,15 @@ export function adviseTurn(state, player) {
     }
   }
 
+  // hold the line: a unit in own land facing a pile-on can raise a stockade where it stands (most threatened
+  // first, then the lowest id); the wounded and famous heroes are told to pull back instead
+  const holder = stockadeHolder(state, mine.filter((u) => u !== hurt && u !== champ), threats);
+  if (holder) {
+    const n = threats.get(key(holder.q, holder.r));
+    add('stockade', `${unitTitle(holder)} holds the line within reach of ${n} enem${n === 1 ? 'y' : 'ies'} – raise a stockade there`
+      + ` (${STOCKADE.gold} gold) for +${Math.round(STOCKADE.defBonus * 100)} % defense.`, holder, { unitId: holder.id });
+  }
+
   // an own pillaged resource that can be repaired
   if (gold >= REPAIR.gold) {
     const terr = territoryMap(state);
@@ -4092,18 +4101,20 @@ export function adviseTurn(state, player) {
     const { tile, e, d } = raid;
     const terr = territoryMap(state);
     const city = state.cities.find((c) => c.id === terr.get(key(tile.q, tile.r)));
-    const what = tile.farm ? `your farm by ${city.name}` : `your ${RESOURCES[tile.resource].name.toLowerCase()} near ${city.name}`;
+    // a stockade burns first (see pillageKind), then a farm, then a resource
+    const what = tile.stockade ? `your stockade near ${city.name}` : tile.farm ? `your farm by ${city.name}`
+      : `your ${RESOURCES[tile.resource].name.toLowerCase()} near ${city.name}`;
     const striker = mine.filter((u) => attackTargets(state, u).includes(e))
       .map((u) => ({ u, p: previewAttack(state, u, e) })).filter((x) => !x.p.dies)
       .sort((a, b) => (b.p.kills ? 1 : 0) - (a.p.kills ? 1 : 0) || b.p.damage - a.p.damage || a.u.id - b.u.id)[0]?.u;
     const guard = striker || d === 0 ? null
       : mine.filter((u) => moves.get(u.id)?.has(key(tile.q, tile.r))).sort((a, b) => distance(a, tile) - distance(b, tile) || a.id - b.id)[0];
-    const deed = tile.farm ? 'burn' : 'pillage';
+    const deed = tile.stockade ? 'burn it down' : tile.farm ? 'burn it' : 'pillage it';
     const how = striker ? ` – strike it with ${unitTitle(striker)}.`
       : guard ? ` – move ${unitTitle(guard)} onto it to guard it.`
       : '.';
     const helper = striker || guard;
-    add('raid', `An enemy ${UNIT_TYPES[e.type].name} ${d === 0 ? 'stands on' : 'is next to'} ${what} and can ${deed} it next turn${how}`,
+    add('raid', `An enemy ${UNIT_TYPES[e.type].name} ${d === 0 ? 'stands on' : 'is next to'} ${what} and can ${deed} next turn${how}`,
       helper || tile, helper ? { unitId: helper.id } : {});
   }
 
@@ -4172,15 +4183,23 @@ export function adviseTurn(state, player) {
   return tips.sort((a, b) => ADVISOR.kinds[a.kind].order - ADVISOR.kinds[b.kind].order).slice(0, ADVISOR.limit);
 }
 
+// The own unit that should raise a stockade to hold the line, or null: it can raise one right now (own land,
+// not a city or a ruin, gold enough) and at least ADVISOR.stockadeThreats visible enemies (or known walls)
+// could strike its tile next turn (`threats` from threatTiles). Most threatened first, then the lowest id.
+export function stockadeHolder(state, units, threats) {
+  return units.filter((u) => (threats.get(key(u.q, u.r)) || 0) >= ADVISOR.stockadeThreats && canStockade(state, u))
+    .sort((a, b) => threats.get(key(b.q, b.r)) - threats.get(key(a.q, a.r)) || a.id - b.id)[0] || null;
+}
+
 // The raid the player should worry about most: { tile, e, d } for a visible enemy raider (not a scout) standing
-// on (d 0) or next to (d 1) an own farm or unpillaged resource outside a city, or null. On-tile raiders come
-// first, then the lowest unit id, so the hint stays stable.
+// on (d 0) or next to (d 1) an own stockade, farm or unpillaged resource outside a city, or null. On-tile raiders
+// come first, then the lowest unit id, so the hint stays stable.
 export function raidThreat(state, player, enemies) {
   const raiders = enemies.filter((e) => !UNIT_TYPES[e.type].noCapture).sort((a, b) => a.id - b.id);
   if (!raiders.length) return null;
   let best = null;
   for (const tile of Object.values(state.tiles)) {
-    if (!tile.farm && !(tile.resource && !isPillaged(state, tile))) continue;
+    if (!tile.stockade && !tile.farm && !(tile.resource && !isPillaged(state, tile))) continue;
     if (cityAt(state, tile.q, tile.r) || territoryOwner(state, tile.q, tile.r) !== player) continue;
     for (const e of raiders) {
       const d = distance(tile, e);

@@ -8188,3 +8188,69 @@ test('stockade: an enemy raider burns it down before a farm; replay, report, the
   runAITurn(a.s);
   assert.equal(a.tile.stockade, undefined, 'the AI burnt the stockade it stood on');
 });
+
+// ---------- stockade advisor ----------
+import { stockadeHolder } from '../src/game.js';
+
+test('stockade advisor: a unit in own land facing a pile-on is told to raise a stockade; the raid alert guards stockades', () => {
+  const { s, cap, tile, u } = stockadeSetup();
+  s.units = s.units.filter((x) => x.owner === 0);
+  s.gold[0] = STOCKADE.gold; // just enough, and nothing for recruits or buildings to crowd the hints
+  const hints = () => adviseTurn(s, 0).filter((t) => t.kind === 'stockade');
+  assert.deepEqual(hints(), [], 'no enemy, no hint');
+  // two enemy warriors two tiles away (not next to the capital, so it isn't flagged instead)
+  const spots = Object.values(s.tiles).filter((x) => isPassable(s, x.q, x.r) && !cityAt(s, x.q, x.r) && !x.resource
+    && distance(x, tile) === 2 && distance(x, cap) > ADVISOR.dangerRange - 1);
+  const [e1, e2] = spots.slice(0, 2).map((x) => spawnUnit(s, 'warrior', 1, x.q, x.r));
+  let threats = threatTiles(s, 0);
+  assert.equal(threats.get(key(tile.q, tile.r)), 2);
+  assert.equal(stockadeHolder(s, [u], threats), u);
+  let tips = hints();
+  assert.equal(tips.length, 1);
+  assert.equal(tips[0].icon, '🪵');
+  assert.equal(tips[0].text, `Warrior holds the line within reach of 2 enemies – raise a stockade there (${STOCKADE.gold} gold) for +25 % defense.`);
+  assert.equal(tips[0].unitId, u.id);
+  assert.deepEqual([tips[0].q, tips[0].r], [tile.q, tile.r]);
+  // one enemy isn't a pile-on
+  s.units = s.units.filter((x) => x.id !== e2.id);
+  assert.equal(threatTiles(s, 0).get(key(tile.q, tile.r)), 1);
+  assert.deepEqual(hints(), []);
+  s.units.push(e2);
+  // no gold, already behind one, a spent unit, or a badly wounded one (told to pull back instead): no hint
+  s.gold[0] = STOCKADE.gold - 1;
+  assert.deepEqual(hints(), [], 'too poor');
+  s.gold[0] = STOCKADE.gold;
+  tile.stockade = true;
+  assert.deepEqual(hints(), [], 'already sheltered');
+  delete tile.stockade;
+  u.movesLeft = 0;
+  assert.deepEqual(hints(), [], 'no moves left');
+  u.movesLeft = 2;
+  u.hp = 3;
+  tips = adviseTurn(s, 0);
+  assert.ok(tips.some((t) => t.kind === 'wounded' && t.unitId === u.id));
+  assert.ok(!tips.some((t) => t.kind === 'stockade'), 'the wounded are told to rest, not to dig in');
+  u.hp = UNIT_TYPES.warrior.hp;
+  // outside own land there's nothing to raise: the hint follows canStockade
+  cap.owner = 1;
+  assert.equal(stockadeHolder(s, [u], threatTiles(s, 0)), null);
+  cap.owner = 0;
+  assert.equal(hints().length, 1);
+  // raising it ends the hint
+  buildStockade(s, u.id);
+  assert.deepEqual(hints(), []);
+
+  // raid alert: an enemy raider next to the stockade is flagged (a stockade burns first)
+  s.units = s.units.filter((x) => x.owner === 1);
+  const side = neighbors(tile.q, tile.r).map((n) => tileAt(s, n.q, n.r)).find((x) => x && isPassable(s, x.q, x.r)
+    && !cityAt(s, x.q, x.r) && !unitAt(s, x.q, x.r) && !x.resource && !x.farm
+    && neighbors(x.q, x.r).every((n) => !tileAt(s, n.q, n.r)?.resource && !tileAt(s, n.q, n.r)?.farm));
+  s.units = [];
+  spawnUnit(s, 'warrior', 0, cap.q, cap.r).movesLeft = 0; // keeps the capital guarded
+  const raider = spawnUnit(s, 'warrior', 1, side.q, side.r);
+  threats = raidThreat(s, 0, [raider]);
+  assert.equal(threats.tile, tile);
+  assert.equal(threats.d, 1);
+  const raid = adviseTurn(s, 0).find((t) => t.kind === 'raid');
+  assert.match(raid.text, new RegExp(`^An enemy Warrior is next to your stockade near ${cap.name} and can burn it down next turn`));
+});

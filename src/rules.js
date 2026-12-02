@@ -392,6 +392,9 @@ export const ADVISOR = {
   // or a single one when it is down to this share of HP
   championThreats: 2,
   championHp: 0.6,
+  // hold the line: a unit in own land (not in a city) that this many visible enemies can strike next turn
+  // is told to raise a stockade where it stands (when it can afford one)
+  stockadeThreats: 2,
   buildReserve: 10,
   buildOrder: ['market', 'walls', 'barracks', 'temple', 'infirmary', 'watchtower', 'academy'],
   kinds: {
@@ -404,6 +407,7 @@ export const ADVISOR = {
     capture:    { icon: '🏰', order: 3 },
     ring:       { icon: '⛓', order: 3.5 },
     ruin:       { icon: '🏛', order: 4 },
+    stockade:   { icon: '🪵', order: 4.5 },
     repair:     { icon: '🔧', order: 5 },
     raid:       { icon: '🔥', order: 5.1 },
     unrest:     { icon: '✊', order: 5.2 },
