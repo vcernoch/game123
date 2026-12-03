@@ -294,6 +294,17 @@ export const FARMS = { gold: 5, perCity: 2, aiReserve: 18 };
 // weight `aiRaid` for its raiders (above resources and farms – it burns first).
 export const STOCKADE = { gold: 6, defBonus: 0.25, razeGold: 2, aiReserve: 14, aiThreat: 3, aiRaid: 0.97 };
 
+// Beacons: a unit of any kind that hasn't attacked and still has moves left, standing on a tile of its own
+// territory (not a city or a ruin, no stockade or beacon yet – one field work per tile), can light a beacon there
+// for `gold`; the unit's turn ends. A beacon is a watch fire on a pole: whoever holds the land it stands on (the
+// territory's owner – it changes sides with the city) sees `sight` tiles around it (+1 on hills), with nobody
+// standing there. An enemy raider (not a scout) standing on it can burn it down (pillage) for `razeGold` – after
+// a stockade, before a farm. The AI lights one per turn with gold above `aiReserve`: a unit that stays put on the
+// edge of its land (TERRITORY.radius from its cities) and at least `aiSpacing` tiles from its beacons, where the fire would show at least `aiMinNew` tiles it
+// doesn't see now (never with a visible enemy within TIMBER.aiSafe tiles; the all-seeing Hard AI doesn't bother).
+// An empty enemy beacon in sight within the raid detour is a goal of weight `aiRaid` for its raiders.
+export const BEACON = { gold: 5, sight: 3, razeGold: 2, aiReserve: 16, aiSpacing: 3, aiMinNew: 8, aiRaid: 0.96 };
+
 // Ancient ruins: scattered over the map in pairs (one nearer each capital, about equally far, so neither
 // side is favoured). The first unit of any kind to end its move on a ruin explores it and gets one reward.
 // perPair: one pair per this many map tiles (small 1, medium 2, large 4 pairs).

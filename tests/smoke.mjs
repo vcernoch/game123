@@ -810,10 +810,10 @@ try {
   await page.screenshot({ path: 'artifacts/screenshot-mobile.png', fullPage: true });
 
   // "Same map again" on the game-over banner restarts the same map with the same settings
-  // (looted ruins, pillaged resources, built roads, felled forests, planted saplings, farms and stockades are the only changes a game makes to its map – undo them before comparing)
+  // (looted ruins, pillaged resources, built roads, felled forests, planted saplings, farms, stockades and beacons are the only changes a game makes to its map – undo them before comparing)
   const endTiles = await page.evaluate(() => JSON.stringify(Object.fromEntries(Object.entries(window.__game.getState().tiles)
     .map(([k, t]) => {
-      const { ruinGone, pillagedUntil, roadBuilt, felled, sapling, planted, farm, stockade, ...rest } = t;
+      const { ruinGone, pillagedUntil, roadBuilt, felled, sapling, planted, farm, stockade, beacon, ...rest } = t;
       if (roadBuilt) delete rest.road;
       if (felled) rest.terrain = 'forest';
       if (planted) rest.terrain = 'plains';
@@ -1731,6 +1731,52 @@ try {
   const postTip = await page.textContent('#tooltip');
   if (!postTip.includes('stockade +25 %')) throw new Error(`stockade: the unit tooltip does not name it (${postTip})`);
   await page.screenshot({ path: 'artifacts/screenshot-stockade.png' });
+
+  // beacon: with fog, a warrior on the edge of the capital's land lights a watch fire with the panel button –
+  // gold, chronicle, the land around it stays in sight after the warrior is gone, the tile panel names it
+  const fire = await page.evaluate(async () => {
+    const g = await import('./src/game.js');
+    const rnd = await import('./src/render.js');
+    window.__game.newGame(31, { fog: true, happenings: false });
+    const st = window.__game.getState();
+    st.units = st.units.filter((u) => u.owner !== 0);
+    st.gold[0] = 8;
+    const cap = st.cities.find((c) => c.capital && c.owner === 0);
+    const hexDist = (a, b) => Math.max(Math.abs(a.q - b.q), Math.abs(a.r - b.r), Math.abs(a.q + a.r - b.q - b.r));
+    const t = Object.values(st.tiles).find((x) => hexDist(x, cap) === 2 && g.isFree(st, x.q, x.r) && !x.ruin
+      && g.territoryOwner(st, x.q, x.r) === 0);
+    if (!t) return { error: 'no tile' };
+    t.terrain = 'plains';
+    const u = g.spawnUnit(st, 'warrior', 0, t.q, t.r);
+    u.movesLeft = 2; u.hasAttacked = false;
+    const fresh = [...g.beaconReveals(st, u)];
+    g.drainEvents(st);
+    window.__game.refresh();
+    const rect = document.getElementById('board').getBoundingClientRect();
+    const k = rect.width / rnd.canvasSize(st).w;
+    const c = rnd.tileCenter(t.q, t.r);
+    return { q: t.q, r: t.r, id: u.id, fresh, x: rect.left + c.x * k, y: rect.top + c.y * k };
+  });
+  if (fire.error) throw new Error(`beacon: ${fire.error}`);
+  if (!fire.fresh.length) throw new Error('beacon: the fire would watch nothing new');
+  await page.mouse.click(fire.x, fire.y);
+  if (!(await page.textContent('#info')).includes('Light beacon (5 gold)')) throw new Error('beacon: no button in the unit panel');
+  await page.click('#info button[data-beacon]');
+  await page.waitForFunction(() => !window.__game.isBusy(), null, { timeout: 10000 });
+  const lit = await page.evaluate(async (p) => {
+    const g = await import('./src/game.js');
+    const st = window.__game.getState();
+    st.units = st.units.filter((u) => u.id !== p.id); // the warrior marches off, the fire keeps watch
+    window.__game.refresh();
+    const seen = g.visibleTiles(st, 0);
+    return { beacon: st.tiles[`${p.q},${p.r}`].beacon, gold: st.gold[0], log: document.getElementById('log').textContent,
+      watched: p.fresh.every((k) => seen.has(k)) };
+  }, fire);
+  if (lit.beacon !== true || lit.gold !== 3 || !lit.log.includes('lit a beacon') || !lit.watched) throw new Error(`beacon: ${JSON.stringify(lit)}`);
+  await page.keyboard.press('Escape');
+  await page.mouse.move(fire.x, fire.y);
+  if (!(await page.textContent('#info')).includes('beacon (the land\'s owner sees 3 tiles around)')) throw new Error('beacon: the tile panel does not mention it');
+  await page.screenshot({ path: 'artifacts/screenshot-beacon.png' });
 
   // rivers: large map without fog, hovering a river tile shows its description in the panel
   await page.setViewportSize({ width: 1280, height: 800 });

@@ -2,6 +2,20 @@
 
 Newest entry on top. Format: date – what was done – test status – questions for Vladimír.
 
+## 2026-12-03 – Beacon (v0.67.0)
+- **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.67.0) is ahead of `main` (v0.37.0) – please merge it.
+- Starting state green (175 logic tests + smoke).
+- Phase 29 was done, so a new Phase 30 (watch over the land), own improvement. With fog, the land between and around your cities went dark as soon as the units marched on; only a city watchtower helped, and only around the city. Now a unit can leave a lasting watch on the border.
+- `BEACON` in `rules.js` (`gold` 5, `sight` 3, `razeGold` 2, `aiReserve` 16, `aiSpacing` 3, `aiMinNew` 8, `aiRaid` 0.96). In `game.js`: `tile.beacon = true`; `landHolder` (territoryOwner without building the whole territory map – `visibleTiles` runs often; a test checks both agree on every tile), `beaconSight` (+1 on hills), `watchTiles` (what cities and beacons see – split out of `visibleTiles`), `canBeacon` / `lightBeacon` (own land, not a city, ruin or stockade; ends the turn; explores at once; replayable `beacon` event), `beaconReveals` (tiles the fire adds to the lasting watch – units don't count, they march on). `canStockade` refuses a beacon tile (one field work per tile).
+- Razing: `canPillage` / `pillageKind` know an enemy beacon ('beacon' after 'stockade', before a farm); `razeBeacon` for +2 gold; the `pillage` event carries `beacon`; the enemy turn report says "A beacon of yours was burnt down." and counts as bad news.
+- AI: `lightBeacons` – with gold above the reserve and fog, one unit a turn (not fortified, no visible enemy within 3) on the edge of its land (2 tiles from its cities), 3+ tiles from its own beacons, where the fire watches 8+ new tiles; the all-seeing Hard AI doesn't bother. `pillageGoals` adds empty player beacons in sight (weight 0.96).
+- UI: pole with an iron fire basket and a flame at the tile's edge, "🏮 Light beacon (5 gold)" button (tooltip counts the newly watched tiles) and J key, "🔥 Burn beacon (+2 gold)" for raiders, tile panel line, floater, build sound, help text, shortcut overlay.
+- Balance (20 AI-vs-AI games, Normal, 300 half-turns max): wins 7 : 12, 1 stalemate (before: 7 : 13, 0); 43 beacons lit, 5 burnt.
+- State structure: `state.version` 42 (optional `tile.beacon`), trivial migration; `stateProblem` validates it (and rejects a beacon together with a stockade).
+- Test adjusted (not weakened): the planting test's AI-vs-AI games need one game where a planted forest grows; beacons change seed 22's course, so it now uses seed 20 (same assertions).
+- Tests: +2 logic (lighting, gold, replay, log, key, sound, the watch stays without the unit and flips with the city, hills, one field work per tile, saves/migration/validation; who can't, too poor; razing before a farm, replay, report; AI raid goal; the AI lights one, keeps its reserve, not when all-seeing, not next to its city, not with an enemy near). Smoke test: with fog a warrior lights a beacon with the panel button – gold, chronicle, the watched land stays visible after the warrior is gone, tile panel (`artifacts/screenshot-beacon.png`).
+- Status: `npm run check` green (177 logic tests + smoke).
+
 ## 2026-12-03 – AI stockade raids (v0.66.0)
 - **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.66.0) is ahead of `main` (v0.37.0) – please merge it.
 - Starting state green (174 logic tests + smoke).

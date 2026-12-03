@@ -7,7 +7,7 @@ import {
   upgradeOptions, upgradeUnit, canDisband, disbandRefund, disbandUnit, chargeReady, movesAfterAttack, pursuesInto,
   updateSightings, lastSeen, lastSeenAt, lastSeenText, armyOverview, ARMY_STATUS, ruinBelieved,
   canExplore, setExplore, canPillage, pillageKind, pillage, isPillaged, pillageTurnsLeft, canRepair, repair,
-  rallyPath, setRally, clearRally, swapPartners, swapUnits, canBuildRoad, buildRoad, canFell, fellForest, canPlant, plantForest, saplingRoundsLeft, canFarm, buildFarm, farmCities, canStockade, buildStockade, timelineFor, adviseTurn, suggestRecruit, growthText, tradeText, tradeRoute, unrestText, breachText, siegeText, siegePlan, siegePlanText, focusOf, focusText, setFocus, levy, levyProblem, setRecruitOrder, clearRecruitOrder, recruitOrderText, enemyTurnReplay,
+  rallyPath, setRally, clearRally, swapPartners, swapUnits, canBuildRoad, buildRoad, canFell, fellForest, canPlant, plantForest, saplingRoundsLeft, canFarm, buildFarm, farmCities, canStockade, buildStockade, canBeacon, lightBeacon, beaconReveals, beaconSight, timelineFor, adviseTurn, suggestRecruit, growthText, tradeText, tradeRoute, unrestText, breachText, siegeText, siegePlan, siegePlanText, focusOf, focusText, setFocus, levy, levyProblem, setRecruitOrder, clearRecruitOrder, recruitOrderText, enemyTurnReplay,
   perkAttackMult, perkOptions, perkChoices, perkText, learnPerk, seasonInfo, seasonStarted, riverCrossCost, frostBound, frostLoss, harvestGold, winterCamp, campSaves, incomeLedger, lostText, sackRisk,
   attackOutlook, attackOutlooks, outlookText, moveExposure, exposureText, healForecast, healText, healAt, restSpot, restText,
 } from './game.js';
@@ -21,7 +21,7 @@ import { SHORTCUTS, keyAction, recruitKey } from './keys.js';
 import { render, canvasSize, pickHex, tileCenter } from './render.js';
 import { key, neighbors } from './hex.js';
 import {
-  UNIT_TYPES, TERRAIN, PLAYERS, DIFFICULTY, BUILDINGS, RANKS, FACTIONS, MAP_SIZES, RIVER, HAPPENINGS, FORTIFY, FORCED_MARCH, TERRITORY, ECONOMY, RESOURCES, HIGH_GROUND, CHARGE, INSPIRE, RUINS, PILLAGE, REPAIR, ROADWORK, TIMBER, PLANTING, FARMS, STOCKADE, SENTRY, FOCUS, LEVY, PERKS, SEASONS, LEDGER, OUTLOOK, BREACH,
+  UNIT_TYPES, TERRAIN, PLAYERS, DIFFICULTY, BUILDINGS, RANKS, FACTIONS, MAP_SIZES, RIVER, HAPPENINGS, FORTIFY, FORCED_MARCH, TERRITORY, ECONOMY, RESOURCES, HIGH_GROUND, CHARGE, INSPIRE, RUINS, PILLAGE, REPAIR, ROADWORK, TIMBER, PLANTING, FARMS, STOCKADE, BEACON, SENTRY, FOCUS, LEVY, PERKS, SEASONS, LEDGER, OUTLOOK, BREACH,
 } from './rules.js';
 
 const SAVE_KEY = 'game123-save';
@@ -408,7 +408,9 @@ function updateHud() {
     if (u.owner === 0 && !busy() && canExplore(state, u)) {
       html += '<button data-explore class="secondary wide-btn" title="Walk into the fog by itself each turn until nothing is left or an enemy shows up (X)">🧭 Explore</button>';
     }
-    if (u.owner === 0 && !busy() && pillageKind(state, u) === 'stockade') {
+    if (u.owner === 0 && !busy() && pillageKind(state, u) === 'beacon') {
+      html += `<button data-pillage class="secondary wide-btn" title="Burn down this enemy beacon: +${BEACON.razeGold} gold, the enemy no longer sees this land from it; ends the unit's turn (P)">🔥 Burn beacon (+${BEACON.razeGold} gold)</button>`;
+    } else if (u.owner === 0 && !busy() && pillageKind(state, u) === 'stockade') {
       html += `<button data-pillage class="secondary wide-btn" title="Burn down this enemy stockade: +${STOCKADE.razeGold} gold, its defenders lose the shelter; ends the unit's turn (P)">🔥 Burn stockade (+${STOCKADE.razeGold} gold)</button>`;
     } else if (u.owner === 0 && !busy() && pillageKind(state, u) === 'farm') {
       html += `<button data-pillage class="secondary wide-btn" title="Burn this enemy farm: +${PILLAGE.farmGold} gold, the fields are gone for good and the city next to it grows slower; ends the unit's turn (P)">🔥 Burn farm (+${PILLAGE.farmGold} gold)</button>`;
@@ -438,6 +440,13 @@ function updateHud() {
     if (u.owner === 0 && !busy() && canStockade(state, u, { affordable: false })) {
       const ok = canStockade(state, u);
       html += `<button data-stockade class="secondary wide-btn" ${ok ? '' : 'disabled'} title="Raise a palisade on this tile of your territory: your units standing here defend +${Math.round(STOCKADE.defBonus * 100)} % and can't be charged (catapults ignore it); it serves whoever holds the land, and an enemy raider can burn it; costs ${STOCKADE.gold} gold and ends the unit's turn (O)">🪵 Raise stockade (${STOCKADE.gold} gold)</button>`;
+    }
+    if (u.owner === 0 && !busy() && canBeacon(state, u, { affordable: false })) {
+      const ok = canBeacon(state, u);
+      const sight = beaconSight(tileAt(state, u.q, u.r));
+      const fresh = beaconReveals(state, u).size;
+      const reveal = state.fog ? ` – it watches ${fresh ? `${fresh} tile${fresh === 1 ? '' : 's'} no city or beacon of yours sees` : 'nothing your cities and beacons don\'t already see'}` : '';
+      html += `<button data-beacon class="secondary wide-btn" ${ok ? '' : 'disabled'} title="Light a watch fire on this tile of your territory: you see ${sight} tiles around it with nobody standing here${reveal}; it serves whoever holds the land, and an enemy raider can burn it; costs ${BEACON.gold} gold and ends the unit's turn (J)">🏮 Light beacon (${BEACON.gold} gold)</button>`;
     }
     if (u.raided && u.movesLeft > 0) {
       html += `<p class="march">🏇 Hit and run: ${fmt(u.movesLeft)} move left to pull back – no second attack, no foreign city</p>`;
@@ -559,7 +568,8 @@ function updateHud() {
       : tile.felled ? ' · felled forest (stumps)' : tile.planted ? ' · planted forest' : '';
     const farm = tile.farm ? ' · farm (the city next to it grows faster)' : '';
     const stockade = tile.stockade ? ` · stockade (units of the land's owner defend +${Math.round(STOCKADE.defBonus * 100)} %, no charge)` : '';
-    html = `<p>${t.name}${felled}${farm}${stockade}${t.passable ? ` · move ${t.cost} · defense +${Math.round(t.defBonus * 100)} %` : ' · impassable'}${high}${noCharge}${road}${river}</p>`;
+    const beacon = tile.beacon ? ` · beacon (the land's owner sees ${beaconSight(tile)} tiles around)` : '';
+    html = `<p>${t.name}${felled}${farm}${stockade}${beacon}${t.passable ? ` · move ${t.cost} · defense +${Math.round(t.defBonus * 100)} %` : ' · impassable'}${high}${noCharge}${road}${river}</p>`;
     if (tile.terrain && t.passable && zocTiles(state, 0).has(key(hover.q, hover.r))) {
       html += '<p class="hint">Enemy zone of control – a unit that steps here must stop</p>';
     }
@@ -1438,6 +1448,7 @@ $('info').addEventListener('click', (ev) => {
   if (ev.target.closest('button[data-plant]')) { plantSelected(); return; }
   if (ev.target.closest('button[data-farm]')) { farmSelected(); return; }
   if (ev.target.closest('button[data-stockade]')) { stockadeSelected(); return; }
+  if (ev.target.closest('button[data-beacon]')) { beaconSelected(); return; }
   if (ev.target.closest('button[data-disband]')) { disbandSelected(); return; }
   const uBtn = ev.target.closest('button[data-upgrade]');
   if (uBtn) { upgradeSelected(uBtn.dataset.upgrade); return; }
@@ -1478,6 +1489,7 @@ window.addEventListener('keydown', (ev) => {
   else if (act.type === 'plant') plantSelected();
   else if (act.type === 'farm') farmSelected();
   else if (act.type === 'stockade') stockadeSelected();
+  else if (act.type === 'beacon') beaconSelected();
   else if (act.type === 'disband') disbandSelected();
   else if (act.type === 'recruit') recruitSelected(act.unitType);
   else if (act.type === 'help') $('keys-dialog').showModal();
@@ -1693,6 +1705,17 @@ function stockadeSelected() {
   if (!u || u.owner !== 0 || !canStockade(state, u)) return;
   const before = cloneState(state);
   buildStockade(state, u.id);
+  undoStack = [];
+  afterAction(before);
+}
+
+// Lights a beacon under the selected unit (J / button in the panel).
+function beaconSelected() {
+  if (busy() || state.winner !== null) return;
+  const u = selectedUnit();
+  if (!u || u.owner !== 0 || !canBeacon(state, u)) return;
+  const before = cloneState(state);
+  lightBeacon(state, u.id);
   undoStack = [];
   afterAction(before);
 }

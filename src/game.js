@@ -4,7 +4,7 @@ import { generateMap, hasRiverEdge } from './map.js';
 import {
   TERRAIN, UNIT_TYPES, PLAYERS, ECONOMY, VISION, DIFFICULTY, BUILDINGS, BUILDING_EFFECTS, RANKS, XP, ROAD_COST, RIVER, FLANK, HIGH_GROUND, CHARGE, SKIRMISH, PURSUIT, INSPIRE,
   FACTIONS, NO_FACTION, MAP_SIZES, HAPPENINGS, FORTIFY, TERRITORY, RESOURCES,
-  UPGRADES, UPGRADE, DISBAND, SIGHTINGS, RUINS, EXPLORE, PILLAGE, SACK, BOUNTY, REPAIR, ROADWORK, TIMBER, PLANTING, FARMS, SENTRY, VOLLEY, FORCED_MARCH, ANIM_SPEEDS, HEROES, MILESTONES, ADVISOR, GROWTH, TRADE, UNREST, FOCUS, LEVY, PERKS, SEASONS, LEDGER, OUTLOOK, EXPOSURE, HEAL_FORECAST, REST_SPOT, SIEGE, BREACH, STOCKADE,
+  UPGRADES, UPGRADE, DISBAND, SIGHTINGS, RUINS, EXPLORE, PILLAGE, SACK, BOUNTY, REPAIR, ROADWORK, TIMBER, PLANTING, FARMS, SENTRY, VOLLEY, FORCED_MARCH, ANIM_SPEEDS, HEROES, MILESTONES, ADVISOR, GROWTH, TRADE, UNREST, FOCUS, LEVY, PERKS, SEASONS, LEDGER, OUTLOOK, EXPOSURE, HEAL_FORECAST, REST_SPOT, SIEGE, BREACH, STOCKADE, BEACON,
 } from './rules.js';
 import { createRng } from './rng.js';
 
@@ -132,7 +132,7 @@ function countStat(state, name, player) {
   state.stats[name][player]++;
 }
 
-export const STATE_VERSION = 41;
+export const STATE_VERSION = 42;
 
 // Converts a saved state of an older version to the current one; returns null for an unknown format.
 export function migrateState(s) {
@@ -305,6 +305,10 @@ export function migrateState(s) {
     // stockades arrived in version 41 – a missing `tile.stockade` means no palisade
     s.version = 41;
   }
+  if (s.version === 41) {
+    // beacons arrived in version 42 – a missing `tile.beacon` means no watch fire
+    s.version = 42;
+  }
   return s.version === STATE_VERSION ? s : null;
 }
 
@@ -342,7 +346,29 @@ export function visibleTiles(state, player) {
     for (const k of Object.keys(state.tiles)) seen.add(k);
     return seen;
   }
-  const look = (q, r, radius) => {
+  const look = lookInto(state, seen);
+  for (const u of state.units) {
+    if (u.owner !== player) continue;
+    const onHills = tileAt(state, u.q, u.r).terrain === 'hills';
+    look(u.q, u.r, UNIT_TYPES[u.type].sight + (onHills ? VISION.hillsBonus : 0) + perkSight(u));
+  }
+  watchTiles(state, player, seen);
+  return seen;
+}
+
+// What the player's cities and beacons see – the watch that stays when the units march off – added to `seen`.
+export function watchTiles(state, player, seen = new Set()) {
+  const look = lookInto(state, seen);
+  for (const c of state.cities) if (c.owner === player) look(c.q, c.r, citySight(c));
+  for (const t of Object.values(state.tiles)) {
+    if (t.beacon && landHolder(state, t.q, t.r) === player) look(t.q, t.r, beaconSight(t));
+  }
+  return seen;
+}
+
+// look(q, r, radius) adds the map tiles within `radius` of (q, r) to `seen`.
+function lookInto(state, seen) {
+  return (q, r, radius) => {
     for (let dq = -radius; dq <= radius; dq++) {
       for (let dr = Math.max(-radius, -dq - radius); dr <= Math.min(radius, -dq + radius); dr++) {
         const k = key(q + dq, r + dr);
@@ -350,13 +376,6 @@ export function visibleTiles(state, player) {
       }
     }
   };
-  for (const u of state.units) {
-    if (u.owner !== player) continue;
-    const onHills = tileAt(state, u.q, u.r).terrain === 'hills';
-    look(u.q, u.r, UNIT_TYPES[u.type].sight + (onHills ? VISION.hillsBonus : 0) + perkSight(u));
-  }
-  for (const c of state.cities) if (c.owner === player) look(c.q, c.r, citySight(c));
-  return seen;
 }
 
 // Adds currently visible tiles to the explored ones (state.explored[player] is a sorted array of keys).
@@ -554,6 +573,7 @@ export function applyEvent(state, ev) {
   } else if (ev.type === 'pillage') {
     const t = tileAt(state, ev.q, ev.r);
     if (t && ev.stockade) delete t.stockade;
+    else if (t && ev.beacon) delete t.beacon;
     else if (t && ev.farm) delete t.farm;
     else if (t) t.pillagedUntil = ev.until;
     const u = getUnit(state, ev.unitId);
@@ -589,9 +609,9 @@ export function applyEvent(state, ev) {
     const u = getUnit(state, ev.unitId);
     if (u) { u.movesLeft = 0; u.hasAttacked = true; delete u.fortified; delete u.sentry; }
     if (ev.gold) state.gold[ev.player] -= ev.gold;
-  } else if (ev.type === 'stockade') {
+  } else if (ev.type === 'stockade' || ev.type === 'beacon') {
     const t = tileAt(state, ev.q, ev.r);
-    if (t) t.stockade = true;
+    if (t) t[ev.type] = true;
     const u = getUnit(state, ev.unitId);
     if (u) { u.movesLeft = 0; u.hasAttacked = true; delete u.fortified; delete u.sentry; }
     if (ev.gold) state.gold[ev.player] -= ev.gold;
@@ -3375,7 +3395,7 @@ export function canStockade(state, unit, { affordable = true } = {}) {
   if (!unit || unit.owner !== state.current || state.winner !== null) return false;
   if (unit.hasAttacked || unit.movesLeft <= 0) return false;
   const tile = tileAt(state, unit.q, unit.r);
-  if (!tile || tile.stockade || tile.ruin || cityAt(state, unit.q, unit.r)) return false;
+  if (!tile || tile.stockade || tile.beacon || tile.ruin || cityAt(state, unit.q, unit.r)) return false;
   if (territoryOwner(state, unit.q, unit.r) !== unit.owner) return false;
   return !affordable || state.gold[unit.owner] >= STOCKADE.gold;
 }
@@ -3419,6 +3439,95 @@ function razeStockade(state, unit, tile, victim, city) {
   return ev;
 }
 
+// ---------- beacons ----------
+// tile.beacon = true: a watch fire (see BEACON in rules.js). Like a stockade it belongs to the land: whoever holds
+// the territory it stands on sees around it.
+
+// Owner of the land on a tile (player index, null for a neutral city, undefined outside any territory) – the
+// same answer as territoryOwner, but without building the whole territory map (visibleTiles runs often).
+export function landHolder(state, q, r) {
+  if (tileAt(state, q, r)?.terrain === 'water') return undefined;
+  let best = null;
+  let bestD = Infinity;
+  for (const c of state.cities) {
+    const d = distance({ q, r }, c);
+    if (d <= TERRITORY.radius && (d < bestD || (d === bestD && c.id < best.id))) { best = c; bestD = d; }
+  }
+  return best ? best.owner : undefined;
+}
+
+// How far a beacon on the tile lets its holder see (hills raise it like they raise a unit's sight).
+export function beaconSight(tile) {
+  return BEACON.sight + (tile.terrain === 'hills' ? VISION.hillsBonus : 0);
+}
+
+// Can the unit light a beacon on the tile it stands on? Same conditions as a stockade: an own unit of the current
+// player that hasn't attacked and has moves left, on a tile of its own territory, not a city or a ruin, with no
+// stockade or beacon yet. `affordable` = also checks the gold.
+export function canBeacon(state, unit, { affordable = true } = {}) {
+  if (!unit || unit.owner !== state.current || state.winner !== null) return false;
+  if (unit.hasAttacked || unit.movesLeft <= 0) return false;
+  const tile = tileAt(state, unit.q, unit.r);
+  if (!tile || tile.beacon || tile.stockade || tile.ruin || cityAt(state, unit.q, unit.r)) return false;
+  if (territoryOwner(state, unit.q, unit.r) !== unit.owner) return false;
+  return !affordable || state.gold[unit.owner] >= BEACON.gold;
+}
+
+// Tiles a beacon on the unit's tile would add to its owner's lasting watch (in sight of the fire, not watched by
+// any own city or beacon – units march on, so they don't count) – a Set of keys; empty without fog.
+export function beaconReveals(state, unit) {
+  const tile = tileAt(state, unit.q, unit.r);
+  if (!tile || !state.fog) return new Set();
+  const seen = watchTiles(state, unit.owner);
+  const out = new Set();
+  const radius = beaconSight(tile);
+  for (const t of Object.values(state.tiles)) {
+    const k = key(t.q, t.r);
+    if (distance(t, tile) <= radius && !seen.has(k)) out.add(k);
+  }
+  return out;
+}
+
+// Lights a beacon under the unit. Returns the 'beacon' event or null when not allowed.
+export function lightBeacon(state, unitId) {
+  const unit = getUnit(state, unitId);
+  if (!canBeacon(state, unit)) return null;
+  const tile = tileAt(state, unit.q, unit.r);
+  const city = state.cities.find((c) => c.id === territoryMap(state).get(key(tile.q, tile.r)));
+  tile.beacon = true;
+  state.gold[unit.owner] -= BEACON.gold;
+  unit.movesLeft = 0;
+  unit.hasAttacked = true;
+  delete unit.fortified;
+  delete unit.goto;
+  delete unit.explore;
+  delete unit.sentry;
+  const ev = { type: 'beacon', unitId: unit.id, player: unit.owner, q: tile.q, r: tile.r, gold: BEACON.gold };
+  emit(state, ev);
+  addLog(state, `${PLAYERS[unit.owner].name}: ${UNIT_TYPES[unit.type].name} lit a beacon near ${city.name} (−${BEACON.gold} gold)`, {
+    by: unit.owner, at: [tile],
+  });
+  updateExplored(state, unit.owner);
+  return ev;
+}
+
+// Burns the enemy beacon under the unit (part of pillage): the fire is out, the raider takes a little loot.
+function razeBeacon(state, unit, tile, victim, city) {
+  delete tile.beacon;
+  state.gold[unit.owner] += BEACON.razeGold;
+  unit.movesLeft = 0;
+  unit.hasAttacked = true;
+  delete unit.fortified;
+  delete unit.goto;
+  delete unit.explore;
+  delete unit.sentry;
+  const ev = { type: 'pillage', beacon: true, unitId: unit.id, player: unit.owner, victim, q: tile.q, r: tile.r, gold: BEACON.razeGold };
+  emit(state, ev);
+  addLog(state, `${PLAYERS[unit.owner].name}: ${UNIT_TYPES[unit.type].name} burnt down a beacon near ${city.name} (+${BEACON.razeGold} gold)`,
+    { by: unit.owner, also: [victim], at: [tile] });
+  return ev;
+}
+
 // ---------- pillage ----------
 // tile.pillagedUntil = the round in which a pillaged resource works again (see PILLAGE in rules.js).
 
@@ -3446,17 +3555,17 @@ export function canPillage(state, unit) {
   if (UNIT_TYPES[unit.type].noCapture || unit.hasAttacked || unit.movesLeft <= 0) return false;
   const tile = tileAt(state, unit.q, unit.r);
   if (!tile || cityAt(state, unit.q, unit.r)) return false;
-  if (!tile.stockade && !tile.farm && (!tile.resource || isPillaged(state, tile))) return false;
+  if (!tile.stockade && !tile.beacon && !tile.farm && (!tile.resource || isPillaged(state, tile))) return false;
   const realm = territoryOwner(state, unit.q, unit.r);
   return realm !== undefined && realm !== null && realm !== unit.owner;
 }
 
 // What pillaging the tile under the unit would do: 'stockade' (burn an enemy palisade – it goes first, it
-// shelters the defenders), 'farm' (burn an enemy farm), 'resource' or null.
+// shelters the defenders), 'beacon' (put out an enemy watch fire), 'farm' (burn an enemy farm), 'resource' or null.
 export function pillageKind(state, unit) {
   if (!canPillage(state, unit)) return null;
   const tile = tileAt(state, unit.q, unit.r);
-  return tile.stockade ? 'stockade' : tile.farm ? 'farm' : 'resource';
+  return tile.stockade ? 'stockade' : tile.beacon ? 'beacon' : tile.farm ? 'farm' : 'resource';
 }
 
 // Pillages the resource under the unit. Returns the 'pillage' event or null when not allowed.
@@ -3467,6 +3576,7 @@ export function pillage(state, unitId) {
   const victim = territoryOwner(state, unit.q, unit.r);
   const city = state.cities.find((c) => c.id === territoryMap(state).get(key(tile.q, tile.r)));
   if (tile.stockade) return razeStockade(state, unit, tile, victim, city);
+  if (tile.beacon) return razeBeacon(state, unit, tile, victim, city);
   if (tile.farm) return burnFarm(state, unit, tile, victim);
   // the owner misses exactly PILLAGE.turns of its own turns: if it moves before the pillager in a round, its
   // next turn is in the next round
@@ -3831,6 +3941,7 @@ export function turnReport(before, events, viewer) {
       wounded.delete(ev.unitId);
     } else if (ev.type === 'pillage' && ev.victim === viewer && ev.player !== viewer) {
       if (ev.stockade) rep.razed = (rep.razed || 0) + 1; // the owner always notices: the palisade is gone
+      else if (ev.beacon) rep.doused = (rep.doused || 0) + 1; // the owner always notices: the fire is out
       else if (ev.farm) rep.burnt = (rep.burnt || 0) + 1; // the owner always notices: the farm is gone
       else rep.pillaged++; // the owner always notices: the resource stops paying
       rep.spots.push({ q: ev.q, r: ev.r, kind: 'pillage' });
@@ -3857,6 +3968,7 @@ export function reportText(rep) {
   if (rep.pillaged) parts.push(`${rep.pillaged === 1 ? 'A resource' : `${rep.pillaged} resources`} of yours ${rep.pillaged === 1 ? 'was' : 'were'} pillaged.`);
   if (rep.burnt) parts.push(`${rep.burnt === 1 ? 'A farm' : `${rep.burnt} farms`} of yours ${rep.burnt === 1 ? 'was' : 'were'} burnt.`);
   if (rep.razed) parts.push(`${rep.razed === 1 ? 'A stockade' : `${rep.razed} stockades`} of yours ${rep.razed === 1 ? 'was' : 'were'} burnt down.`);
+  if (rep.doused) parts.push(`${rep.doused === 1 ? 'A beacon' : `${rep.doused} beacons`} of yours ${rep.doused === 1 ? 'was' : 'were'} burnt down.`);
   if (rep.wounded) parts.push(`${rep.wounded} unit${rep.wounded === 1 ? ' was' : 's were'} wounded.`);
   if (rep.fell) parts.push(`${rep.fell} attacker${rep.fell === 1 ? '' : 's'} fell to your counterattacks${rep.bountyWon ? ` (bounty +${rep.bountyWon} gold)` : ''}.`);
   if (!parts.length) return '';
@@ -3865,7 +3977,7 @@ export function reportText(rep) {
 
 // Whether the report contains a loss (the banner turns red).
 export function reportIsBad(rep) {
-  return Object.keys(rep.lost).length > 0 || rep.citiesLost.length > 0 || rep.wounded > 0 || (rep.pillaged || 0) > 0 || (rep.burnt || 0) > 0 || (rep.razed || 0) > 0;
+  return Object.keys(rep.lost).length > 0 || rep.citiesLost.length > 0 || rep.wounded > 0 || (rep.pillaged || 0) > 0 || (rep.burnt || 0) > 0 || (rep.razed || 0) > 0 || (rep.doused || 0) > 0;
 }
 
 // ---------- enemy turn replay ----------
@@ -3884,7 +3996,7 @@ export function eventTiles(st, ev) {
   if (ev.type === 'fortify' || ev.type === 'upgrade') return at(getUnit(st, ev.unitId));
   if (ev.type === 'volley') return [...at(ev), ...city()];
   if (ev.type === 'focus' || ev.type === 'perk') return []; // the owner's choice – nothing to watch
-  if (['march', 'disband', 'ruin', 'pillage', 'repair', 'road', 'fell', 'plant', 'farm', 'stockade'].includes(ev.type)) return at(ev);
+  if (['march', 'disband', 'ruin', 'pillage', 'repair', 'road', 'fell', 'plant', 'farm', 'stockade', 'beacon'].includes(ev.type)) return at(ev);
   return null;
 }
 
@@ -4324,6 +4436,7 @@ export function stateProblem(s) {
     if (t.sapling !== undefined && !(isInt(t.sapling) && t.sapling >= 1 && t.terrain === 'plains')) return `bad saplings on ${k}`;
     if (t.farm !== undefined && !(t.farm === true && t.terrain === 'plains')) return `bad farm on ${k}`;
     if (t.stockade !== undefined && !(t.stockade === true && TERRAIN[t.terrain].passable)) return `bad stockade on ${k}`;
+    if (t.beacon !== undefined && !(t.beacon === true && TERRAIN[t.terrain].passable && !t.stockade)) return `bad beacon on ${k}`;
   }
   if (!Array.isArray(s.cities) || !s.cities.length) return 'no cities';
   if (!Array.isArray(s.units)) return 'no units';

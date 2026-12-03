@@ -167,5 +167,8 @@ Check off `[x]` when done. Add new ideas to the end of the relevant phase or to 
 - [x] Stockade advisor (🪵 hint): an own unit in own land (not a city) that 2+ visible enemies could strike next turn and that can raise a stockade right now is told to raise one there (most threatened first; the badly wounded and famous heroes are told to pull back instead); the raid alert now also flags an enemy raider on or next to an own stockade
 - [x] AI stockade raids: an empty player stockade the AI can see within its raid detour (4 tiles) is its raiders' top raid goal (weight 0.97, above resources 0.95 and farms 0.9) – it burns first; a stockade a unit stands behind is attacked, not raided
 
+## Phase 30 – watch over the land (own improvements)
+- [x] Beacon (🏮 / J): a unit that hasn't attacked and has a move left lights a watch fire on a tile of its own territory (not a city, a ruin or a stockade – one field work per tile) for 5 gold and ends its turn; whoever holds the land sees 3 tiles around it (4 on hills) with nobody standing there; it changes sides with the city, an enemy raider (not a scout) burns it down with pillage (+2 gold, after a stockade, before a farm); pole and flame on the map, tile panel, button tooltip counts the newly watched tiles, chronicle, enemy turn report; the AI lights beacons on the quiet edges of its land where they watch the most new tiles and its raiders go for the player's
+
 ## Ideas (unordered)
 - Diplomacy with multiple AIs

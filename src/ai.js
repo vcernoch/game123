@@ -5,10 +5,10 @@ import {
   unitAt, getUnit, tileAt, fortify, difficultyOf, visibleTiles, exploredTiles, build, hasBuilding, unitCost, buildingCost, factionOf,
   threatTiles, cityAt, upgradeOptions, upgradeUnit, ruinBelieved, canPillage, pillage, isPillaged, repair, pillageTurnsLeft, territoryOwner,
   swapPartners, swapUnits, canBuildRoad, buildRoad, roadLinks, canFell, fellForest, canPlant, plantForest, canFarm, buildFarm, farmCities, growthRate, citySize, tradeTargets, cutsAt, cityUnrest,
-  focusOf, setFocus, citySieged, gateSpots, encirclers, cityEncircled, isPassable, canLevy, levy, marchReach, forceMarch, canWithdraw, pursuitTile, perkOptions, learnPerk, frostBound, campSaves, bountyFor, restHp, wallsStand, canStockade, buildStockade,
+  focusOf, setFocus, citySieged, gateSpots, encirclers, cityEncircled, isPassable, canLevy, levy, marchReach, forceMarch, canWithdraw, pursuitTile, perkOptions, learnPerk, frostBound, campSaves, bountyFor, restHp, wallsStand, canStockade, buildStockade, canBeacon, lightBeacon, beaconReveals,
 } from './game.js';
 export { gateSpots }; // the siege planner shares it with the player's view
-import { UNIT_TYPES, TERRAIN, ROADWORK, TIMBER, PLANTING, FARMS, GROWTH, FOCUS, LEVY, FORCED_MARCH, PURSUIT, PERKS, SEASONS, SIEGE, BREACH, STOCKADE } from './rules.js';
+import { UNIT_TYPES, TERRAIN, ROADWORK, TIMBER, PLANTING, FARMS, GROWTH, FOCUS, LEVY, FORCED_MARCH, PURSUIT, PERKS, SEASONS, SIEGE, BREACH, STOCKADE, BEACON, TERRITORY } from './rules.js';
 
 // What the AI knows about the map. On hard it sees everything, otherwise only what it has explored and sees.
 export function aiKnowledge(state, me) {
@@ -64,6 +64,7 @@ export function runAITurn(state) {
   // pursuit: foot soldiers that destroyed a defender advance when it is safe or presses an enemy city
   for (const u of state.units.filter((x) => x.owner === me && x.pursuit)) pursue(state, u, know, danger.get());
   raiseStockade(state, me, know);
+  lightBeacons(state, me, know);
   makeCamp(state, me);
   fellTimber(state, me, know); // before recruiting, so the timber gold can buy a unit
   recruit(state, me);
@@ -175,6 +176,27 @@ export function layFarm(state, me, know = aiKnowledge(state, me), garrisons = ne
     if (score > bestScore || (score === bestScore && u.id < best.id)) { best = u; bestScore = score; }
   }
   return best ? buildFarm(state, best.id) : null;
+}
+
+// Beacons: with spare gold, one unit a turn that stays put in its own land (not fortified, no visible enemy within
+// TIMBER.aiSafe tiles), on the edge of it (TERRITORY.radius from every own city) and at least BEACON.aiSpacing
+// tiles from every own beacon, lights a watch fire where it
+// would show the most land the AI doesn't see now (at least BEACON.aiMinNew tiles). The all-seeing AI doesn't
+// bother. Returns the 'beacon' event or null.
+export function lightBeacons(state, me, know = aiKnowledge(state, me)) {
+  if (know.all || !state.fog || state.gold[me] < BEACON.aiReserve + BEACON.gold) return null;
+  const cities = state.cities.filter((c) => c.owner === me);
+  const posts = Object.values(state.tiles).filter((t) => t.beacon && territoryOwner(state, t.q, t.r) === me);
+  let best = null;
+  let bestScore = BEACON.aiMinNew - 1;
+  for (const u of state.units) {
+    if (u.owner !== me || u.fortified || !canBeacon(state, u)) continue;
+    if (cities.some((c) => distance(c, u) < TERRITORY.radius) || posts.some((p) => distance(p, u) < BEACON.aiSpacing)) continue;
+    if (enemiesNear(state, u, know, TIMBER.aiSafe).length) continue;
+    const score = beaconReveals(state, u).size;
+    if (score > bestScore || (score === bestScore && best && u.id < best.id)) { best = u; bestScore = score; }
+  }
+  return best ? lightBeacon(state, best.id) : null;
 }
 
 // Stockades: with spare gold, one unit a turn that stays put in its own land (hasn't attacked, moves left)
@@ -586,16 +608,17 @@ function ruinGoals(state, unit, know) {
 // Working enemy resources and farms the AI knows of, close by, are worth plundering (gold for it, lost income or
 // growth for the enemy). A farm is a little less tempting than a resource and must be in sight (it may have been laid
 // out since the AI last saw the tile). An empty enemy stockade in sight is the most tempting: burning it takes the
-// shelter away before the enemy's units can use it (one that a unit stands behind is attacked, not raided).
+// shelter away before the enemy's units can use it (one that a unit stands behind is attacked, not raided); an
+// empty enemy beacon in sight comes next – putting it out blinds the enemy there.
 export const PILLAGE_DETOUR = 4; // tiles
 export function pillageGoals(state, unit, know) {
   return Object.values(state.tiles)
     .filter((t) => ((t.resource && !isPillaged(state, t) && know.knows(t.q, t.r)) || (t.farm && know.sees(t.q, t.r))
-        || (t.stockade && know.sees(t.q, t.r) && !state.units.some((u) => u.id !== unit.id && u.q === t.q && u.r === t.r)))
+        || ((t.stockade || t.beacon) && know.sees(t.q, t.r) && !state.units.some((u) => u.id !== unit.id && u.q === t.q && u.r === t.r)))
       && distance(t, unit) <= PILLAGE_DETOUR
       && !cityAt(state, t.q, t.r))
     .filter((t) => { const o = territoryOwner(state, t.q, t.r); return o !== undefined && o !== null && o !== unit.owner; })
-    .map((t) => ({ q: t.q, r: t.r, w: t.stockade ? STOCKADE.aiRaid : t.farm ? 0.9 : 0.95, pillage: true }));
+    .map((t) => ({ q: t.q, r: t.r, w: t.stockade ? STOCKADE.aiRaid : t.beacon ? BEACON.aiRaid : t.farm ? 0.9 : 0.95, pillage: true }));
 }
 
 // Known enemy road tiles close by where the unit would cut a working trade route (one blockader per route

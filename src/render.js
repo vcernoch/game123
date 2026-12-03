@@ -65,6 +65,7 @@ export function render(ctx, state, view = {}) {
       if (t.farm) drawFarm(ctx, c.x, c.y);
       if (t.road) drawRoad(ctx, state, t, c);
       if (t.stockade) drawStockade(ctx, c.x, c.y);
+      if (t.beacon) drawBeacon(ctx, c.x, c.y);
       if (t.resource) drawResource(ctx, t.resource, c.x + 13, c.y - 12);
       if (t.resource && isPillaged(state, t)) drawPillaged(ctx, c.x + 13, c.y - 12);
       if ((t.ruin || t.ruinGone) && ruinBelieved(state, t.q, t.r, view.viewer ?? 0)) drawRuin(ctx, c.x - 13, c.y - 12);
@@ -984,6 +985,65 @@ function drawStockade(ctx, x, y) {
     ctx.fill();
     ctx.stroke();
   }
+  ctx.restore();
+}
+
+// A beacon: a tall pole at the left edge of the tile with an iron fire basket and a flame on top, so the unit
+// standing on the tile stays readable.
+function drawBeacon(ctx, x, y) {
+  ctx.save();
+  const px = x - 15;
+  const top = y - 17;
+  // the pole with two braces
+  ctx.strokeStyle = 'rgba(45, 25, 8, 0.95)';
+  ctx.lineWidth = 3.2;
+  ctx.beginPath();
+  ctx.moveTo(px, y + 12);
+  ctx.lineTo(px, top + 3);
+  ctx.stroke();
+  ctx.strokeStyle = '#9a6a36';
+  ctx.lineWidth = 1.8;
+  ctx.beginPath();
+  ctx.moveTo(px, y + 12);
+  ctx.lineTo(px, top + 3);
+  ctx.moveTo(px - 5, y + 12);
+  ctx.lineTo(px, y + 2);
+  ctx.lineTo(px + 5, y + 12);
+  ctx.stroke();
+  // the fire basket
+  ctx.fillStyle = '#3a3a40';
+  ctx.strokeStyle = 'rgba(0, 0, 0, 0.8)';
+  ctx.lineWidth = 0.8;
+  ctx.beginPath();
+  ctx.moveTo(px - 5, top);
+  ctx.lineTo(px + 5, top);
+  ctx.lineTo(px + 3, top + 4);
+  ctx.lineTo(px - 3, top + 4);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  // a glow and the flame
+  const glow = ctx.createRadialGradient(px, top - 3, 1, px, top - 3, 10);
+  glow.addColorStop(0, 'rgba(255, 210, 90, 0.75)');
+  glow.addColorStop(1, 'rgba(255, 150, 40, 0)');
+  ctx.fillStyle = glow;
+  ctx.beginPath();
+  ctx.arc(px, top - 3, 10, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#ff8a1e';
+  ctx.beginPath();
+  ctx.moveTo(px - 4, top);
+  ctx.quadraticCurveTo(px - 5, top - 6, px, top - 11);
+  ctx.quadraticCurveTo(px + 5, top - 6, px + 4, top);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = '#ffe07a';
+  ctx.beginPath();
+  ctx.moveTo(px - 2, top);
+  ctx.quadraticCurveTo(px - 2.5, top - 4, px, top - 7);
+  ctx.quadraticCurveTo(px + 2.5, top - 4, px + 2, top);
+  ctx.closePath();
+  ctx.fill();
   ctx.restore();
 }
 

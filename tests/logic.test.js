@@ -6178,8 +6178,8 @@ test('planting: who can\'t, and the AI replants only with gold to spare and no e
   let grown = 0;
   // (seed 10 ran into a long stalemate before farms – the AI mostly plants in long wars; 16 was such a game
   // until the AI's healing retreat changed its course, now 13 is; seed 12 grew a forest until the AI's stockade
-  // raids changed its course, now 22 does)
-  for (const seed of [7, 13, 22]) {
+  // raids changed its course, then 22 did until the AI's beacons changed its course, now 20 does)
+  for (const seed of [7, 13, 20]) {
     const g = createGame({ seed });
     for (let i = 0; i < 120 && g.winner === null; i++) {
       runAITurn(g);
@@ -8304,4 +8304,179 @@ test('AI stockade raids: an empty player stockade in sight is the top raid goal;
   assert.deepEqual([w.q, w.r], [edge.q, edge.r], 'the raider walked onto the stockade (over the siege gates further on)');
   assert.equal(edge.stockade, true, 'no moves left to burn it this turn');
   // standing on it at the start of a turn the AI burns it (see the stockade raid test above)
+});
+
+// ---------- beacons ----------
+import { canBeacon, lightBeacon, beaconSight, beaconReveals, landHolder, watchTiles } from '../src/game.js';
+import { lightBeacons } from '../src/ai.js';
+import { BEACON } from '../src/rules.js';
+
+// A warrior of the player on plains at the edge of its capital's land, with fog and nobody else of its own around.
+function beaconSetup(seed = 3) {
+  const s = createGame({ seed, fog: true, happenings: false });
+  const cap = s.cities.find((c) => c.capital && c.owner === 0);
+  s.units = s.units.filter((u) => u.owner !== 0);
+  const tile = Object.values(s.tiles).find((t) => isPassable(s, t.q, t.r) && !t.resource && !t.ruin && !cityAt(s, t.q, t.r)
+    && territoryOwner(s, t.q, t.r) === 0 && distance(t, cap) === 2 && !unitAt(s, t.q, t.r));
+  tile.terrain = 'plains';
+  const u = spawnUnit(s, 'warrior', 0, tile.q, tile.r);
+  u.movesLeft = 1; u.hasAttacked = false;
+  s.gold[0] = 20;
+  updateExplored(s, 0);
+  drainEvents(s);
+  return { s, cap, tile, u };
+}
+
+test('beacon: lighting one costs gold, ends the turn, replays, and shows the land around to whoever holds it', () => {
+  const { s, cap, tile, u } = beaconSetup();
+  assert.ok(STATE_VERSION >= 42, 'beacons arrived in version 42');
+  // landHolder is a cheap territoryOwner
+  for (const t of Object.values(s.tiles)) assert.equal(landHolder(s, t.q, t.r), territoryOwner(s, t.q, t.r), key(t.q, t.r));
+  assert.ok(canBeacon(s, u));
+  assert.equal(beaconSight(tile), BEACON.sight);
+  const fresh = beaconReveals(s, u);
+  assert.ok(fresh.size > 0, 'the fire would show unseen land');
+  const far = [...fresh].find((k) => !visibleTiles(s, 0).has(k));
+  assert.ok(far, 'some of it the warrior doesn\'t see either');
+  assert.ok(![...fresh].some((k) => watchTiles(s, 0).has(k)), 'none of it watched by the city');
+  const before = cloneState(s);
+  const ev = lightBeacon(s, u.id);
+  assert.equal(ev.type, 'beacon');
+  assert.equal(s.gold[0], 20 - BEACON.gold);
+  assert.equal(tile.beacon, true);
+  assert.equal(u.movesLeft, 0);
+  assert.ok(u.hasAttacked, 'the unit\'s turn is over');
+  assert.ok(!canBeacon(s, u), 'not twice');
+  assert.match(s.log.at(-1).msg, new RegExp(`^You: Warrior lit a beacon near ${cap.name} \\(−${BEACON.gold} gold\\)$`));
+  for (const k of fresh) assert.ok(visibleTiles(s, 0).has(k), `${k} seen by the fire`);
+  assert.ok(exploredTiles(s, 0).has(far), 'the lit land is explored at once');
+  assert.equal(beaconReveals(s, u).size, 0, 'all watched now');
+  for (const k of fresh) assert.ok(watchTiles(s, 0).has(k));
+  const evs = drainEvents(s);
+  for (const e of evs) applyEvent(before, e);
+  assert.deepEqual(snapshot(before), snapshot(s));
+  assert.equal(before.gold[0], s.gold[0]);
+  assert.equal(tileAt(before, tile.q, tile.r).beacon, true);
+  assert.deepEqual(eventTiles(before, ev), [{ q: tile.q, r: tile.r }]);
+  assert.equal(soundFor(ev, 0), 'build');
+  assert.equal(keyAction('j').type, 'beacon');
+  assert.equal(keyAction('J').type, 'beacon');
+  // it keeps watching with nobody there; it serves whoever holds the land
+  s.units = s.units.filter((x) => x.id !== u.id);
+  assert.ok(visibleTiles(s, 0).has(far));
+  cap.owner = 1;
+  assert.ok(!visibleTiles(s, 0).has(far), 'the old holder lost its city and the fire with it');
+  assert.ok(visibleTiles(s, 1).has(far), 'the new holder sees from it');
+  cap.owner = 0;
+  // hills raise the fire
+  tile.terrain = 'hills';
+  assert.equal(beaconSight(tile), BEACON.sight + 1);
+  tile.terrain = 'plains';
+  // one field work per tile
+  s.units.push(u);
+  u.movesLeft = 1; u.hasAttacked = false;
+  assert.ok(!canStockade(s, u, { affordable: false }), 'no stockade on a beacon');
+  delete tile.beacon;
+  tile.stockade = true;
+  assert.ok(!canBeacon(s, u, { affordable: false }), 'no beacon on a stockade');
+  delete tile.stockade;
+  tile.beacon = true;
+  // saves keep the beacon, an old save migrates, nonsense is rejected
+  const back = importGame(exportGame(s, GAME_VERSION));
+  assert.equal(back.error, undefined);
+  assert.equal(back.state.tiles[key(tile.q, tile.r)].beacon, true);
+  const old = cloneState(s);
+  old.version = 41;
+  assert.equal(migrateState(old).version, STATE_VERSION);
+  const bad = cloneState(s);
+  bad.tiles[key(tile.q, tile.r)].beacon = 'yes';
+  assert.match(stateProblem(bad), /beacon/);
+  const both = cloneState(s);
+  both.tiles[key(tile.q, tile.r)].stockade = true;
+  assert.match(stateProblem(both), /beacon/);
+  assert.equal(stateProblem(cloneState(s)), null);
+});
+
+test('beacon: who can\'t light one; an enemy raider burns it, replay and report; the AI lights and raids them', () => {
+  const cases = [
+    ['attacked', (s, u) => { u.hasAttacked = true; }],
+    ['no moves', (s, u) => { u.movesLeft = 0; }],
+    ['not own turn', (s) => { s.current = 1; }],
+    ['ruin', (s, u, tile) => { tile.ruin = 'treasure'; }],
+    ['outside the territory', (s, u, tile, cap) => { cap.owner = 1; }],
+    ['city', (s, u, tile, cap) => { u.q = cap.q; u.r = cap.r; }],
+  ];
+  for (const [why, spoil] of cases) {
+    const { s, cap, tile, u } = beaconSetup();
+    spoil(s, u, tile, cap);
+    assert.ok(!canBeacon(s, u, { affordable: false }), why);
+  }
+  {
+    const { s, u } = beaconSetup();
+    s.gold[0] = BEACON.gold - 1;
+    assert.ok(canBeacon(s, u, { affordable: false }));
+    assert.ok(!canBeacon(s, u));
+    assert.equal(lightBeacon(s, u.id), null);
+  }
+  // raiding: a beacon burns before a farm
+  const { s, cap, tile, u } = burnSetup();
+  tile.beacon = true;
+  assert.equal(pillageKind(s, u), 'beacon');
+  const gold = s.gold[0];
+  const before = cloneState(s);
+  const ev = pillage(s, u.id);
+  assert.equal(ev.beacon, true);
+  assert.equal(ev.victim, 1);
+  assert.equal(s.gold[0], gold + BEACON.razeGold);
+  assert.equal(tile.beacon, undefined);
+  assert.equal(tile.farm, true, 'the farm is still there');
+  assert.match(s.log.at(-1).msg, new RegExp(`^You: Warrior burnt down a beacon near ${cap.name} \\(\\+${BEACON.razeGold} gold\\)$`));
+  const evs = drainEvents(s);
+  const replay = cloneState(before);
+  for (const e of evs) applyEvent(replay, e);
+  assert.deepEqual(snapshot(replay), snapshot(s));
+  assert.equal(tileAt(replay, tile.q, tile.r).beacon, undefined);
+  const rep = turnReport(before, evs, 1);
+  assert.equal(rep.doused, 1);
+  assert.equal(reportText(rep), 'Enemy turn: A beacon of yours was burnt down.');
+  assert.ok(reportIsBad(rep));
+  assert.equal(reportText({ ...rep, doused: 2 }), 'Enemy turn: 2 beacons of yours were burnt down.');
+  // AI raiders see an empty player beacon as a goal
+  const g = beaconSetup();
+  g.tile.beacon = true;
+  g.s.units = g.s.units.filter((x) => x.id !== g.u.id);
+  const raider = spawnUnit(g.s, 'warrior', 1, g.tile.q + 1, g.tile.r);
+  const goal = pillageGoals(g.s, raider, { sees: () => true, knows: () => true, all: true })
+    .find((x) => x.q === g.tile.q && x.r === g.tile.r);
+  assert.ok(goal && goal.w === BEACON.aiRaid, 'the beacon is a raid goal');
+  // the AI lights one on the edge of its land where it shows new land – the same picture with the sides swapped
+  const a = beaconSetup();
+  for (const c of a.s.cities) c.owner = c.owner === 0 ? 1 : c.owner === 1 ? 0 : null;
+  a.s.units = [a.u];
+  a.u.owner = 1;
+  a.s.current = 1;
+  const know = aiKnowledge(a.s, 1);
+  a.s.gold[1] = BEACON.aiReserve + BEACON.gold - 1;
+  assert.equal(lightBeacons(a.s, 1, know), null, 'keeps its reserve');
+  a.s.gold[1] = BEACON.aiReserve + BEACON.gold;
+  assert.equal(lightBeacons(a.s, 1, { sees: () => true, knows: () => true, all: true }), null, 'the all-seeing AI doesn\'t bother');
+  const lit = lightBeacons(a.s, 1, know);
+  assert.equal(lit && lit.type, 'beacon');
+  assert.equal(a.tile.beacon, true);
+  assert.equal(a.s.gold[1], BEACON.aiReserve);
+  // not next to its own city, and not with an enemy near
+  const b = beaconSetup();
+  for (const c of b.s.cities) c.owner = c.owner === 0 ? 1 : c.owner === 1 ? 0 : null;
+  b.s.units = [b.u];
+  b.u.owner = 1;
+  b.s.current = 1;
+  b.s.gold[1] = 100;
+  const capB = b.s.cities.find((c) => c.id === b.cap.id);
+  const inner = Object.values(b.s.tiles).find((t) => isPassable(b.s, t.q, t.r) && !t.ruin && !cityAt(b.s, t.q, t.r) && distance(t, capB) === 1);
+  b.u.q = inner.q; b.u.r = inner.r;
+  assert.equal(lightBeacons(b.s, 1, aiKnowledge(b.s, 1)), null, 'too close to its city');
+  b.u.q = b.tile.q; b.u.r = b.tile.r;
+  const near = Object.values(b.s.tiles).find((t) => isPassable(b.s, t.q, t.r) && !cityAt(b.s, t.q, t.r) && distance(t, b.u) === 2);
+  spawnUnit(b.s, 'warrior', 0, near.q, near.r);
+  assert.equal(lightBeacons(b.s, 1, aiKnowledge(b.s, 1)), null, 'an enemy is near');
 });
