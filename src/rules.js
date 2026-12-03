@@ -290,8 +290,9 @@ export const FARMS = { gold: 5, perCity: 2, aiReserve: 18 };
 // sides with the city): `defBonus` more defense and no cavalry charge against them; siege engines ignore it.
 // An enemy raider (not a scout) standing on it can burn it down like a farm (pillage) for `razeGold`.
 // The AI raises one per turn with gold above `aiReserve` for a unit that stays put in its own land with a
-// visible enemy within `aiThreat` tiles.
-export const STOCKADE = { gold: 6, defBonus: 0.25, razeGold: 2, aiReserve: 14, aiThreat: 3 };
+// visible enemy within `aiThreat` tiles; an empty enemy stockade in sight within the raid detour is a goal of
+// weight `aiRaid` for its raiders (above resources and farms – it burns first).
+export const STOCKADE = { gold: 6, defBonus: 0.25, razeGold: 2, aiReserve: 14, aiThreat: 3, aiRaid: 0.97 };
 
 // Ancient ruins: scattered over the map in pairs (one nearer each capital, about equally far, so neither
 // side is favoured). The first unit of any kind to end its move on a ruin explores it and gets one reward.

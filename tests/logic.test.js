@@ -6177,8 +6177,9 @@ test('planting: who can\'t, and the AI replants only with gold to spare and no e
   let planted = 0;
   let grown = 0;
   // (seed 10 ran into a long stalemate before farms – the AI mostly plants in long wars; 16 was such a game
-  // until the AI's healing retreat changed its course, now 13 is)
-  for (const seed of [7, 13, 12]) {
+  // until the AI's healing retreat changed its course, now 13 is; seed 12 grew a forest until the AI's stockade
+  // raids changed its course, now 22 does)
+  for (const seed of [7, 13, 22]) {
     const g = createGame({ seed });
     for (let i = 0; i < 120 && g.winner === null; i++) {
       runAITurn(g);
@@ -8253,4 +8254,54 @@ test('stockade advisor: a unit in own land facing a pile-on is told to raise a s
   assert.equal(threats.d, 1);
   const raid = adviseTurn(s, 0).find((t) => t.kind === 'raid');
   assert.match(raid.text, new RegExp(`^An enemy Warrior is next to your stockade near ${cap.name} and can burn it down next turn`));
+});
+
+// ---------- AI stockade raids ----------
+test('AI stockade raids: an empty player stockade in sight is the top raid goal; AI raiders walk onto it', () => {
+  const { s, tile } = stockadeSetup();
+  s.units = [];
+  tile.stockade = true;
+  s.current = 1;
+  const away = Object.values(s.tiles).find((x) => isPassable(s, x.q, x.r) && distance(x, tile) === 2 && !cityAt(s, x.q, x.r)
+    && territoryOwner(s, x.q, x.r) !== 1 && !x.resource && !x.farm);
+  const h = spawnUnit(s, 'horseman', 1, away.q, away.r);
+  const sees = { sees: () => true, knows: () => true };
+  const goal = pillageGoals(s, h, sees).find((g) => g.q === tile.q && g.r === tile.r);
+  assert.ok(goal && goal.pillage, 'a visible empty stockade is a raid goal');
+  assert.equal(goal.w, STOCKADE.aiRaid);
+  for (const g of pillageGoals(s, h, sees)) if (!(g.q === tile.q && g.r === tile.r)) assert.ok(g.w < goal.w, 'it burns first');
+  // in the fog, held by a unit, or in own land: no goal
+  const blind = { sees: () => false, knows: () => true };
+  assert.ok(!pillageGoals(s, h, blind).some((g) => g.q === tile.q && g.r === tile.r), 'a stockade in the fog is not');
+  const guard = spawnUnit(s, 'warrior', 0, tile.q, tile.r);
+  assert.ok(!pillageGoals(s, h, sees).some((g) => g.q === tile.q && g.r === tile.r), 'a manned stockade is attacked, not raided');
+  s.units = s.units.filter((x) => x.id !== guard.id);
+  const own = spawnUnit(s, 'warrior', 0, away.q, away.r);
+  assert.ok(!pillageGoals(s, own, sees).some((g) => g.q === tile.q && g.r === tile.r), 'an own stockade is no raid goal');
+  s.units = s.units.filter((x) => x.id !== own.id);
+  // a real AI turn: a warrior with one step left next to an empty stockade at the edge of the player's land (out of
+  // reach of the guarded capital) walks onto it rather than closer to the capital's siege gates
+  delete tile.stockade;
+  s.units = [];
+  const cap0 = s.cities.find((c) => c.capital && c.owner === 0);
+  spawnUnit(s, 'warrior', 0, cap0.q, cap0.r); // the capital is guarded, so there is no easier prize
+  s.gold[1] = 0;
+  let edge = null;
+  let w = null;
+  for (const x of Object.values(s.tiles)) {
+    if (!isPassable(s, x.q, x.r) || cityAt(s, x.q, x.r) || x.resource || x.farm || x.ruin) continue;
+    if (territoryOwner(s, x.q, x.r) !== 0 || distance(x, cap0) !== 2) continue;
+    const from = neighbors(x.q, x.r).find((n) => isPassable(s, n.q, n.r) && distance(n, cap0) === 3 && !cityAt(s, n.q, n.r));
+    if (!from) continue;
+    w = spawnUnit(s, 'warrior', 1, from.q, from.r);
+    w.movesLeft = 1; w.hasAttacked = false;
+    if (reachable(s, w).has(key(x.q, x.r))) { edge = x; break; }
+    s.units = s.units.filter((u) => u.id !== w.id);
+  }
+  assert.ok(edge, 'a stockade spot one step from the raider');
+  edge.stockade = true;
+  runAITurn(s);
+  assert.deepEqual([w.q, w.r], [edge.q, edge.r], 'the raider walked onto the stockade (over the siege gates further on)');
+  assert.equal(edge.stockade, true, 'no moves left to burn it this turn');
+  // standing on it at the start of a turn the AI burns it (see the stockade raid test above)
 });

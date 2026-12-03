@@ -2,6 +2,18 @@
 
 Newest entry on top. Format: date – what was done – test status – questions for Vladimír.
 
+## 2026-12-03 – AI stockade raids (v0.66.0)
+- **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.66.0) is ahead of `main` (v0.37.0) – please merge it.
+- Starting state green (174 logic tests + smoke).
+- Phase 29 (holding the land), third own improvement. The AI burnt a player stockade only when one of its units happened to stand on it; it never went for one, so a line of empty palisades in the player's land was safe – unlike farms and mines, which its raiders seek out.
+- `STOCKADE.aiRaid` 0.97 in `rules.js`. `pillageGoals` in `ai.js` now also offers an enemy stockade in sight (never one remembered from the fog – it may have been burnt or built since), within the raid detour (4 tiles), with no unit on it: a manned stockade is the enemy-unit goal's business, attacking the defender, not a raid. The weight is above resources (0.95) and farms (0.9) because a stockade burns first (`pillageKind`) and denies the defenders their cover. As with farms, a raider that walks onto it burns it at the start of its next turn (pillage needs a move left).
+- Help text: the stockade paragraph warns that AI raiders go for empty stockades.
+- Balance (20 AI-vs-AI games, Normal, 300 half-turns max, my scratch script): wins 7 : 13, 0 stalemates (without the change 6 : 13, 1); stockades burnt (seen in the capped chronicle) 4 instead of 1.
+- No state structure change, no UI change beyond the help text.
+- Test adjusted (not weakened): the planting test's AI-vs-AI games need one game where a planted forest grows; seed 12 did that before, but the raids change its course, so it now uses seed 22 (same assertions: 7, 13, 22 plant 6 saplings, 2 grow).
+- Tests: +1 logic (a visible empty player stockade is a goal with the top raid weight; not in the fog, not when manned, not the AI's own; a real AI turn: a raider with one step left walks onto the stockade rather than toward the capital's siege gates – fails without the change).
+- Status: `npm run check` green (175 logic tests + smoke).
+
 ## 2026-12-02 – Stockade advisor (v0.65.0)
 - **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.65.0) is ahead of `main` (v0.37.0) – please merge it.
 - Starting state green (173 logic tests + smoke).

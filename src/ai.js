@@ -585,15 +585,17 @@ function ruinGoals(state, unit, know) {
 
 // Working enemy resources and farms the AI knows of, close by, are worth plundering (gold for it, lost income or
 // growth for the enemy). A farm is a little less tempting than a resource and must be in sight (it may have been laid
-// out since the AI last saw the tile).
+// out since the AI last saw the tile). An empty enemy stockade in sight is the most tempting: burning it takes the
+// shelter away before the enemy's units can use it (one that a unit stands behind is attacked, not raided).
 export const PILLAGE_DETOUR = 4; // tiles
 export function pillageGoals(state, unit, know) {
   return Object.values(state.tiles)
-    .filter((t) => ((t.resource && !isPillaged(state, t) && know.knows(t.q, t.r)) || (t.farm && know.sees(t.q, t.r)))
+    .filter((t) => ((t.resource && !isPillaged(state, t) && know.knows(t.q, t.r)) || (t.farm && know.sees(t.q, t.r))
+        || (t.stockade && know.sees(t.q, t.r) && !state.units.some((u) => u.id !== unit.id && u.q === t.q && u.r === t.r)))
       && distance(t, unit) <= PILLAGE_DETOUR
       && !cityAt(state, t.q, t.r))
     .filter((t) => { const o = territoryOwner(state, t.q, t.r); return o !== undefined && o !== null && o !== unit.owner; })
-    .map((t) => ({ q: t.q, r: t.r, w: t.farm ? 0.9 : 0.95, pillage: true }));
+    .map((t) => ({ q: t.q, r: t.r, w: t.stockade ? STOCKADE.aiRaid : t.farm ? 0.9 : 0.95, pillage: true }));
 }
 
 // Known enemy road tiles close by where the unit would cut a working trade route (one blockader per route
