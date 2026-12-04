@@ -8480,3 +8480,73 @@ test('beacon: who can\'t light one; an enemy raider burns it, replay and report;
   spawnUnit(b.s, 'warrior', 0, near.q, near.r);
   assert.equal(lightBeacons(b.s, 1, aiKnowledge(b.s, 1)), null, 'an enemy is near');
 });
+
+// ---------- beacon alarm ----------
+import { beaconAlarms, alarmText } from '../src/game.js';
+
+test('beacon alarm: a fire that sees an enemy raises the alarm and calls units on watch near it to arms', () => {
+  const { s, cap, tile } = beaconSetup();
+  tile.beacon = true;
+  s.units = []; // nobody else on the map
+  const free = (pred) => Object.values(s.tiles).find((t) => isPassable(s, t.q, t.r) && !cityAt(s, t.q, t.r) && !unitAt(s, t.q, t.r) && pred(t));
+  assert.deepEqual(beaconAlarms(s, 0), [], 'nobody in sight');
+  // an enemy just outside the fire's sight: no alarm
+  const out = free((t) => distance(t, tile) === BEACON.sight + 1);
+  const far = spawnUnit(s, 'horseman', 1, out.q, out.r);
+  assert.deepEqual(beaconAlarms(s, 0), []);
+  // ... on hills the fire sees one tile farther
+  tile.terrain = 'hills';
+  assert.deepEqual(beaconAlarms(s, 0), [{ q: tile.q, r: tile.r, cityId: cap.id, enemies: [far.id] }]);
+  tile.terrain = 'plains';
+  // two enemies within its sight, nearest first
+  const e1 = free((t) => distance(t, tile) === BEACON.sight);
+  const w1 = spawnUnit(s, 'warrior', 1, e1.q, e1.r);
+  const e2 = free((t) => distance(t, tile) === 1);
+  const w2 = spawnUnit(s, 'warrior', 1, e2.q, e2.r);
+  const before = cloneState(s);
+  const alarms = beaconAlarms(s, 0);
+  assert.deepEqual(alarms, [{ q: tile.q, r: tile.r, cityId: cap.id, enemies: [w2.id, w1.id] }]);
+  assert.deepEqual(snapshot(s), snapshot(before), 'computing alarms changes nothing');
+  assert.equal(alarmText(s, alarms[0]), `🏮 The beacon near ${cap.name} sees 2 enemies: Warrior ×2.`);
+  w2.type = 'archer';
+  assert.equal(alarmText(s, alarms[0]), `🏮 The beacon near ${cap.name} sees 2 enemies: Archer and Warrior.`);
+  s.units = s.units.filter((x) => x.id !== w2.id);
+  assert.equal(alarmText(s, beaconAlarms(s, 0)[0]), `🏮 The beacon near ${cap.name} sees an enemy: Warrior.`);
+  // the enemy doesn't get an alarm from the player's fire; own units never raise one
+  assert.deepEqual(beaconAlarms(s, 1), []);
+  w1.owner = 0;
+  assert.deepEqual(beaconAlarms(s, 0), []);
+  w1.owner = 1;
+  // the fire serves whoever holds the land
+  cap.owner = 1;
+  assert.deepEqual(beaconAlarms(s, 0), []);
+  assert.deepEqual(beaconAlarms(s, 1), [], 'the enemy holds it now – its own units raise nothing');
+  cap.owner = 0;
+  // units on watch: one by the fire (3 tiles from the enemy – out of its own watch radius) wakes,
+  // one far from the fire stays on watch, one with the enemy within its own radius gets the usual alert
+  const byFire = spawnUnit(s, 'warrior', 0, tile.q, tile.r);
+  assert.ok(distance(byFire, w1) > SENTRY.radius);
+  const away = free((t) => distance(t, tile) > BEACON.sight + 2 && distance(t, w1) > SENTRY.radius + 2
+    && distance(t, far) > SENTRY.radius + 2);
+  const distant = spawnUnit(s, 'archer', 0, away.q, away.r);
+  const close = free((t) => distance(t, w1) === 1 && distance(t, tile) <= BEACON.sight);
+  const alert = spawnUnit(s, 'spearman', 0, close.q, close.r);
+  for (const x of [byFire, distant, alert]) { x.movesLeft = 1; x.hasAttacked = false; assert.equal(sentry(s, x.id), 'watch'); }
+  const res = checkSentries(s, 0);
+  assert.deepEqual(res.find((r) => r.unitId === byFire.id), { unitId: byFire.id, result: 'beacon', cityId: cap.id });
+  assert.deepEqual(res.find((r) => r.unitId === alert.id), { unitId: alert.id, result: 'alert' });
+  assert.equal(res.find((r) => r.unitId === distant.id), undefined);
+  assert.equal(byFire.sentry, undefined);
+  assert.equal(distant.sentry, 'watch');
+  // without the fire the watch by it would have slept on
+  sentry(s, byFire.id);
+  delete tile.beacon;
+  assert.deepEqual(checkSentries(s, 0), []);
+  assert.equal(byFire.sentry, 'watch');
+  tile.beacon = true;
+  // runOrders at the start of the turn reports it for the banner
+  assert.ok(runOrders(s, 0).some((r) => r.unitId === byFire.id && r.result === 'beacon'));
+  // nothing once the game is over
+  s.winner = 0;
+  assert.deepEqual(beaconAlarms(s, 0), []);
+});

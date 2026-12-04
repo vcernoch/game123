@@ -2,6 +2,16 @@
 
 Newest entry on top. Format: date – what was done – test status – questions for Vladimír.
 
+## 2026-12-04 – Beacon alarm (v0.68.0)
+- **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.68.0) is ahead of `main` (v0.37.0) – please merge it.
+- Starting state green (177 logic tests + smoke).
+- Phase 30 (watch over the land), second own improvement. A beacon showed the land around it, but an enemy walking into its sight was easy to miss on a big map, and units on watch nearby slept on unless the enemy came within 2 tiles of them. Now the fire raises the alarm.
+- In `game.js`: `beaconAlarms(state, player)` → `[{ q, r, cityId, enemies }]` for the player's beacons (by land holder) with enemy units within `beaconSight` (nearest first); the fire sees its whole radius, so nothing hidden leaks; nothing stored, empty after the game. `alarmText` ("🏮 The beacon near Oakford sees 2 enemies: Archer and Warrior."). `checkSentries` wakes a unit on watch within the fire's sight of an alarmed beacon with the new result `'beacon'` (+ `cityId`); the own-radius `'alert'` still comes first. `landHolder` now uses a small `landCity` helper (same answer, the city as well).
+- UI: dashed red outline and a red "!" by the fire on alarmed own beacons (live while the enemy is there); the start-of-turn bar lists each alarm and "Warrior on watch was called to arms by the beacon near …"; the tile panel adds "🏮 alarm: an enemy in sight". Help text updated.
+- No AI change (the AI already sees what its beacons see), no state structure change (`state.version` stays 42), no balance change.
+- Tests: +1 logic (range incl. hills, order, texts, no side effects, enemy/own units, land changing hands, game over; sentries: woken by the fire, far one sleeps on, close one gets the usual alert, no fire → no wake, runOrders reports it – fails without the change). Smoke test: a sentry by a fire and an enemy 3 tiles off; after a real enemy turn the bar names the beacon and the woken sentry, the tile panel shows the alarm (`artifacts/screenshot-beacon-alarm.png`).
+- Status: `npm run check` green (178 logic tests + smoke).
+
 ## 2026-12-03 – Beacon (v0.67.0)
 - **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.67.0) is ahead of `main` (v0.37.0) – please merge it.
 - Starting state green (175 logic tests + smoke).

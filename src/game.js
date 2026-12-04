@@ -1916,13 +1916,21 @@ export function sentry(state, unitId) {
 }
 
 // Start of the player's turn: wakes units on watch. An enemy in sight within SENTRY.radius → 'alert';
+// an own beacon whose fire sees the unit spots an enemy (beaconAlarms) → 'beacon' (+ cityId of the beacon's land);
 // a resting unit back at full HP → 'healed'. Returns [{ unitId, result }] for the banner.
 export function checkSentries(state, player) {
   const out = [];
+  let alarms = null; // computed only when someone is on watch
   for (const unit of state.units.filter((u) => u.owner === player && u.sentry)) {
+    alarms ??= beaconAlarms(state, player);
+    const alarm = alarmNear(state, alarms, unit);
     if (enemyInSight(state, unit, SENTRY.radius)) {
       delete unit.sentry;
       out.push({ unitId: unit.id, result: 'alert' });
+    } else if (alarm) {
+      // a beacon whose fire sees the unit spotted an enemy: the watch is called to arms
+      delete unit.sentry;
+      out.push({ unitId: unit.id, result: 'beacon', cityId: alarm.cityId });
     } else if (unit.sentry === 'heal' && unit.hp >= UNIT_TYPES[unit.type].hp) {
       delete unit.sentry;
       out.push({ unitId: unit.id, result: 'healed' });
@@ -3446,14 +3454,20 @@ function razeStockade(state, unit, tile, victim, city) {
 // Owner of the land on a tile (player index, null for a neutral city, undefined outside any territory) – the
 // same answer as territoryOwner, but without building the whole territory map (visibleTiles runs often).
 export function landHolder(state, q, r) {
-  if (tileAt(state, q, r)?.terrain === 'water') return undefined;
+  const city = landCity(state, q, r);
+  return city ? city.owner : undefined;
+}
+
+// The city whose territory the tile belongs to (null outside any territory) – territoryMap's answer for one tile.
+function landCity(state, q, r) {
+  if (tileAt(state, q, r)?.terrain === 'water') return null;
   let best = null;
   let bestD = Infinity;
   for (const c of state.cities) {
     const d = distance({ q, r }, c);
     if (d <= TERRITORY.radius && (d < bestD || (d === bestD && c.id < best.id))) { best = c; bestD = d; }
   }
-  return best ? best.owner : undefined;
+  return best;
 }
 
 // How far a beacon on the tile lets its holder see (hills raise it like they raise a unit's sight).
@@ -3486,6 +3500,52 @@ export function beaconReveals(state, unit) {
     if (distance(t, tile) <= radius && !seen.has(k)) out.add(k);
   }
   return out;
+}
+
+// Beacon alarm: the player's beacons (by who holds the land) with enemy units within the fire's sight. The fire
+// watches its whole radius, so these enemies are in sight anyway – nothing hidden leaks. Computed, nothing stored:
+// the map marks alarmed beacons while the enemy is there, the start-of-turn banner names them and units on watch
+// within the fire's sight wake up (checkSentries). Returns [{ q, r, cityId, enemies: [unit ids, nearest first] }]
+// in tile order.
+export function beaconAlarms(state, player) {
+  const out = [];
+  if (state.winner !== null) return out;
+  for (const t of Object.values(state.tiles)) {
+    if (!t.beacon) continue;
+    const city = landCity(state, t.q, t.r);
+    if (!city || city.owner !== player) continue;
+    const radius = beaconSight(t);
+    const enemies = state.units
+      .filter((u) => u.owner !== player && distance(u, t) <= radius)
+      .sort((a, b) => distance(a, t) - distance(b, t) || a.id - b.id);
+    if (enemies.length) out.push({ q: t.q, r: t.r, cityId: city.id, enemies: enemies.map((u) => u.id) });
+  }
+  return out;
+}
+
+// Banner line for an alarm: "🏮 The beacon near Oakford sees 2 enemies: Horseman, Warrior."
+export function alarmText(state, alarm) {
+  const city = state.cities.find((c) => c.id === alarm.cityId);
+  const types = alarm.enemies.map((id) => UNIT_TYPES[getUnit(state, id).type].name);
+  const n = types.length;
+  return `🏮 The beacon near ${city.name} sees ${n === 1 ? 'an enemy' : `${n} enemies`}: ${joinList(countList(types))}.`;
+}
+
+// ['Warrior', 'Archer', 'Warrior'] → ['Warrior ×2', 'Archer'] (first appearance order).
+function countList(names) {
+  const counts = new Map();
+  for (const n of names) counts.set(n, (counts.get(n) || 0) + 1);
+  return [...counts].map(([n, c]) => (c > 1 ? `${n} ×${c}` : n));
+}
+
+// The alarmed beacon whose fire sees the unit (nearest first), or null.
+function alarmNear(state, alarms, unit) {
+  let best = null;
+  for (const a of alarms) {
+    const d = distance(unit, a);
+    if (d <= beaconSight(tileAt(state, a.q, a.r)) && (!best || d < distance(unit, best))) best = a;
+  }
+  return best;
 }
 
 // Lights a beacon under the unit. Returns the 'beacon' event or null when not allowed.

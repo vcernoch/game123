@@ -39,6 +39,7 @@ function hexPath(ctx, cx, cy, size) {
 //          swaps: Set(unitId) of own units the selected unit can swap places with (while picking),
 //          inspired: Set(unitId) of own units inspired by the selected hero (small gold chevron badge),
 //          exposure: { q, r, kind, count } badge at the end of a move (see EXPOSURE),
+//          alarms: [{ q, r }] own beacons that see an enemy (red dashed outline and a "!" by the fire),
 //          siegeSpots: [{ q, r }] the best gate tiles to encircle a selected enemy city (steel outline + chain link),
 //          restSpot: { q, r } the best tile in reach for a wounded selected unit to heal (green outline + cross),
 //          outlook: Map(unitId -> 'kill'|'win'|'even'|'lose'|'die') expected result of attacking that target,
@@ -164,6 +165,9 @@ export function render(ctx, state, view = {}) {
     if (view.swaps && view.swaps.has(u.id)) drawSwapRing(ctx, c.x, c.y);
     if (view.inspired && view.inspired.has(u.id)) drawInspireBadge(ctx, c.x, c.y);
   }
+
+  // own beacons that see an enemy right now: a red ring around the tile and a "!" by the fire
+  for (const a of view.alarms || []) drawAlarm(ctx, tileCenter(a.q, a.r));
 
   // where the player lost units or cities in the last enemy turn (until the player ends the turn)
   for (const m of view.lossMarks || []) {
@@ -985,6 +989,32 @@ function drawStockade(ctx, x, y) {
     ctx.fill();
     ctx.stroke();
   }
+  ctx.restore();
+}
+
+// Beacon alarm: a dashed red hex outline and a small red "!" disc next to the fire basket (see drawBeacon).
+function drawAlarm(ctx, c) {
+  ctx.save();
+  hexPath(ctx, c.x, c.y, HEX_SIZE - 4);
+  ctx.setLineDash([5, 3]);
+  ctx.strokeStyle = 'rgba(230, 50, 40, 0.9)';
+  ctx.lineWidth = 2.2;
+  ctx.stroke();
+  ctx.setLineDash([]);
+  const x = c.x - 15 + 9;
+  const y = c.y - 23;
+  ctx.fillStyle = '#d8342a';
+  ctx.strokeStyle = '#fff3e0';
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.arc(x, y, 5.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = '#fff';
+  ctx.font = 'bold 9px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('!', x, y + 0.5);
   ctx.restore();
 }
 

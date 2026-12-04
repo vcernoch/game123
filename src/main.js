@@ -7,7 +7,7 @@ import {
   upgradeOptions, upgradeUnit, canDisband, disbandRefund, disbandUnit, chargeReady, movesAfterAttack, pursuesInto,
   updateSightings, lastSeen, lastSeenAt, lastSeenText, armyOverview, ARMY_STATUS, ruinBelieved,
   canExplore, setExplore, canPillage, pillageKind, pillage, isPillaged, pillageTurnsLeft, canRepair, repair,
-  rallyPath, setRally, clearRally, swapPartners, swapUnits, canBuildRoad, buildRoad, canFell, fellForest, canPlant, plantForest, saplingRoundsLeft, canFarm, buildFarm, farmCities, canStockade, buildStockade, canBeacon, lightBeacon, beaconReveals, beaconSight, timelineFor, adviseTurn, suggestRecruit, growthText, tradeText, tradeRoute, unrestText, breachText, siegeText, siegePlan, siegePlanText, focusOf, focusText, setFocus, levy, levyProblem, setRecruitOrder, clearRecruitOrder, recruitOrderText, enemyTurnReplay,
+  rallyPath, setRally, clearRally, swapPartners, swapUnits, canBuildRoad, buildRoad, canFell, fellForest, canPlant, plantForest, saplingRoundsLeft, canFarm, buildFarm, farmCities, canStockade, buildStockade, canBeacon, lightBeacon, beaconReveals, beaconSight, beaconAlarms, alarmText, timelineFor, adviseTurn, suggestRecruit, growthText, tradeText, tradeRoute, unrestText, breachText, siegeText, siegePlan, siegePlanText, focusOf, focusText, setFocus, levy, levyProblem, setRecruitOrder, clearRecruitOrder, recruitOrderText, enemyTurnReplay,
   perkAttackMult, perkOptions, perkChoices, perkText, learnPerk, seasonInfo, seasonStarted, riverCrossCost, frostBound, frostLoss, harvestGold, winterCamp, campSaves, incomeLedger, lostText, sackRisk,
   attackOutlook, attackOutlooks, outlookText, moveExposure, exposureText, healForecast, healText, healAt, restSpot, restText,
 } from './game.js';
@@ -302,6 +302,7 @@ function drawBoard() {
     inspired: u && u.owner === 0 && !busy() ? new Set(inspiredUnits(state, u).map((o) => o.id)) : null,
     swaps: mine && swapPick === u.id ? new Set(swapPartners(state, u).map((o) => o.id)) : null,
     lossMarks: busy() ? null : lossMarks,
+    alarms: busy() ? null : beaconAlarms(state, 0),
     ping: pingView(),
     ghosts: busy() ? null : lastSeen(state, 0),
     ...paths,
@@ -568,7 +569,9 @@ function updateHud() {
       : tile.felled ? ' · felled forest (stumps)' : tile.planted ? ' · planted forest' : '';
     const farm = tile.farm ? ' · farm (the city next to it grows faster)' : '';
     const stockade = tile.stockade ? ` · stockade (units of the land's owner defend +${Math.round(STOCKADE.defBonus * 100)} %, no charge)` : '';
-    const beacon = tile.beacon ? ` · beacon (the land's owner sees ${beaconSight(tile)} tiles around)` : '';
+    const alarm = tile.beacon ? beaconAlarms(state, 0).find((a) => a.q === tile.q && a.r === tile.r) : null;
+    const beacon = !tile.beacon ? ''
+      : ` · beacon (the land's owner sees ${beaconSight(tile)} tiles around)${alarm ? ` – 🏮 alarm: ${alarm.enemies.length === 1 ? 'an enemy' : `${alarm.enemies.length} enemies`} in sight` : ''}`;
     html = `<p>${t.name}${felled}${farm}${stockade}${beacon}${t.passable ? ` · move ${t.cost} · defense +${Math.round(t.defBonus * 100)} %` : ' · impassable'}${high}${noCharge}${road}${river}</p>`;
     if (tile.terrain && t.passable && zocTiles(state, 0).has(key(hover.q, hover.r))) {
       html += '<p class="hint">Enemy zone of control – a unit that steps here must stop</p>';
@@ -1166,9 +1169,10 @@ function doEndTurn(force = false) {
     save();
     if (walked.length) await anim.play(beforeOrders, walked);
     aiRunning = false;
-    const stopped = orders.filter((o) => ['interrupted', 'blocked', 'done', 'alert', 'healed'].includes(o.result))
-      .map((o) => orderText(getUnit(state, o.unitId), o.result));
-    showNotice(happened, [...grew, ...stopped], report, seasonNews());
+    const stopped = orders.filter((o) => ['interrupted', 'blocked', 'done', 'alert', 'beacon', 'healed'].includes(o.result))
+      .map((o) => orderText(getUnit(state, o.unitId), o.result, o));
+    const alarms = state.winner === null && state.current === 0 ? beaconAlarms(state, 0).map((a) => alarmText(state, a)) : [];
+    showNotice(happened, [...grew, ...alarms, ...stopped], report, seasonNews());
     draw();
   }, 250);
 }
@@ -1183,8 +1187,9 @@ function siegeNews(e) {
 }
 
 // Why a move order stopped, for the banner.
-function orderText(unit, result) {
+function orderText(unit, result, order = {}) {
   const name = unit ? UNIT_TYPES[unit.type].name : 'A unit';
+  if (result === 'beacon') return `${name} on watch was called to arms by the beacon near ${state.cities.find((c) => c.id === order.cityId).name}.`;
   if (result === 'done') return `${name} has explored all the land it can reach.`;
   if (result === 'alert') return `${name} on watch spotted an enemy nearby.`;
   if (result === 'healed') return `${name} is fully healed and ready.`;

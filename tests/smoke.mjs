@@ -1778,6 +1778,48 @@ try {
   if (!(await page.textContent('#info')).includes('beacon (the land\'s owner sees 3 tiles around)')) throw new Error('beacon: the tile panel does not mention it');
   await page.screenshot({ path: 'artifacts/screenshot-beacon.png' });
 
+  // beacon alarm: a warrior on watch by the fire, an enemy warrior 3 tiles off (out of the sentry's own watch);
+  // after the enemy turn the banner names the beacon and the woken sentry, the tile panel shows the alarm
+  const watch = await page.evaluate(async (p) => {
+    const g = await import('./src/game.js');
+    const st = window.__game.getState();
+    const hexDist = (a, b) => Math.max(Math.abs(a.q - b.q), Math.abs(a.r - b.r), Math.abs(a.q + a.r - b.q - b.r));
+    st.units = st.units.filter((u) => u.owner !== 1 || hexDist(u, p) > 6); // nobody else of the enemy's near
+    st.gold[1] = 0; // the AI recruits nobody who could interfere
+    const e = Object.values(st.tiles).find((x) => hexDist(x, p) === 3 && g.isFree(st, x.q, x.r) && !x.ruin && x.terrain !== 'water');
+    if (!e) return { error: 'no tile for the enemy' };
+    const enemy = g.spawnUnit(st, 'warrior', 1, e.q, e.r);
+    enemy.fortified = true;
+    const guard = g.spawnUnit(st, 'warrior', 0, p.q, p.r);
+    guard.movesLeft = 1; guard.hasAttacked = false;
+    g.sentry(st, guard.id);
+    g.drainEvents(st);
+    window.__game.refresh();
+    return { guard: guard.id, enemy: enemy.id };
+  }, fire);
+  if (watch.error) throw new Error(`beacon alarm: ${watch.error}`);
+  await page.evaluate(() => window.__game.endTurn());
+  await page.waitForFunction(() => !window.__game.isBusy() && window.__game.getState().current === 0, null, { timeout: 20000 });
+  const alarm = await page.evaluate(async (p) => {
+    const g = await import('./src/game.js');
+    const st = window.__game.getState();
+    const guard = g.getUnit(st, p.guard);
+    // the banner pushed the board down – measure the beacon tile again
+    const rnd = await import('./src/render.js');
+    const rect = document.getElementById('board').getBoundingClientRect();
+    const k = rect.width / rnd.canvasSize(st).w;
+    const c = rnd.tileCenter(p.q, p.r);
+    return { notice: document.getElementById('notice').textContent, alarms: g.beaconAlarms(st, 0).length, sentry: guard && guard.sentry,
+      x: rect.left + c.x * k, y: rect.top + c.y * k };
+  }, { ...watch, q: fire.q, r: fire.r });
+  if (!alarm.alarms || !alarm.notice.includes('🏮 The beacon near') || !alarm.notice.includes('called to arms by the beacon') || alarm.sentry) {
+    throw new Error(`beacon alarm: ${JSON.stringify(alarm)}`);
+  }
+  await page.mouse.move(alarm.x, alarm.y);
+  const alarmInfo = await page.textContent('#info');
+  if (!alarmInfo.includes('🏮 alarm:')) throw new Error(`beacon alarm: the tile panel does not mention it (${alarmInfo})`);
+  await page.screenshot({ path: 'artifacts/screenshot-beacon-alarm.png' });
+
   // rivers: large map without fog, hovering a river tile shows its description in the panel
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.evaluate(() => { window.__game.newGame(4242, { size: 'large', fog: false }); });

@@ -169,6 +169,7 @@ Check off `[x]` when done. Add new ideas to the end of the relevant phase or to 
 
 ## Phase 30 – watch over the land (own improvements)
 - [x] Beacon (🏮 / J): a unit that hasn't attacked and has a move left lights a watch fire on a tile of its own territory (not a city, a ruin or a stockade – one field work per tile) for 5 gold and ends its turn; whoever holds the land sees 3 tiles around it (4 on hills) with nobody standing there; it changes sides with the city, an enemy raider (not a scout) burns it down with pillage (+2 gold, after a stockade, before a farm); pole and flame on the map, tile panel, button tooltip counts the newly watched tiles, chronicle, enemy turn report; the AI lights beacons on the quiet edges of its land where they watch the most new tiles and its raiders go for the player's
+- [x] Beacon alarm (🏮): an own beacon with an enemy unit within the fire's sight raises the alarm – a dashed red outline and a red ! on the map while the enemy is there, the start-of-turn bar names the beacon and the enemy types, the tile panel says so, and own units on watch within the fire's sight are called to arms (woken); computed from what the fire sees anyway, nothing stored
 
 ## Ideas (unordered)
 - Diplomacy with multiple AIs
