@@ -8550,3 +8550,81 @@ test('beacon alarm: a fire that sees an enemy raises the alarm and calls units o
   s.winner = 0;
   assert.deepEqual(beaconAlarms(s, 0), []);
 });
+
+// ---------- beacon advisor ----------
+import { beaconPost } from '../src/game.js';
+
+test('beacon advisor: a unit on a quiet edge of own land is told to light a beacon; the raid alert guards beacons', () => {
+  const { s, cap, tile, u } = beaconSetup();
+  s.units = s.units.filter((x) => x.owner === 0);
+  s.gold[0] = BEACON.gold + ADVISOR.buildReserve; // just enough
+  const hints = () => adviseTurn(s, 0).filter((t) => t.kind === 'beacon');
+  const reveals = beaconReveals(s, u).size;
+  assert.ok(reveals >= ADVISOR.beaconNew, `the fire would watch ${reveals} new tiles`);
+  assert.deepEqual(beaconPost(s, [u], []), { unit: u, reveals });
+  let tips = hints();
+  assert.equal(tips.length, 1);
+  assert.equal(tips[0].icon, '🏮');
+  assert.equal(tips[0].text, `Warrior can light a beacon near ${cap.name} (${BEACON.gold} gold) – the fire would keep watch over ${reveals} tiles your cities and beacons don't see.`);
+  assert.equal(tips[0].unitId, u.id);
+  assert.deepEqual([tips[0].q, tips[0].r], [tile.q, tile.r]);
+  const before = JSON.stringify(s);
+  adviseTurn(s, 0);
+  assert.equal(JSON.stringify(s), before, 'advice changes nothing');
+  // the gold must leave the build reserve
+  s.gold[0] -= 1;
+  assert.deepEqual(hints(), [], 'too poor');
+  s.gold[0] += 1;
+  // a fortified unit holds its post; a spent unit can't
+  u.fortified = true;
+  assert.deepEqual(hints(), [], 'fortified');
+  delete u.fortified;
+  u.movesLeft = 0;
+  assert.deepEqual(hints(), [], 'no moves left');
+  u.movesLeft = 1;
+  // too little new land to watch
+  const bar = ADVISOR.beaconNew;
+  ADVISOR.beaconNew = reveals + 1;
+  try { assert.equal(beaconPost(s, [u], []), null); } finally { ADVISOR.beaconNew = bar; }
+  // without fog there is nothing to watch
+  s.fog = false;
+  assert.equal(beaconPost(s, [u], []), null);
+  s.fog = true;
+  // a visible enemy close by: the unit has better things to do
+  const near = Object.values(s.tiles).find((t) => isPassable(s, t.q, t.r) && !cityAt(s, t.q, t.r) && !unitAt(s, t.q, t.r)
+    && distance(t, tile) === ADVISOR.beaconQuiet && visibleTiles(s, 0).has(key(t.q, t.r)));
+  const e = spawnUnit(s, 'scout', 1, near.q, near.r);
+  assert.equal(beaconPost(s, [u], [e]), null);
+  assert.deepEqual(hints(), [], 'enemy near');
+  s.units = s.units.filter((x) => x !== e);
+  // of two candidates, the one whose fire watches more wins
+  const other = Object.values(s.tiles).find((t) => isPassable(s, t.q, t.r) && !t.resource && !t.ruin && !cityAt(s, t.q, t.r)
+    && !unitAt(s, t.q, t.r) && territoryOwner(s, t.q, t.r) === 0 && distance(t, cap) === 1);
+  const w = spawnUnit(s, 'warrior', 0, other.q, other.r);
+  w.movesLeft = 1; w.hasAttacked = false;
+  const wr = beaconReveals(s, w).size;
+  const pick = beaconPost(s, [w, u], []);
+  assert.equal(pick.unit, wr > reveals || (wr === reveals && w.id < u.id) ? w : u);
+  s.units = s.units.filter((x) => x !== w);
+  // lighting it ends the hint (the land is watched now)
+  lightBeacon(s, u.id);
+  assert.deepEqual(hints(), []);
+  assert.equal(beaconPost(s, [u], []), null);
+
+  // raid alert: an enemy raider next to the beacon is flagged
+  const side = neighbors(tile.q, tile.r).map((n) => tileAt(s, n.q, n.r)).find((x) => x && isPassable(s, x.q, x.r)
+    && !cityAt(s, x.q, x.r) && !unitAt(s, x.q, x.r) && !x.resource && !x.farm && !x.stockade
+    && neighbors(x.q, x.r).every((n) => !tileAt(s, n.q, n.r)?.resource && !tileAt(s, n.q, n.r)?.farm));
+  s.units = [];
+  spawnUnit(s, 'warrior', 0, cap.q, cap.r).movesLeft = 0; // keeps the capital guarded
+  const raider = spawnUnit(s, 'warrior', 1, side.q, side.r);
+  const threat = raidThreat(s, 0, [raider]);
+  assert.equal(threat.tile, tile);
+  assert.equal(threat.d, 1);
+  const raid = adviseTurn(s, 0).find((t) => t.kind === 'raid');
+  assert.match(raid.text, new RegExp(`^An enemy Warrior is next to your beacon near ${cap.name} and can burn it down next turn`));
+  // a scout can't burn it: no alert
+  s.units = s.units.filter((x) => x !== raider);
+  const sc = spawnUnit(s, 'scout', 1, side.q, side.r);
+  assert.equal(raidThreat(s, 0, [sc]), null);
+});

@@ -4273,15 +4273,15 @@ export function adviseTurn(state, player) {
     const { tile, e, d } = raid;
     const terr = territoryMap(state);
     const city = state.cities.find((c) => c.id === terr.get(key(tile.q, tile.r)));
-    // a stockade burns first (see pillageKind), then a farm, then a resource
-    const what = tile.stockade ? `your stockade near ${city.name}` : tile.farm ? `your farm by ${city.name}`
+    // a stockade burns first (see pillageKind), then a beacon, then a farm, then a resource
+    const what = tile.stockade ? `your stockade near ${city.name}` : tile.beacon ? `your beacon near ${city.name}` : tile.farm ? `your farm by ${city.name}`
       : `your ${RESOURCES[tile.resource].name.toLowerCase()} near ${city.name}`;
     const striker = mine.filter((u) => attackTargets(state, u).includes(e))
       .map((u) => ({ u, p: previewAttack(state, u, e) })).filter((x) => !x.p.dies)
       .sort((a, b) => (b.p.kills ? 1 : 0) - (a.p.kills ? 1 : 0) || b.p.damage - a.p.damage || a.u.id - b.u.id)[0]?.u;
     const guard = striker || d === 0 ? null
       : mine.filter((u) => moves.get(u.id)?.has(key(tile.q, tile.r))).sort((a, b) => distance(a, tile) - distance(b, tile) || a.id - b.id)[0];
-    const deed = tile.stockade ? 'burn it down' : tile.farm ? 'burn it' : 'pillage it';
+    const deed = tile.stockade || tile.beacon ? 'burn it down' : tile.farm ? 'burn it' : 'pillage it';
     const how = striker ? ` – strike it with ${unitTitle(striker)}.`
       : guard ? ` – move ${unitTitle(guard)} onto it to guard it.`
       : '.';
@@ -4309,6 +4309,14 @@ export function adviseTurn(state, player) {
     add('trade', `The trade route from ${c.name} is cut – drive the enemy ${UNIT_TYPES[e.type].name} off the road (+${TRADE.income} gold).`,
       e, { cityId: c.id });
     break;
+  }
+
+  // a watch post: a unit on a quiet edge of own land can light a beacon that keeps watch over unwatched land
+  const post = beaconPost(state, mine, enemies);
+  if (post) {
+    const city = landCity(state, post.unit.q, post.unit.r);
+    add('beacon', `${unitTitle(post.unit)} can light a beacon near ${city.name} (${BEACON.gold} gold) – the fire would keep watch over`
+      + ` ${post.reveals} tiles your cities and beacons don't see.`, post.unit, { unitId: post.unit.id });
   }
 
   // a promoted unit with a perk still to choose (the lowest id, so the hint is stable)
@@ -4363,15 +4371,33 @@ export function stockadeHolder(state, units, threats) {
     .sort((a, b) => threats.get(key(b.q, b.r)) - threats.get(key(a.q, a.r)) || a.id - b.id)[0] || null;
 }
 
+// Where a beacon would watch the most: { unit, reveals } for the own unit that can light one right now (own land,
+// not a city, ruin or field work, not fortified) with no visible enemy within ADVISOR.beaconQuiet tiles (a unit
+// facing the enemy has better things to do) and whose fire would add at least ADVISOR.beaconNew tiles to the
+// lasting watch (beaconReveals); the gold for it must leave ADVISOR.buildReserve. Most new tiles first, then the
+// lowest id. Null without fog.
+export function beaconPost(state, units, enemies) {
+  if (!state.fog || !units.length) return null;
+  if (state.gold[units[0].owner] < BEACON.gold + ADVISOR.buildReserve) return null;
+  let best = null;
+  for (const u of units) {
+    if (u.fortified || !canBeacon(state, u) || enemies.some((e) => distance(e, u) <= ADVISOR.beaconQuiet)) continue;
+    const reveals = beaconReveals(state, u).size;
+    if (reveals < ADVISOR.beaconNew) continue;
+    if (!best || reveals > best.reveals || (reveals === best.reveals && u.id < best.unit.id)) best = { unit: u, reveals };
+  }
+  return best;
+}
+
 // The raid the player should worry about most: { tile, e, d } for a visible enemy raider (not a scout) standing
-// on (d 0) or next to (d 1) an own stockade, farm or unpillaged resource outside a city, or null. On-tile raiders
+// on (d 0) or next to (d 1) an own stockade, beacon, farm or unpillaged resource outside a city, or null. On-tile raiders
 // come first, then the lowest unit id, so the hint stays stable.
 export function raidThreat(state, player, enemies) {
   const raiders = enemies.filter((e) => !UNIT_TYPES[e.type].noCapture).sort((a, b) => a.id - b.id);
   if (!raiders.length) return null;
   let best = null;
   for (const tile of Object.values(state.tiles)) {
-    if (!tile.stockade && !tile.farm && !(tile.resource && !isPillaged(state, tile))) continue;
+    if (!tile.stockade && !tile.beacon && !tile.farm && !(tile.resource && !isPillaged(state, tile))) continue;
     if (cityAt(state, tile.q, tile.r) || territoryOwner(state, tile.q, tile.r) !== player) continue;
     for (const e of raiders) {
       const d = distance(tile, e);

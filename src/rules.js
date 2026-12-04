@@ -407,6 +407,11 @@ export const ADVISOR = {
   // hold the line: a unit in own land (not in a city) that this many visible enemies can strike next turn
   // is told to raise a stockade where it stands (when it can afford one)
   stockadeThreats: 2,
+  // watch post: with fog, a unit in own land with no visible enemy within `beaconQuiet` tiles that can light a
+  // beacon where the fire would watch at least `beaconNew` tiles no own city or beacon watches yet (gold for the
+  // beacon plus buildReserve left over)
+  beaconNew: 8,
+  beaconQuiet: 3,
   buildReserve: 10,
   buildOrder: ['market', 'walls', 'barracks', 'temple', 'infirmary', 'watchtower', 'academy'],
   kinds: {
@@ -424,6 +429,7 @@ export const ADVISOR = {
     raid:       { icon: '🔥', order: 5.1 },
     unrest:     { icon: '✊', order: 5.2 },
     trade:      { icon: '🛤', order: 5.5 },
+    beacon:     { icon: '🏮', order: 5.7 },
     perk:       { icon: '★', order: 5.8 },
     focus:      { icon: '⚖', order: 8 },
     recruit:    { icon: '⚑', order: 6 },

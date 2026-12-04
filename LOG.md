@@ -2,6 +2,17 @@
 
 Newest entry on top. Format: date – what was done – test status – questions for Vladimír.
 
+## 2026-12-04 – Beacon advisor (v0.69.0)
+- **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.69.0) is ahead of `main` (v0.37.0) – please merge it.
+- Starting state green (178 logic tests + smoke).
+- Phase 30 (watch over the land), third own improvement. The AI picks good beacon spots by itself (`lightBeacons`), but the player had to find them alone, and the raid alert didn't watch beacons although AI raiders go for them.
+- `ADVISOR.beaconNew` 8, `ADVISOR.beaconQuiet` 3 and the `beacon` advisor kind (🏮, order 5.7) in `rules.js`. In `game.js`: `beaconPost(state, units, enemies)` → `{ unit, reveals }` – an own unit that can light a beacon right now (`canBeacon`), not fortified, with no visible enemy within 3 tiles, whose fire would add 8+ tiles to the lasting watch (`beaconReveals`); the gold must leave `ADVISOR.buildReserve` (10); most new tiles first, then the lowest id; null without fog. `adviseTurn` adds "Archer can light a beacon near Your Capital (5 gold) – the fire would keep watch over 18 tiles your cities and beacons don't see."
+- Raid alert: `raidThreat` also counts own beacons; the text says "… next to your beacon near X and can burn it down next turn" (after a stockade, before a farm – like `pillageKind`).
+- Frequency (8 AI-vs-AI games with fog, 960 player turns, scratch script): the hint is among the top three in ~1 % of turns – rare, not nagging.
+- Help text lists the new hint. No AI change, no state structure change (`state.version` stays 42).
+- Tests: +1 logic (hint with exact text, unit and tile; no side effects; too poor, fortified, no moves, too little new land, no fog, enemy near → none; the better of two spots wins; lighting it ends the hint; raid alert next to a beacon, not for a scout). The desktop smoke screenshot shows the hint in the advisor panel.
+- Status: `npm run check` green (179 logic tests + smoke).
+
 ## 2026-12-04 – Beacon alarm (v0.68.0)
 - **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.68.0) is ahead of `main` (v0.37.0) – please merge it.
 - Starting state green (177 logic tests + smoke).
