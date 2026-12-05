@@ -174,6 +174,7 @@ Check off `[x]` when done. Add new ideas to the end of the relevant phase or to 
 
 ## Phase 31 – ranged tactics (own improvements)
 - [x] Take aim (🎯 / Y): an archer that hasn't moved or attacked gives up its turn to aim; until its owner's next turn the first enemy that moves onto a tile within its range takes a normal attack from it (no counterattack, at the first tile of the path in range, never below 1 HP, the move goes on); the shot uses up the aim; crosshair badge, aim zones (red for visible enemy aimers while an own unit is selected), move tooltip / touch confirmation warn, chronicle, turn report, replay; the AI aims with idle archers and garrisons that see an enemy and avoids ending moves in aimed zones
+- [x] Aim advisor (🎯 hint): an own archer that can still aim, has no visible enemy in range and sees an enemy within 4 tiles that could walk into its range next turn is told to take aim (most such enemies first); the badly wounded and endangered heroes are left to their own hints
 
 ## Ideas (unordered)
 - Diplomacy with multiple AIs

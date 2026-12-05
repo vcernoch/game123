@@ -4366,6 +4366,16 @@ export function adviseTurn(state, player) {
       + ` (${STOCKADE.gold} gold) for +${Math.round(STOCKADE.defBonus * 100)} % defense.`, holder, { unitId: holder.id });
   }
 
+  // an idle archer with nothing to shoot but enemies coming: take aim at whoever steps into range
+  const aimer = aimPost(state, mine.filter((u) => u !== hurt && u !== champ), enemies);
+  if (aimer) {
+    const n = aimer.foes.length;
+    const range = UNIT_TYPES[aimer.unit.type].range;
+    add('aim', `${unitTitle(aimer.unit)} has nothing to shoot, but ${n === 1 ? `an enemy ${UNIT_TYPES[aimer.foes[0].type].name}` : `${n} enemies`}`
+      + ` could walk within ${range} tiles of it next turn – take aim, and the first to come takes a shot without striking back.`,
+    aimer.unit, { unitId: aimer.unit.id });
+  }
+
   // an own pillaged resource that can be repaired
   if (gold >= REPAIR.gold) {
     const terr = territoryMap(state);
@@ -4502,6 +4512,32 @@ export function beaconPost(state, units, enemies) {
     const reveals = beaconReveals(state, u).size;
     if (reveals < ADVISOR.beaconNew) continue;
     if (!best || reveals > best.reveals || (reveals === best.reveals && u.id < best.unit.id)) best = { unit: u, reveals };
+  }
+  return best;
+}
+
+// The own archer that should take aim, or null: { unit, foes } for an archer that can aim right now (it hasn't
+// moved or attacked), isn't marching or exploring, has no visible enemy within its range (it should shoot
+// instead) and sees enemies within ADVISOR.aimRadius tiles that could move onto a tile within its range next turn
+// (with full movement – `foes`, lowest id first). Most foes first, then the lowest id. Changes nothing.
+export function aimPost(state, units, enemies) {
+  let best = null;
+  const moveCache = new Map();
+  const movesOf = (e) => {
+    if (!moveCache.has(e.id)) {
+      const ghost = { ...e, movesLeft: unitMove(state, e), hasAttacked: false };
+      moveCache.set(e.id, [...searchMoves(state, ghost).result.keys()].map((k) => k.split(',').map(Number)));
+    }
+    return moveCache.get(e.id);
+  };
+  for (const u of units) {
+    if (!canAim(state, u) || u.goto || u.explore) continue;
+    const range = UNIT_TYPES[u.type].range;
+    const near = enemies.filter((e) => distance(e, u) <= ADVISOR.aimRadius);
+    if (!near.length || near.some((e) => distance(e, u) <= range)) continue;
+    const foes = near.filter((e) => movesOf(e).some(([q, r]) => distance({ q, r }, u) <= range)).sort((a, b) => a.id - b.id);
+    if (!foes.length) continue;
+    if (!best || foes.length > best.foes.length || (foes.length === best.foes.length && u.id < best.unit.id)) best = { unit: u, foes };
   }
   return best;
 }

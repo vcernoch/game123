@@ -2,6 +2,15 @@
 
 Newest entry on top. Format: date – what was done – test status – questions for Vladimír.
 
+## 2026-12-05 – Aim advisor (v0.71.0)
+- **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.71.0) is ahead of `main` (v0.37.0) – please merge it.
+- Starting state green (183 logic tests + smoke).
+- Phase 31 (ranged tactics), second own improvement. The AI aims with idle archers by itself (`wantsAim`), but the player had to spot the moment alone – an archer with nothing to shoot simply waited or fortified while the enemy walked up.
+- `ADVISOR.aimRadius` 4 and the `aim` advisor kind (🎯, order 4.6, right after the stockade hint) in `rules.js`. In `game.js`: `aimPost(state, units, enemies)` → `{ unit, foes }` – an own archer that can aim right now (`canAim`), isn't marching or exploring, has no visible enemy within its range (it should shoot instead) and sees enemies within 4 tiles whose full-movement reach next turn includes a tile within its range; most such enemies first, then the lowest id. `adviseTurn` adds "Archer has nothing to shoot, but an enemy Warrior could walk within 2 tiles of it next turn – take aim, and the first to come takes a shot without striking back." and skips the unit already flagged as badly wounded or as an endangered champion. Only visible enemies count.
+- Help text lists the new hint. No AI change, no state structure change (`state.version` stays 43), no balance change.
+- Tests: +1 logic (hint with exact text, unit and tile; no side effects; enemy already in range, too far, can't move, archer already moved, marching, not an archer → none; the better of two archers wins regardless of list order; taking aim ends the hint; game over).
+- Status: `npm run check` green (184 logic tests + smoke).
+
 ## 2026-12-05 – Take aim (v0.70.0)
 - **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.70.0) is ahead of `main` (v0.37.0) – please merge it.
 - Starting state green (179 logic tests + smoke).

@@ -8865,3 +8865,68 @@ test('take aim: real AI-vs-AI games aim and shoot and stay valid', () => {
   }
   assert.ok(aims > 0, 'the AI takes aim');
 });
+
+// ---------- aim advisor ----------
+import { aimPost } from '../src/game.js';
+
+test('aim advisor: an idle archer with nothing to shoot is told to take aim at enemies that could walk into its range', () => {
+  const { s, archer, foe } = aimSetup();
+  s.current = 0;
+  const range = UNIT_TYPES.archer.range;
+  const hints = () => adviseTurn(s, 0).filter((t) => t.kind === 'aim');
+  assert.equal(distance(archer, foe), 3);
+  assert.ok(ADVISOR.aimRadius >= 3);
+  assert.deepEqual(aimPost(s, [archer], [foe]), { unit: archer, foes: [foe] });
+  let tips = hints();
+  assert.equal(tips.length, 1);
+  assert.equal(tips[0].icon, '🎯');
+  assert.equal(tips[0].text, `Archer has nothing to shoot, but an enemy Warrior could walk within ${range} tiles of it next turn – take aim, and the first to come takes a shot without striking back.`);
+  assert.equal(tips[0].unitId, archer.id);
+  assert.deepEqual([tips[0].q, tips[0].r], [archer.q, archer.r]);
+  const before = JSON.stringify(s);
+  adviseTurn(s, 0);
+  assert.equal(JSON.stringify(s), before, 'advice changes nothing');
+  // an enemy already in range: shoot it instead
+  const close = Object.values(s.tiles).find((t) => distance(t, archer) === range && isPassable(s, t.q, t.r) && !unitAt(s, t.q, t.r) && !cityAt(s, t.q, t.r));
+  const e2 = spawnUnit(s, 'warrior', 1, close.q, close.r);
+  assert.equal(aimPost(s, [archer], [foe, e2]), null);
+  assert.deepEqual(hints(), [], 'something in range');
+  s.units = s.units.filter((x) => x !== e2);
+  // an enemy too far away
+  assert.equal(aimPost(s, [archer], []), null);
+  const bar = ADVISOR.aimRadius;
+  ADVISOR.aimRadius = 2;
+  try { assert.equal(aimPost(s, [archer], [foe]), null); } finally { ADVISOR.aimRadius = bar; }
+  // an enemy that can't move next turn can't walk into range (a slow catapult far off counts the same way)
+  const realMove = UNIT_TYPES.warrior.move;
+  UNIT_TYPES.warrior.move = 0;
+  try { assert.equal(aimPost(s, [archer], [foe]), null); } finally { UNIT_TYPES.warrior.move = realMove; }
+  // who can't aim or is busy
+  archer.moved = true;
+  assert.equal(aimPost(s, [archer], [foe]), null, 'already moved');
+  delete archer.moved;
+  archer.goto = { q: archer.q, r: archer.r };
+  assert.equal(aimPost(s, [archer], [foe]), null, 'marching');
+  delete archer.goto;
+  const w = spawnUnit(s, 'warrior', 0, ...(() => { const t = neighbors(archer.q, archer.r).find((n) => isPassable(s, n.q, n.r) && !unitAt(s, n.q, n.r)); return [t.q, t.r]; })());
+  w.movesLeft = 2; w.hasAttacked = false;
+  assert.equal(aimPost(s, [w], [foe]), null, 'only archers');
+  // of two archers, the one more enemies could reach wins; a tie goes to the lowest id
+  s.units = s.units.filter((x) => x !== w);
+  const a2 = spawnUnit(s, 'archer', 0, w.q, w.r);
+  a2.movesLeft = unitMove(s, a2); a2.hasAttacked = false;
+  const n1 = aimPost(s, [archer], [foe])?.foes.length || 0;
+  const n2 = aimPost(s, [a2], [foe])?.foes.length || 0;
+  const expected = n2 > n1 ? a2 : n1 > n2 ? archer : (archer.id < a2.id ? archer : a2);
+  assert.equal(aimPost(s, [a2, archer], [foe]).unit, expected);
+  assert.equal(aimPost(s, [archer, a2], [foe]).unit, expected, 'order of the list does not matter');
+  s.units = s.units.filter((x) => x !== a2);
+  // taking aim ends the hint
+  takeAim(s, archer.id);
+  assert.deepEqual(hints(), []);
+  // the other player's turn, game over: nothing
+  archer.overwatch = undefined; archer.movesLeft = unitMove(s, archer); archer.hasAttacked = false;
+  assert.equal(hints().length, 1);
+  s.winner = 1;
+  assert.deepEqual(hints(), []);
+});

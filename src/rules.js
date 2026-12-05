@@ -419,6 +419,9 @@ export const ADVISOR = {
   // beacon plus buildReserve left over)
   beaconNew: 8,
   beaconQuiet: 3,
+  // take aim: an own archer that can aim, has no visible enemy in range now, and sees an enemy within `aimRadius`
+  // tiles that could walk into its range next turn
+  aimRadius: 4,
   buildReserve: 10,
   buildOrder: ['market', 'walls', 'barracks', 'temple', 'infirmary', 'watchtower', 'academy'],
   kinds: {
@@ -432,6 +435,7 @@ export const ADVISOR = {
     ring:       { icon: '⛓', order: 3.5 },
     ruin:       { icon: '🏛', order: 4 },
     stockade:   { icon: '🪵', order: 4.5 },
+    aim:        { icon: '🎯', order: 4.6 },
     repair:     { icon: '🔧', order: 5 },
     raid:       { icon: '🔥', order: 5.1 },
     unrest:     { icon: '✊', order: 5.2 },
