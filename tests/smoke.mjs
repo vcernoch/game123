@@ -1820,6 +1820,62 @@ try {
   if (!alarmInfo.includes('🏮 alarm:')) throw new Error(`beacon alarm: the tile panel does not mention it (${alarmInfo})`);
   await page.screenshot({ path: 'artifacts/screenshot-beacon-alarm.png' });
 
+  // take aim: an archer aims with the panel button (crosshair, panel line, tooltip); a warrior's move tooltip
+  // warns about an aiming enemy archer whose zone it would walk into
+  const aimSet = await page.evaluate(async () => {
+    const g = await import('./src/game.js');
+    const rnd = await import('./src/render.js');
+    window.__game.newGame(31, { fog: false, happenings: false });
+    const st = window.__game.getState();
+    st.units = [];
+    const hexDist = (a, b) => Math.max(Math.abs(a.q - b.q), Math.abs(a.r - b.r), Math.abs(a.q + a.r - b.q - b.r));
+    const open = (x) => x.terrain === 'plains' && g.isFree(st, x.q, x.r) && !x.ruin && !x.road && !st.cities.some((c) => hexDist(c, x) < 2);
+    const tiles = Object.values(st.tiles);
+    let pick = null;
+    for (const w of tiles.filter(open)) {
+      const e = tiles.find((x) => hexDist(x, w) === 3 && open(x));
+      const step = e && tiles.find((x) => hexDist(x, w) === 1 && hexDist(x, e) === 2 && open(x));
+      const a = step && tiles.find((x) => hexDist(x, w) === 2 && hexDist(x, e) >= 4 && hexDist(x, step) >= 2 && open(x));
+      if (a) { pick = { w, e, step, a }; break; }
+    }
+    if (!pick) return { error: 'no layout' };
+    const enemy = g.spawnUnit(st, 'archer', 1, pick.e.q, pick.e.r);
+    enemy.overwatch = true;
+    const archer = g.spawnUnit(st, 'archer', 0, pick.a.q, pick.a.r);
+    archer.movesLeft = 2; archer.hasAttacked = false;
+    const warrior = g.spawnUnit(st, 'warrior', 0, pick.w.q, pick.w.r);
+    warrior.movesLeft = 2; warrior.hasAttacked = false;
+    g.spawnUnit(st, 'warrior', 1, st.cities.find((c) => c.owner === 1).q, st.cities.find((c) => c.owner === 1).r);
+    g.drainEvents(st);
+    window.__game.refresh();
+    const rect = document.getElementById('board').getBoundingClientRect();
+    const k = rect.width / rnd.canvasSize(st).w;
+    const at = (t) => { const c = rnd.tileCenter(t.q, t.r); return { x: rect.left + c.x * k, y: rect.top + c.y * k }; };
+    return { archer: archer.id, a: at(pick.a), w: at(pick.w), step: at(pick.step) };
+  });
+  if (aimSet.error) throw new Error(`take aim: ${aimSet.error}`);
+  await page.mouse.click(aimSet.w.x, aimSet.w.y);
+  await page.mouse.move(aimSet.step.x, aimSet.step.y);
+  const aimTip = await page.textContent('#tooltip');
+  if (!aimTip.includes('🎯 An aiming archer shoots on the way')) throw new Error(`take aim: the move tooltip does not warn (${aimTip})`);
+  await page.screenshot({ path: 'artifacts/screenshot-aim-warning.png' });
+  await page.keyboard.press('Escape');
+  await page.mouse.click(aimSet.a.x, aimSet.a.y);
+  if (!(await page.textContent('#info')).includes('Take aim')) throw new Error('take aim: no button in the unit panel');
+  await page.click('#info button[data-aim]');
+  const aimed = await page.evaluate(async (id) => {
+    const g = await import('./src/game.js');
+    const st = window.__game.getState();
+    return { overwatch: g.getUnit(st, id).overwatch, saved: JSON.parse(localStorage.getItem('game123-save') || '{}').units?.find((u) => u.id === id)?.overwatch };
+  }, aimSet.archer);
+  if (aimed.overwatch !== true || aimed.saved !== true) throw new Error(`take aim: ${JSON.stringify(aimed)}`);
+  await page.mouse.click(aimSet.a.x, aimSet.a.y);
+  const aimInfo = await page.textContent('#info');
+  if (!aimInfo.includes('🎯 Taking aim: shoots the first enemy')) throw new Error(`take aim: the panel does not say so (${aimInfo})`);
+  await page.mouse.move(aimSet.a.x, aimSet.a.y);
+  if (!(await page.textContent('#tooltip')).includes('taking aim')) throw new Error('take aim: the unit tooltip does not say so');
+  await page.screenshot({ path: 'artifacts/screenshot-aim.png' });
+
   // rivers: large map without fog, hovering a river tile shows its description in the panel
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.evaluate(() => { window.__game.newGame(4242, { size: 'large', fog: false }); });

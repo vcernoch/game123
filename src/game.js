@@ -4,7 +4,7 @@ import { generateMap, hasRiverEdge } from './map.js';
 import {
   TERRAIN, UNIT_TYPES, PLAYERS, ECONOMY, VISION, DIFFICULTY, BUILDINGS, BUILDING_EFFECTS, RANKS, XP, ROAD_COST, RIVER, FLANK, HIGH_GROUND, CHARGE, SKIRMISH, PURSUIT, INSPIRE,
   FACTIONS, NO_FACTION, MAP_SIZES, HAPPENINGS, FORTIFY, TERRITORY, RESOURCES,
-  UPGRADES, UPGRADE, DISBAND, SIGHTINGS, RUINS, EXPLORE, PILLAGE, SACK, BOUNTY, REPAIR, ROADWORK, TIMBER, PLANTING, FARMS, SENTRY, VOLLEY, FORCED_MARCH, ANIM_SPEEDS, HEROES, MILESTONES, ADVISOR, GROWTH, TRADE, UNREST, FOCUS, LEVY, PERKS, SEASONS, LEDGER, OUTLOOK, EXPOSURE, HEAL_FORECAST, REST_SPOT, SIEGE, BREACH, STOCKADE, BEACON,
+  UPGRADES, UPGRADE, DISBAND, SIGHTINGS, RUINS, EXPLORE, PILLAGE, SACK, BOUNTY, REPAIR, ROADWORK, TIMBER, PLANTING, FARMS, SENTRY, VOLLEY, FORCED_MARCH, ANIM_SPEEDS, HEROES, MILESTONES, ADVISOR, GROWTH, TRADE, UNREST, FOCUS, LEVY, PERKS, SEASONS, LEDGER, OUTLOOK, EXPOSURE, HEAL_FORECAST, REST_SPOT, SIEGE, BREACH, STOCKADE, BEACON, OVERWATCH,
 } from './rules.js';
 import { createRng } from './rng.js';
 
@@ -132,7 +132,7 @@ function countStat(state, name, player) {
   state.stats[name][player]++;
 }
 
-export const STATE_VERSION = 42;
+export const STATE_VERSION = 43;
 
 // Converts a saved state of an older version to the current one; returns null for an unknown format.
 export function migrateState(s) {
@@ -308,6 +308,10 @@ export function migrateState(s) {
   if (s.version === 41) {
     // beacons arrived in version 42 – a missing `tile.beacon` means no watch fire
     s.version = 42;
+  }
+  if (s.version === 42) {
+    // taking aim arrived in version 43 – a missing `unit.overwatch` means the unit isn't aiming
+    s.version = 43;
   }
   return s.version === STATE_VERSION ? s : null;
 }
@@ -618,6 +622,14 @@ export function applyEvent(state, ev) {
   } else if (ev.type === 'volley') {
     const u = getUnit(state, ev.unitId);
     if (u) u.hp = ev.hp;
+  } else if (ev.type === 'aim') {
+    const u = getUnit(state, ev.unitId);
+    if (u) { u.overwatch = true; u.movesLeft = 0; u.hasAttacked = true; delete u.sentry; }
+  } else if (ev.type === 'overwatch') {
+    const u = getUnit(state, ev.unitId);
+    if (u) u.hp = ev.hp;
+    const a = getUnit(state, ev.archerId);
+    if (a) delete a.overwatch;
   } else if (ev.type === 'disband') {
     removeUnit(state, ev.unitId); // gold is not replayed, as for recruiting and upgrades
   }
@@ -1899,9 +1911,9 @@ export const SENTRY_TEXT = {
   heal: `👁 Resting until healed – or until an enemy comes within ${SENTRY.radius} tiles`,
 };
 
-// Can the unit go on watch? An own unit of the current player that isn't fortified or on watch already.
+// Can the unit go on watch? An own unit of the current player that isn't fortified, aiming or on watch already.
 export function canSentry(state, unit) {
-  return !!unit && unit.owner === state.current && state.winner === null && !unit.fortified && !unit.sentry;
+  return !!unit && unit.owner === state.current && state.winner === null && !unit.fortified && !unit.sentry && !unit.overwatch;
 }
 
 // Puts the unit on watch. A wounded unit rests until healed ('heal'), a healthy one just keeps watch.
@@ -2393,6 +2405,7 @@ export function unitSummary(state, unit) {
     marching: !!unit.goto,
     exploring: !!unit.explore,
     sentry: unit.sentry || null,
+    aiming: !!unit.overwatch,
     perks: perksOf(unit),
     perkChoices: perkChoices(unit),
     bounty: bountyFor(unit),
@@ -2646,6 +2659,7 @@ export function moveUnit(state, unitId, q, r) {
   delete unit.goto; // a manual move cancels a move order (followOrder puts it back)
   delete unit.explore; // … and an explore order (followExplore puts it back)
   delete unit.pursuit; // a pursuit is a single step (or lost once the unit moves otherwise)
+  fireOverwatch(state, unit, path); // aiming enemy archers shoot as the unit walks into their range
   const city = cityAt(state, q, r);
   if (city && city.owner !== unit.owner) {
     const prev = city.owner;
@@ -3127,6 +3141,7 @@ export function endTurn(state) {
     u.movesLeft = unitMove(state, u);
     u.hasAttacked = false;
     u.moved = false;
+    delete u.overwatch; // an aim lasts until its owner's next turn
   }
   if (state.happenings) rollHappening(state, state.current);
   fillRecruitOrders(state, state.current); // after income and events, so a harvest can pay for it
@@ -3168,6 +3183,101 @@ export function cityVolleys(state, player) {
     emit(state, { type: 'volley', cityId: city.id, player, unitId: u.id, victim: u.owner, damage, hp: u.hp, q: u.q, r: u.r });
     addLog(state, `${PLAYERS[player].name}: the walls of ${city.name} hit ${UNIT_TYPES[u.type].name} (−${damage})`, {
       by: player, also: [u.owner], at: [city],
+    });
+  }
+}
+
+// ---------- taking aim (overwatch) ----------
+// unit.overwatch = true: the unit gave up its turn to aim (see OVERWATCH in rules.js). Cleared when it shoots
+// or at the start of its owner's next turn.
+
+// Why the unit can't take aim now (a short reason), or null when it can.
+export function aimProblem(state, unit) {
+  if (!unit) return 'no unit';
+  if (state.winner !== null) return 'the game is over';
+  if (!OVERWATCH.types.includes(unit.type)) return 'only archers can take aim';
+  if (unit.owner !== state.current) return 'not your turn';
+  if (unit.overwatch) return 'already aiming';
+  if (unit.moved || unit.hasAttacked) return 'it has already acted this turn';
+  return null;
+}
+
+export const canAim = (state, unit) => aimProblem(state, unit) === null;
+
+// Takes aim: the unit's turn ends (a fortified unit stays fortified), it wakes from watch and drops its orders.
+// Emits a replayable 'aim' event.
+export function takeAim(state, unitId) {
+  const unit = getUnit(state, unitId);
+  if (!canAim(state, unit)) return false;
+  unit.overwatch = true;
+  unit.movesLeft = 0;
+  unit.hasAttacked = true;
+  delete unit.sentry;
+  delete unit.goto;
+  delete unit.explore;
+  emit(state, { type: 'aim', unitId: unit.id });
+  return true;
+}
+
+// Tiles an aiming unit covers: passable tiles within its attack range (not its own).
+export function aimTiles(state, archer) {
+  const out = new Set();
+  if (!archer || !archer.overwatch) return out;
+  const range = UNIT_TYPES[archer.type].range;
+  for (const t of Object.values(state.tiles)) {
+    const d = distance(t, archer);
+    if (d > 0 && d <= range && TERRAIN[t.terrain].passable) out.add(key(t.q, t.r));
+  }
+  return out;
+}
+
+// The shots aiming enemies would fire at `unit` walking `path` (path[0] = where it starts, never shot at).
+// Each aiming enemy fires once, at the first tile of the path within its range, with the damage of a normal
+// attack on the unit standing there unfortified; the shots never take it below OVERWATCH.minHp (an archer
+// that would do nothing keeps its aim). `visible` (a Set of tile keys) limits it to archers the viewer sees.
+// Returns [{ archerId, q, r, damage, hp }] in the order they are fired; changes nothing.
+export function aimShots(state, unit, path, visible = null) {
+  const shots = [];
+  if (!unit || !path || path.length < 2 || state.winner !== null) return shots;
+  const archers = state.units
+    .filter((a) => a.overwatch && a.owner !== unit.owner && (!visible || visible.has(key(a.q, a.r))))
+    .sort((a, b) => a.id - b.id);
+  if (!archers.length) return shots;
+  const fired = new Set();
+  let hp = unit.hp;
+  for (const step of path.slice(1)) {
+    for (const a of archers) {
+      if (fired.has(a.id) || distance(a, step) > UNIT_TYPES[a.type].range) continue;
+      if (hp <= OVERWATCH.minHp) return shots;
+      const target = { ...unit, q: step.q, r: step.r, hp };
+      delete target.fortified;
+      const damage = Math.min(previewAttack(state, a, target).damage, hp - OVERWATCH.minHp);
+      fired.add(a.id);
+      hp -= damage;
+      shots.push({ archerId: a.id, q: step.q, r: step.r, damage, hp });
+    }
+  }
+  return shots;
+}
+
+// Warning for the move tooltip / touch confirmation: what aiming enemies the viewer sees would shoot on the way
+// to (q, r) – '' when nobody would.
+export function aimWarning(state, unit, q, r, visible = null) {
+  const shots = aimShots(state, unit, pathTo(state, unit, q, r), visible);
+  if (!shots.length) return '';
+  const hp = shots.reduce((n, s) => n + s.damage, 0);
+  return `🎯 ${shots.length === 1 ? 'An aiming archer shoots' : `${shots.length} aiming archers shoot`} on the way: −${hp} HP`;
+}
+
+// Carries out the shots at a unit that has just walked `path` (called by moveUnit). Emits 'overwatch' events.
+function fireOverwatch(state, unit, path) {
+  for (const s of aimShots(state, unit, path)) {
+    const a = getUnit(state, s.archerId);
+    delete a.overwatch;
+    unit.hp = s.hp;
+    emit(state, { type: 'overwatch', archerId: a.id, player: a.owner, unitId: unit.id, victim: unit.owner, damage: s.damage, hp: s.hp, q: s.q, r: s.r });
+    addLog(state, `${PLAYERS[a.owner].name}: aiming ${unitTitle(a)} shot ${unitTitle(unit)} on the move (−${s.damage})`, {
+      by: a.owner, also: [unit.owner], at: [a, { q: s.q, r: s.r }],
     });
   }
 }
@@ -3997,6 +4107,10 @@ export function turnReport(before, events, viewer) {
       }
     } else if (ev.type === 'volley' && ev.victim === viewer && ev.player !== viewer) {
       wounded.add(ev.unitId);
+    } else if (ev.type === 'overwatch' && ev.victim === viewer && ev.player !== viewer) {
+      wounded.add(ev.unitId);
+    } else if (ev.type === 'overwatch' && ev.player === viewer) {
+      rep.aimHits = (rep.aimHits || 0) + 1; // the viewer's aiming archers hit an enemy on the move
     } else if (ev.type === 'disband') {
       wounded.delete(ev.unitId);
     } else if (ev.type === 'pillage' && ev.victim === viewer && ev.player !== viewer) {
@@ -4030,6 +4144,7 @@ export function reportText(rep) {
   if (rep.razed) parts.push(`${rep.razed === 1 ? 'A stockade' : `${rep.razed} stockades`} of yours ${rep.razed === 1 ? 'was' : 'were'} burnt down.`);
   if (rep.doused) parts.push(`${rep.doused === 1 ? 'A beacon' : `${rep.doused} beacons`} of yours ${rep.doused === 1 ? 'was' : 'were'} burnt down.`);
   if (rep.wounded) parts.push(`${rep.wounded} unit${rep.wounded === 1 ? ' was' : 's were'} wounded.`);
+  if (rep.aimHits) parts.push(`Your aiming archers hit ${rep.aimHits} enem${rep.aimHits === 1 ? 'y' : 'ies'} on the move.`);
   if (rep.fell) parts.push(`${rep.fell} attacker${rep.fell === 1 ? '' : 's'} fell to your counterattacks${rep.bountyWon ? ` (bounty +${rep.bountyWon} gold)` : ''}.`);
   if (!parts.length) return '';
   return `Enemy turn: ${parts.join(' ')}`;
@@ -4055,6 +4170,8 @@ export function eventTiles(st, ev) {
   if (ev.type === 'spawn') return at(ev.unit);
   if (ev.type === 'fortify' || ev.type === 'upgrade') return at(getUnit(st, ev.unitId));
   if (ev.type === 'volley') return [...at(ev), ...city()];
+  if (ev.type === 'aim') return at(getUnit(st, ev.unitId));
+  if (ev.type === 'overwatch') return [...at(getUnit(st, ev.archerId)), ...at(ev)];
   if (ev.type === 'focus' || ev.type === 'perk') return []; // the owner's choice – nothing to watch
   if (['march', 'disband', 'ruin', 'pillage', 'repair', 'road', 'fell', 'plant', 'farm', 'stockade', 'beacon'].includes(ev.type)) return at(ev);
   return null;
@@ -4553,6 +4670,7 @@ export function stateProblem(s) {
     if (u.raided !== undefined && u.raided !== true) return `unit ${u.id} has a bad hit and run`;
     if (u.pursuit !== undefined && !(u.pursuit && isInt(u.pursuit.q) && isInt(u.pursuit.r) && distance(u, u.pursuit) === 1)) return `unit ${u.id} has a bad pursuit`;
     if (u.sentry !== undefined && u.sentry !== 'watch' && u.sentry !== 'heal') return `unit ${u.id} has a bad watch order`;
+    if (u.overwatch !== undefined && !(u.overwatch === true && OVERWATCH.types.includes(u.type))) return `unit ${u.id} has a bad aim`;
     if (u.perks !== undefined && !(Array.isArray(u.perks) && u.perks.length < RANKS.length && new Set(u.perks).size === u.perks.length
       && u.perks.every((p) => Object.hasOwn(PERKS.kinds, p)))) return `unit ${u.id} has bad perks`;
     if (u.name !== undefined && !(typeof u.name === 'string' && u.name.length > 0 && u.name.length <= 40)) return `unit ${u.id} has a bad name`;

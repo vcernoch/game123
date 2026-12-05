@@ -6,9 +6,10 @@ import {
   threatTiles, cityAt, upgradeOptions, upgradeUnit, ruinBelieved, canPillage, pillage, isPillaged, repair, pillageTurnsLeft, territoryOwner,
   swapPartners, swapUnits, canBuildRoad, buildRoad, roadLinks, canFell, fellForest, canPlant, plantForest, canFarm, buildFarm, farmCities, growthRate, citySize, tradeTargets, cutsAt, cityUnrest,
   focusOf, setFocus, citySieged, gateSpots, encirclers, cityEncircled, isPassable, canLevy, levy, marchReach, forceMarch, canWithdraw, pursuitTile, perkOptions, learnPerk, frostBound, campSaves, bountyFor, restHp, wallsStand, canStockade, buildStockade, canBeacon, lightBeacon, beaconReveals,
+  canAim, takeAim,
 } from './game.js';
 export { gateSpots }; // the siege planner shares it with the player's view
-import { UNIT_TYPES, TERRAIN, ROADWORK, TIMBER, PLANTING, FARMS, GROWTH, FOCUS, LEVY, FORCED_MARCH, PURSUIT, PERKS, SEASONS, SIEGE, BREACH, STOCKADE, BEACON, TERRITORY } from './rules.js';
+import { UNIT_TYPES, TERRAIN, ROADWORK, TIMBER, PLANTING, FARMS, GROWTH, FOCUS, LEVY, FORCED_MARCH, PURSUIT, PERKS, SEASONS, SIEGE, BREACH, STOCKADE, BEACON, TERRITORY, OVERWATCH } from './rules.js';
 
 // What the AI knows about the map. On hard it sees everything, otherwise only what it has explored and sees.
 export function aiKnowledge(state, me) {
@@ -40,7 +41,7 @@ export function runAITurn(state) {
     const unit = getUnit(state, id);
     if (!unit) continue;
     if (garrisons.has(id)) {
-      holdCity(state, unit, garrisons.get(id), garrisons.marches.has(id));
+      holdCity(state, unit, garrisons.get(id), garrisons.marches.has(id), know);
     } else if (isWounded(unit) && enemiesNear(state, unit, know, 3).length) {
       relieveWounded(state, unit, know, garrisons);
       const u = getUnit(state, id);
@@ -65,7 +66,8 @@ export function runAITurn(state) {
   for (const u of state.units.filter((x) => x.owner === me && x.pursuit)) pursue(state, u, know, danger.get());
   raiseStockade(state, me, know);
   lightBeacons(state, me, know);
-  makeCamp(state, me);
+  makeCamp(state, me); // a winter camp first – it keeps a unit alive in the cold
+  takeAims(state, me, know);
   fellTimber(state, me, know); // before recruiting, so the timber gold can buy a unit
   recruit(state, me);
   buildSomething(state, me);
@@ -335,12 +337,38 @@ export function assignGarrisons(state, me, know = aiKnowledge(state, me)) {
 }
 
 // Garrison: moves into the city and stays; attacks from the city as usual (measured: a passive garrison played worse).
-function holdCity(state, unit, city, march = false) {
+// A garrison archer that has nothing to hit but sees an enemy coming takes aim instead of digging in.
+function holdCity(state, unit, city, march = false, know = aiKnowledge(state, unit.owner)) {
   if (march) forceMarch(state, unit.id);
   if (unit.q !== city.q || unit.r !== city.r) moveUnit(state, unit.id, city.q, city.r);
   const u = getUnit(state, unit.id);
-  if (u && !tryBestAttack(state, u)) fortify(state, u.id); // nothing to hit – dig in (only works if it hasn't moved)
+  if (!u || tryBestAttack(state, u)) return;
+  if (wantsAim(state, u, know)) takeAim(state, u.id);
+  else fortify(state, u.id); // nothing to hit – dig in (only works if it hasn't moved)
 }
+
+// Take aim: an archer that can still aim (it didn't move or attack) and sees an enemy within OVERWATCH.aiRadius.
+export function wantsAim(state, unit, know = aiKnowledge(state, unit.owner)) {
+  return canAim(state, unit) && enemiesNear(state, unit, know, OVERWATCH.aiRadius).length > 0;
+}
+
+// End of the AI's turn: archers that stood still with an enemy in sight aim at whoever comes closer.
+export function takeAims(state, me, know = aiKnowledge(state, me)) {
+  for (const u of state.units.filter((x) => x.owner === me && wantsAim(state, x, know))) takeAim(state, u.id);
+}
+
+// Fear of aiming enemy archers the unit can see: the share of its HP a shot would take for each one whose range
+// covers the tile (an approximation – only the end of the move is checked, not the tiles on the way).
+export function aimPenalty(state, unit, q, r, aimers) {
+  let p = 0;
+  for (const a of aimers) {
+    if (distance(a, { q, r }) > UNIT_TYPES[a.type].range) continue;
+    const dmg = previewAttack(state, a, { ...unit, q, r, fortified: false }).damage;
+    p += AIM_FEAR * Math.min(dmg, unit.hp) / UNIT_TYPES[unit.type].hp;
+  }
+  return p;
+}
+export const AIM_FEAR = 2;
 
 // Danger: how many visible enemies could strike each tile next turn (threatTiles from the AI's point of view).
 // Computed lazily and recomputed only after an enemy unit falls, so a turn costs one or a few searches.
@@ -728,8 +756,10 @@ export function moveTowardsGoal(state, unit, danger = new Map()) {
   if (!goals.length) return;
   const range = UNIT_TYPES[unit.type].range;
   let bestKey = null;
+  const aimers = state.units.filter((a) => a.overwatch && a.owner !== unit.owner && know.sees(a.q, a.r));
   const score = (q, r) => evalPos(state, unit, q, r, goals, range, know)
-    - dangerPenalty(state, unit, q, r, danger.get(key(q, r)) || 0);
+    - dangerPenalty(state, unit, q, r, danger.get(key(q, r)) || 0)
+    - (aimers.length && (q !== unit.q || r !== unit.r) ? aimPenalty(state, unit, q, r, aimers) : 0); // staying isn't shot at
   let bestScore = score(unit.q, unit.r);
   for (const k of options.keys()) {
     const [q, r] = k.split(',').map(Number);

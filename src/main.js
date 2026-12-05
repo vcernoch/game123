@@ -10,6 +10,7 @@ import {
   rallyPath, setRally, clearRally, swapPartners, swapUnits, canBuildRoad, buildRoad, canFell, fellForest, canPlant, plantForest, saplingRoundsLeft, canFarm, buildFarm, farmCities, canStockade, buildStockade, canBeacon, lightBeacon, beaconReveals, beaconSight, beaconAlarms, alarmText, timelineFor, adviseTurn, suggestRecruit, growthText, tradeText, tradeRoute, unrestText, breachText, siegeText, siegePlan, siegePlanText, focusOf, focusText, setFocus, levy, levyProblem, setRecruitOrder, clearRecruitOrder, recruitOrderText, enemyTurnReplay,
   perkAttackMult, perkOptions, perkChoices, perkText, learnPerk, seasonInfo, seasonStarted, riverCrossCost, frostBound, frostLoss, harvestGold, winterCamp, campSaves, incomeLedger, lostText, sackRisk,
   attackOutlook, attackOutlooks, outlookText, moveExposure, exposureText, healForecast, healText, healAt, restSpot, restText,
+  canAim, aimProblem, takeAim, aimTiles, aimWarning,
 } from './game.js';
 import { createAnimator } from './anim.js';
 import { decideTap } from './input.js';
@@ -21,7 +22,7 @@ import { SHORTCUTS, keyAction, recruitKey } from './keys.js';
 import { render, canvasSize, pickHex, tileCenter } from './render.js';
 import { key, neighbors } from './hex.js';
 import {
-  UNIT_TYPES, TERRAIN, PLAYERS, DIFFICULTY, BUILDINGS, RANKS, FACTIONS, MAP_SIZES, RIVER, HAPPENINGS, FORTIFY, FORCED_MARCH, TERRITORY, ECONOMY, RESOURCES, HIGH_GROUND, CHARGE, INSPIRE, RUINS, PILLAGE, REPAIR, ROADWORK, TIMBER, PLANTING, FARMS, STOCKADE, BEACON, SENTRY, FOCUS, LEVY, PERKS, SEASONS, LEDGER, OUTLOOK, BREACH,
+  UNIT_TYPES, TERRAIN, PLAYERS, DIFFICULTY, BUILDINGS, RANKS, FACTIONS, MAP_SIZES, RIVER, HAPPENINGS, FORTIFY, FORCED_MARCH, TERRITORY, ECONOMY, RESOURCES, HIGH_GROUND, CHARGE, INSPIRE, RUINS, PILLAGE, REPAIR, ROADWORK, TIMBER, PLANTING, FARMS, STOCKADE, BEACON, SENTRY, FOCUS, LEVY, PERKS, SEASONS, LEDGER, OUTLOOK, BREACH, OVERWATCH,
 } from './rules.js';
 
 const SAVE_KEY = 'game123-save';
@@ -219,6 +220,27 @@ function exposureView(u, view) {
   return { q: end.q, r: end.r, kind: exp.kind, count: exp.attackers.length + exp.volleys };
 }
 
+// Tiles covered by aiming archers: Map key -> 'enemy' | 'own'. With an own unit selected on your turn, the zones
+// of every aiming enemy you can see (where a move gets shot at); a selected aiming archer adds its own zone.
+function aimView(u, mine) {
+  const zones = new Map();
+  const vis = visibleTiles(state, 0);
+  if (mine) {
+    for (const a of state.units) {
+      if (a.overwatch && a.owner !== 0 && vis.has(key(a.q, a.r))) for (const k of aimTiles(state, a)) zones.set(k, 'enemy');
+    }
+  }
+  if (u && u.overwatch && (u.owner === 0 || vis.has(key(u.q, u.r)))) {
+    for (const k of aimTiles(state, u)) if (!zones.has(k)) zones.set(k, u.owner === 0 ? 'own' : 'enemy');
+  }
+  return zones.size ? zones : null;
+}
+
+// Move tooltip / touch confirmation line: aiming enemies you can see that would shoot on the way.
+function aimMoveText(u, q, r) {
+  return aimWarning(state, u, q, r, visibleTiles(state, 0));
+}
+
 // Next-turn reach of a selected visible enemy unit (tiles it could move to / strike, own units it threatens).
 function reachOf(u) {
   if (!u || u.owner === 0 || busy() || state.winner !== null) return null;
@@ -309,6 +331,7 @@ function drawBoard() {
     exposure: mine ? exposureView(u, paths) : null,
     enemyReach: reachView(u),
     restSpot: mine ? restView(u) : null,
+    aimZones: busy() ? null : aimView(u, mine),
     siegeSpots: siegeView(),
     ...rallyView(),
   });
@@ -460,6 +483,13 @@ function updateHud() {
       const extra = marchReach(state, u).size - reachable(state, u).size;
       html += `<button data-march class="secondary wide-btn" title="Push on: +${FORCED_MARCH.bonus} move this turn for ${FORCED_MARCH.hpCost} HP; the unit can't attack and won't heal this turn${extra > 0 ? ` (${extra} more tile${extra === 1 ? '' : 's'} in reach)` : ''} (M)">🥾 Forced march <small>+${FORCED_MARCH.bonus} move · −${FORCED_MARCH.hpCost} HP · no attack</small></button>`;
     }
+    if (u.overwatch) {
+      html += `<p class="fortified">🎯 Taking aim: shoots the first ${u.owner === 0 ? 'enemy' : 'unit of yours'} that moves within ${UNIT_TYPES[u.type].range} tiles before ${u.owner === 0 ? 'your' : 'its'} next turn – no counterattack</p>`;
+    }
+    if (u.owner === 0 && !busy() && OVERWATCH.types.includes(u.type) && !u.overwatch && state.current === 0 && state.winner === null) {
+      const why = aimProblem(state, u);
+      html += `<button data-aim class="secondary wide-btn" ${why ? `disabled title="Can't take aim: ${why}"` : `title="Give up this turn to aim: the first enemy that moves within ${UNIT_TYPES[u.type].range} tiles before your next turn takes a normal attack from here, without a counterattack (never below ${OVERWATCH.minHp} HP); ends the unit's turn (Y)"`}>🎯 Take aim</button>`;
+    }
     if (u.fortified) html += `<p class="fortified">⛨ Fortified: +${Math.round(FORTIFY.defBonus * 100)} % defense until it moves or attacks</p>`;
     if (u.sentry && u.owner === 0) {
       html += `<p class="sentry">${SENTRY_TEXT[u.sentry]}</p>`;
@@ -605,7 +635,7 @@ function updateHud() {
       const far = !reachable(state, u).has(key(pending.q, pending.r)) && planRoute(state, u, pending.q, pending.r);
       html += far
         ? `<p class="confirm">Tap the target again to send the unit there (${far.turns} turns).</p>`
-        : `<p class="confirm">${exposureText(exposureAt(u, pending.q, pending.r))}.${healMoveText(u, pending.q, pending.r) ? `<br>${healMoveText(u, pending.q, pending.r)}.` : ''}<br>Tap the target again to confirm the move.</p>`;
+        : `<p class="confirm">${aimMoveText(u, pending.q, pending.r) ? `${aimMoveText(u, pending.q, pending.r)}.<br>` : ''}${exposureText(exposureAt(u, pending.q, pending.r))}.${healMoveText(u, pending.q, pending.r) ? `<br>${healMoveText(u, pending.q, pending.r)}.` : ''}<br>Tap the target again to confirm the move.</p>`;
     }
   }
   if (!html) {
@@ -1031,6 +1061,8 @@ function showTooltip(ev, hex) {
     // a tile the unit can move to: zone of control and what could strike it there next turn
     const lines = [];
     if (zocTiles(state, sel.owner).has(key(hex.q, hex.r))) lines.push('Enemy zone of control – the move ends here');
+    const aim = aimMoveText(sel, hex.q, hex.r);
+    if (aim) lines.push(aim);
     lines.push(exposureText(exposureAt(sel, hex.q, hex.r)));
     const heal = healMoveText(sel, hex.q, hex.r);
     if (heal) lines.push(heal);
@@ -1046,7 +1078,7 @@ function showTooltip(ev, hex) {
 
 function unitTipText(u) {
   const s = unitSummary(state, u);
-  const tags = [s.rank !== RANKS[0].name ? s.rank : '', s.fortified ? 'fortified' : '', s.forcedMarch ? 'forced march' : '', s.hitAndRun ? 'hit and run' : '', s.pursuit ? 'can pursue' : '', s.marching ? 'marching' : '', s.exploring ? 'exploring' : '', s.sentry && s.owner === 0 ? (s.sentry === 'heal' ? 'resting' : 'on watch') : ''].filter(Boolean);
+  const tags = [s.rank !== RANKS[0].name ? s.rank : '', s.fortified ? 'fortified' : '', s.forcedMarch ? 'forced march' : '', s.hitAndRun ? 'hit and run' : '', s.pursuit ? 'can pursue' : '', s.marching ? 'marching' : '', s.exploring ? 'exploring' : '', s.sentry && s.owner === 0 ? (s.sentry === 'heal' ? 'resting' : 'on watch') : '', s.aiming ? 'taking aim' : ''].filter(Boolean);
   if (s.kills) tags.push(`${s.kills} kill${s.kills === 1 ? '' : 's'}`);
   tags.push(...s.perks.map((p) => PERKS.kinds[p].name.toLowerCase()));
   if (s.bounty) tags.push(`bounty ${s.bounty} gold`);
@@ -1454,6 +1486,7 @@ $('info').addEventListener('click', (ev) => {
   if (ev.target.closest('button[data-farm]')) { farmSelected(); return; }
   if (ev.target.closest('button[data-stockade]')) { stockadeSelected(); return; }
   if (ev.target.closest('button[data-beacon]')) { beaconSelected(); return; }
+  if (ev.target.closest('button[data-aim]')) { aimSelected(); return; }
   if (ev.target.closest('button[data-disband]')) { disbandSelected(); return; }
   const uBtn = ev.target.closest('button[data-upgrade]');
   if (uBtn) { upgradeSelected(uBtn.dataset.upgrade); return; }
@@ -1495,6 +1528,7 @@ window.addEventListener('keydown', (ev) => {
   else if (act.type === 'farm') farmSelected();
   else if (act.type === 'stockade') stockadeSelected();
   else if (act.type === 'beacon') beaconSelected();
+  else if (act.type === 'aim') aimSelected();
   else if (act.type === 'disband') disbandSelected();
   else if (act.type === 'recruit') recruitSelected(act.unitType);
   else if (act.type === 'help') $('keys-dialog').showModal();
@@ -1712,6 +1746,18 @@ function stockadeSelected() {
   buildStockade(state, u.id);
   undoStack = [];
   afterAction(before);
+}
+
+// The selected archer takes aim (Y / button in the panel) and the next unit that can act is selected.
+function aimSelected() {
+  if (busy() || state.winner !== null) return;
+  const u = selectedUnit();
+  if (!u || u.owner !== 0 || !canAim(state, u)) return;
+  takeAim(state, u.id);
+  undoStack = [];
+  afterAction(null); // no animation needed – the crosshair appears right away
+  sound.play('fortify');
+  selectNextUnit();
 }
 
 // Lights a beacon under the selected unit (J / button in the panel).

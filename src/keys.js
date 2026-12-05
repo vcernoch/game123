@@ -33,6 +33,8 @@ export const SHORTCUTS = [
     action: () => ({ type: 'stockade' }), match: (k) => k === 'o' || k === 'O' },
   { keys: 'J', text: 'light a beacon on the tile of your territory under the selected unit (costs a little gold; you see the land around it)',
     action: () => ({ type: 'beacon' }), match: (k) => k === 'j' || k === 'J' },
+  { keys: 'Y', text: 'take aim with the selected archer: it shoots the first enemy that moves into its range before your next turn',
+    action: () => ({ type: 'aim' }), match: (k) => k === 'y' || k === 'Y' },
   { keys: 'S', text: 'swap places with a neighbouring unit of yours (then tap it; at once if there is only one)', action: () => ({ type: 'swap' }),
     match: (k) => k === 's' || k === 'S' },
   { keys: 'G', text: 'set the rally point of the selected city: units recruited there march to it', action: () => ({ type: 'rally' }),

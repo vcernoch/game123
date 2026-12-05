@@ -26,6 +26,8 @@ export function soundFor(ev, viewer = 0) {
     case 'beacon': return 'build';
     case 'plant': return 'build';
     case 'volley': return 'hit';
+    case 'aim': return 'fortify';
+    case 'overwatch': return 'hit';
     case 'grow': return 'boon';
     case 'calm': return 'boon';
     case 'breach': return ev.breach === 0 ? (ev.player === viewer ? 'repair' : null) : null; // only a mended wall is heard

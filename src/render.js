@@ -99,6 +99,7 @@ export function render(ctx, state, view = {}) {
   drawRivers(ctx, state, known, seen);
   if (view.threats) drawThreats(ctx, view.threats);
   if (view.enemyReach) drawEnemyReach(ctx, view.enemyReach);
+  if (view.aimZones) drawAimZones(ctx, view.aimZones);
   for (const c of zocStops) drawZocStop(ctx, c.x, c.y + HEX_SIZE * 0.45);
 
   if (view.hover && state.tiles[key(view.hover.q, view.hover.r)]) {
@@ -195,7 +196,29 @@ export function render(ctx, state, view = {}) {
   }
 
   // wall volley in flight: a stone on an arc
-  if (view.shot) {
+  if (view.shot && view.shot.arrow) {
+    // an aimed arrow: a short dark shaft with a light head, pointing where it flies
+    const len = Math.hypot(view.shot.arrow.dx, view.shot.arrow.dy) || 1;
+    const ux = view.shot.arrow.dx / len;
+    const uy = view.shot.arrow.dy / len;
+    const x = view.shot.x;
+    const y = view.shot.y - view.shot.lift;
+    ctx.save();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = '#3a2a18';
+    ctx.beginPath();
+    ctx.moveTo(x - ux * 10, y - uy * 10);
+    ctx.lineTo(x, y);
+    ctx.stroke();
+    ctx.fillStyle = '#e8e2d0';
+    ctx.beginPath();
+    ctx.moveTo(x + ux * 4, y + uy * 4);
+    ctx.lineTo(x - uy * 3, y + ux * 3);
+    ctx.lineTo(x + uy * 3, y - ux * 3);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  } else if (view.shot) {
     ctx.beginPath();
     ctx.arc(view.shot.x, view.shot.y - view.shot.lift, 4.5, 0, Math.PI * 2);
     ctx.fillStyle = '#d8d2c4';
@@ -683,6 +706,54 @@ function drawThreats(ctx, threats) {
     ctx.stroke();
   }
   ctx.restore();
+}
+
+// Aim zones: a dashed inner outline with a small crosshair on tiles an aiming archer covers – red for the
+// enemy's (a move through them gets shot at), light amber for the selected own archer's.
+function drawAimZones(ctx, zones) {
+  ctx.save();
+  for (const [k, kind] of zones) {
+    const [q, r] = k.split(',').map(Number);
+    const c = tileCenter(q, r);
+    const color = kind === 'enemy' ? 'rgba(255,110,80,0.9)' : 'rgba(255,214,140,0.9)';
+    hexPath(ctx, c.x, c.y, HEX_SIZE - 6);
+    ctx.fillStyle = kind === 'enemy' ? 'rgba(230,70,40,0.12)' : 'rgba(255,210,120,0.12)';
+    ctx.fill();
+    ctx.setLineDash([3, 3]);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.setLineDash([]);
+    drawCrosshair(ctx, c.x + HEX_SIZE * 0.42, c.y - HEX_SIZE * 0.42, color, 3.5);
+  }
+  ctx.restore();
+}
+
+// A crosshair: a ring with four ticks.
+function drawCrosshair(ctx, x, y, color, r) {
+  ctx.save();
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 1.3;
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.moveTo(x - r - 2, y); ctx.lineTo(x - r + 1.5, y);
+  ctx.moveTo(x + r + 2, y); ctx.lineTo(x + r - 1.5, y);
+  ctx.moveTo(x, y - r - 2); ctx.lineTo(x, y - r + 1.5);
+  ctx.moveTo(x, y + r + 2); ctx.lineTo(x, y + r - 1.5);
+  ctx.stroke();
+  ctx.restore();
+}
+
+// Aiming unit: a dark disc with a light crosshair at the top right.
+function drawAimBadge(ctx, x, y) {
+  ctx.beginPath();
+  ctx.arc(x, y, 5.5, 0, Math.PI * 2);
+  ctx.fillStyle = '#3a1f14';
+  ctx.fill();
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = 'rgba(255,255,255,0.7)';
+  ctx.stroke();
+  drawCrosshair(ctx, x, y, '#ffd9a0', 2.4);
 }
 
 // Enemy reach: orange tiles the selected enemy could move to next turn, red edge on the tiles it could
@@ -1532,6 +1603,8 @@ function drawUnit(ctx, u, x, y, selected, active) {
   if (u.marched) drawBoot(ctx, x + 11, y + 10);
   // exploring: a small compass at the bottom left
   if (u.explore) drawCompass(ctx, x - 11, y + 10);
+  // taking aim: a crosshair at the top right
+  if (u.overwatch) drawAimBadge(ctx, x + 11, y - 9);
   // on watch: a small eye at the bottom left (a unit on watch has no explore order)
   if (u.sentry) drawEye(ctx, x - 11, y + 10, u.sentry === 'heal');
   // HP bar

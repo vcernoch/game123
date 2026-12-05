@@ -148,6 +148,21 @@ export function createAnimator(redraw, isVisible = () => true, onShow = () => {}
       }
       addFloater(to, `−${ev.damage} ▣`, '#ff8a5b');
       await tween(PAUSE_MS, () => {});
+    } else if (ev.type === 'aim') {
+      const u = getUnit(st, ev.unitId);
+      if (u) addFloater(tileCenter(u.q, u.r), '🎯 taking aim', '#ffd9a0');
+      await tween(PAUSE_MS, () => {});
+    } else if (ev.type === 'overwatch') {
+      const archer = getUnit(st, ev.archerId);
+      const to = tileCenter(ev.q, ev.r);
+      if (archer) {
+        // an arrow flies flat and fast from the aiming archer to the tile where it caught the unit
+        const from = tileCenter(archer.q, archer.r);
+        await tween(ATTACK_MS * 0.7, (t) => { a.shot = { ...lerp(from, to, t), lift: Math.sin(Math.PI * t) * 6, arrow: { dx: to.x - from.x, dy: to.y - from.y } }; });
+        a.shot = null;
+      }
+      addFloater(to, `🎯 −${ev.damage}`, '#ff8a5b');
+      await tween(PAUSE_MS, () => {});
     } else if (ev.type === 'march') {
       addFloater(tileCenter(ev.q, ev.r), `🥾 forced march −${ev.hpCost} HP`, '#e8d3a6');
     } else if (ev.type === 'levy') {

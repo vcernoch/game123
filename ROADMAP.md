@@ -172,5 +172,8 @@ Check off `[x]` when done. Add new ideas to the end of the relevant phase or to 
 - [x] Beacon alarm (🏮): an own beacon with an enemy unit within the fire's sight raises the alarm – a dashed red outline and a red ! on the map while the enemy is there, the start-of-turn bar names the beacon and the enemy types, the tile panel says so, and own units on watch within the fire's sight are called to arms (woken); computed from what the fire sees anyway, nothing stored
 - [x] Beacon advisor (🏮 hint): with fog, an own unit on a quiet edge of own land (no visible enemy within 3, not fortified) that can light a beacon where the fire would watch 8+ tiles no own city or beacon sees is told to light one (most new tiles first; only when the gold leaves 10 to spare); the raid alert also flags an enemy raider on or next to an own beacon
 
+## Phase 31 – ranged tactics (own improvements)
+- [x] Take aim (🎯 / Y): an archer that hasn't moved or attacked gives up its turn to aim; until its owner's next turn the first enemy that moves onto a tile within its range takes a normal attack from it (no counterattack, at the first tile of the path in range, never below 1 HP, the move goes on); the shot uses up the aim; crosshair badge, aim zones (red for visible enemy aimers while an own unit is selected), move tooltip / touch confirmation warn, chronicle, turn report, replay; the AI aims with idle archers and garrisons that see an enemy and avoids ending moves in aimed zones
+
 ## Ideas (unordered)
 - Diplomacy with multiple AIs

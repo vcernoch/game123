@@ -8628,3 +8628,240 @@ test('beacon advisor: a unit on a quiet edge of own land is told to light a beac
   const sc = spawnUnit(s, 'scout', 1, side.q, side.r);
   assert.equal(raidThreat(s, 0, [sc]), null);
 });
+
+// ---------- taking aim (overwatch) ----------
+import { aimProblem, canAim, takeAim, aimTiles, aimShots, aimWarning } from '../src/game.js';
+import { wantsAim, takeAims, aimPenalty } from '../src/ai.js';
+import { OVERWATCH } from '../src/rules.js';
+
+// An own archer (player 0, ready to act) on open plains and an enemy warrior 3 tiles away with a move
+// that crosses into the archer's range.
+function aimSetup(seed = 3) {
+  const s = createGame({ seed, fog: false, happenings: false, seasons: false });
+  s.units = [];
+  const spot = openPlains(s);
+  const archer = spawnUnit(s, 'archer', 0, spot.q, spot.r);
+  archer.movesLeft = unitMove(s, archer);
+  archer.hasAttacked = false;
+  const start = Object.values(s.tiles).find((t) => distance(t, spot) === 3 && isPassable(s, t.q, t.r) && !cityAt(s, t.q, t.r));
+  const foe = spawnUnit(s, 'warrior', 1, start.q, start.r);
+  drainEvents(s);
+  return { s, archer, foe, spot, start };
+}
+
+test('take aim: an archer gives up its turn and shoots the first enemy that moves into its range; replay, report, saves', () => {
+  const { s, archer, foe } = aimSetup();
+  assert.ok(STATE_VERSION >= 43, 'taking aim arrived in version 43');
+  // who can't
+  assert.equal(aimProblem(s, null), 'no unit');
+  const w = spawnUnit(s, 'warrior', 0, ...(() => { const t = neighbors(archer.q, archer.r).find((n) => isPassable(s, n.q, n.r) && !unitAt(s, n.q, n.r)); return [t.q, t.r]; })());
+  w.movesLeft = 2; w.hasAttacked = false;
+  assert.equal(aimProblem(s, w), 'only archers can take aim');
+  s.units = s.units.filter((x) => x !== w);
+  const enemyArcher = { ...archer, owner: 1 };
+  assert.equal(aimProblem(s, enemyArcher), 'not your turn');
+  archer.moved = true;
+  assert.equal(aimProblem(s, archer), 'it has already acted this turn');
+  archer.moved = false;
+  archer.fortified = true; // a fortified archer can aim and stays dug in
+  assert.ok(canAim(s, archer));
+  archer.sentry = 'watch';
+  archer.goto = { q: archer.q, r: archer.r };
+  drainEvents(s);
+
+  assert.equal(takeAim(s, archer.id), true);
+  assert.equal(archer.overwatch, true);
+  assert.equal(archer.movesLeft, 0);
+  assert.equal(archer.hasAttacked, true);
+  assert.equal(archer.fortified, true);
+  assert.equal(archer.sentry, undefined);
+  assert.equal(archer.goto, undefined);
+  assert.deepEqual(drainEvents(s), [{ type: 'aim', unitId: archer.id }]);
+  assert.equal(aimProblem(s, archer), 'already aiming');
+  archer.fortified = undefined;
+  assert.equal(canSentry(s, archer), false, 'an aiming archer has nothing to watch for');
+  archer.fortified = true;
+  assert.equal(takeAim(s, archer.id), false);
+  assert.equal(soundFor({ type: 'aim', unitId: archer.id }, 0), 'fortify');
+  assert.equal(unitSummary(s, archer).aiming, true);
+  assert.deepEqual(keyAction('y'), { type: 'aim' });
+  assert.deepEqual(keyAction('Y'), { type: 'aim' });
+
+  // the zone: passable tiles within range 2, not its own
+  const zone = aimTiles(s, archer);
+  const expect = Object.values(s.tiles).filter((t) => distance(t, archer) > 0 && distance(t, archer) <= 2 && isPassable(s, t.q, t.r));
+  assert.deepEqual([...zone].sort(), expect.map((t) => key(t.q, t.r)).sort());
+  assert.equal(aimTiles(s, foe).size, 0, 'nobody else aims');
+
+  // the enemy's turn: a move into range is shot at the first tile of the path in range
+  endTurn(s);
+  assert.equal(s.current, 1);
+  assert.equal(archer.overwatch, true, 'the aim lasts through the enemy turn');
+  const target = [...reachable(s, foe).keys()].map((k) => k.split(',').map(Number))
+    .find(([q, r]) => distance({ q, r }, archer) <= 1);
+  assert.ok(target, 'the warrior can walk up to the archer');
+  const path = pathTo(s, foe, target[0], target[1]);
+  const first = path.slice(1).find((p) => distance(p, archer) <= 2);
+  const dmg = previewAttack(s, archer, { ...foe, q: first.q, r: first.r }).damage;
+  assert.ok(dmg >= 1 && dmg < foe.hp);
+  const shots = aimShots(s, foe, path);
+  assert.deepEqual(shots, [{ archerId: archer.id, q: first.q, r: first.r, damage: dmg, hp: foe.hp - dmg }]);
+  assert.equal(aimWarning(s, foe, target[0], target[1]), `🎯 An aiming archer shoots on the way: −${dmg} HP`);
+  assert.equal(aimWarning(s, foe, target[0], target[1], new Set()), '', 'an archer the viewer doesn\'t see warns nothing');
+  assert.equal(aimWarning(s, foe, foe.q, foe.r), '', 'staying put is never shot at');
+
+  const before = cloneState(s);
+  assert.ok(moveUnit(s, foe.id, target[0], target[1]));
+  assert.equal(foe.q, target[0], 'the shot never stops the move');
+  assert.equal(foe.hp, UNIT_TYPES.warrior.hp - dmg);
+  assert.equal(archer.overwatch, undefined, 'the shot uses up the aim');
+  assert.equal(archer.fortified, true);
+  const evs = drainEvents(s);
+  assert.deepEqual(evs.map((e) => e.type), ['move', 'overwatch']);
+  assert.deepEqual({ ...evs[1] }, { type: 'overwatch', archerId: archer.id, player: 0, unitId: foe.id, victim: 1, damage: dmg, hp: foe.hp, q: first.q, r: first.r });
+  assert.equal(soundFor(evs[1], 0), 'hit');
+  assert.match(s.log.at(-1).msg, new RegExp(`aiming Archer shot Warrior on the move \\(−${dmg}\\)`));
+  assert.equal(isUndoableMove(before, s, evs, 1), false, 'a move that was shot at can\'t be undone');
+  assert.deepEqual(eventTiles(before, evs[1]), [{ q: archer.q, r: archer.r }, { q: first.q, r: first.r }]);
+  // replay gives the same result
+  const replay = cloneState(before);
+  for (const e of evs) applyEvent(replay, e);
+  assert.equal(getUnit(replay, foe.id).hp, foe.hp);
+  assert.equal(getUnit(replay, archer.id).overwatch, undefined);
+  const aimReplay = cloneState(before);
+  getUnit(aimReplay, archer.id).overwatch = undefined;
+  applyEvent(aimReplay, { type: 'aim', unitId: archer.id });
+  assert.equal(getUnit(aimReplay, archer.id).overwatch, true);
+  // turn reports: good news for the archer's side, a wound for the walker's
+  const mine = turnReport(cloneState(before), evs, 0);
+  assert.equal(mine.aimHits, 1);
+  assert.equal(mine.wounded, 0);
+  assert.match(reportText(mine), /Your aiming archers hit 1 enemy on the move\./);
+  assert.equal(reportIsBad(mine), false);
+  assert.equal(turnReport(cloneState(before), evs, 1).wounded, 1);
+
+  // a second move: no aim left, no shot
+  const again = [...reachable(s, foe).keys()].find((k) => k !== key(foe.q, foe.r));
+  if (again) {
+    const [q, r] = again.split(',').map(Number);
+    assert.deepEqual(aimShots(s, foe, pathTo(s, foe, q, r)), []);
+  }
+
+  // saves: validation and migration
+  const aimed = cloneState(s);
+  getUnit(aimed, archer.id).overwatch = true;
+  assert.equal(stateProblem(aimed), null);
+  getUnit(aimed, archer.id).overwatch = 'yes';
+  assert.match(stateProblem(aimed), /bad aim/);
+  const wrong = cloneState(s);
+  getUnit(wrong, foe.id).overwatch = true;
+  assert.match(stateProblem(wrong), /bad aim/, 'only archers aim');
+  const old = cloneState(s);
+  old.version = 42;
+  assert.equal(migrateState(old).version, STATE_VERSION);
+});
+
+test('take aim: aims end at the owner\'s next turn, own units pass, shots stop at 1 HP, several archers, game over', () => {
+  const { s, archer, foe } = aimSetup();
+  // a second archer of player 0 next to the first one
+  const side = neighbors(archer.q, archer.r).find((n) => isPassable(s, n.q, n.r) && !unitAt(s, n.q, n.r) && distance(n, foe) >= 3);
+  const archer2 = spawnUnit(s, 'archer', 0, side.q, side.r);
+  for (const a of [archer, archer2]) { a.movesLeft = 2; a.hasAttacked = false; assert.ok(takeAim(s, a.id)); }
+  // an own unit walking past is not shot at
+  const friend = { ...foe, id: 999, owner: 0 };
+  const fpath = [{ q: foe.q, r: foe.r }, ...neighbors(archer.q, archer.r).slice(0, 1)];
+  assert.deepEqual(aimShots(s, friend, fpath), []);
+  // both archers fire at the same walker, each once, the second never below minHp
+  const step = neighbors(archer.q, archer.r).find((n) => isPassable(s, n.q, n.r) && !unitAt(s, n.q, n.r) && distance(n, archer2) <= 2);
+  const path = [{ q: foe.q, r: foe.r }, { q: step.q, r: step.r }];
+  foe.hp = 4;
+  const shots = aimShots(s, foe, path);
+  assert.deepEqual(shots.map((x) => x.archerId), [archer.id, archer2.id].slice(0, shots.length));
+  assert.ok(shots.length >= 1);
+  assert.equal(shots.at(-1).hp >= OVERWATCH.minHp, true);
+  assert.equal(shots.reduce((n, x) => n + x.damage, 0), 4 - shots.at(-1).hp);
+  if (shots[0].hp === OVERWATCH.minHp) assert.equal(shots.length, 1, 'nothing left to shoot – the other archer keeps its aim');
+  // a unit at minHp draws no shot
+  foe.hp = OVERWATCH.minHp;
+  assert.deepEqual(aimShots(s, foe, path), []);
+  foe.hp = UNIT_TYPES.warrior.hp;
+  // game over: no shots, no aiming
+  s.winner = 0;
+  assert.deepEqual(aimShots(s, foe, path), []);
+  assert.equal(aimProblem(s, archer), 'the game is over');
+  s.winner = null;
+  // the aims last through the enemy's turn and end at the start of the owner's next one
+  endTurn(s);
+  assert.ok(archer.overwatch && archer2.overwatch);
+  endTurn(s);
+  assert.equal(s.current, 0);
+  assert.equal(archer.overwatch, undefined);
+  assert.equal(archer2.overwatch, undefined);
+  assert.ok(canAim(s, archer), 'ready to aim again');
+});
+
+test('take aim: the AI aims with archers that have nothing to hit, garrisons too, and fears aimed tiles', () => {
+  const { s, archer, foe } = aimSetup();
+  // player 1's turn; its warrior sees the archer – the AI archer logic from player 1's side
+  s.units = s.units.filter((u) => u !== archer);
+  endTurn(s);
+  assert.equal(s.current, 1);
+  const spot = Object.values(s.tiles).find((t) => distance(t, foe) === 4 && isPassable(s, t.q, t.r) && !cityAt(s, t.q, t.r));
+  const ai = spawnUnit(s, 'archer', 1, spot.q, spot.r);
+  ai.movesLeft = 2; ai.hasAttacked = false;
+  const player = spawnUnit(s, 'warrior', 0, ...(() => { const t = Object.values(s.tiles).find((x) => distance(x, ai) === 3 && distance(x, foe) > 1 && isPassable(s, x.q, x.r) && !unitAt(s, x.q, x.r) && !cityAt(s, x.q, x.r)); return [t.q, t.r]; })());
+  const know = aiKnowledge(s, 1);
+  assert.equal(wantsAim(s, ai, know), true, 'an enemy within 4 tiles');
+  ai.moved = true;
+  assert.equal(wantsAim(s, ai, know), false, 'it already moved');
+  ai.moved = false;
+  takeAims(s, 1, know);
+  assert.equal(ai.overwatch, true);
+  assert.equal(foe.overwatch, undefined, 'warriors don\'t aim');
+  // aim penalty: a tile in range of an aiming enemy archer is feared, one out of range isn't
+  const inRange = neighbors(ai.q, ai.r).find((n) => isPassable(s, n.q, n.r));
+  assert.ok(aimPenalty(s, player, inRange.q, inRange.r, [ai]) > 0);
+  assert.equal(aimPenalty(s, player, player.q, player.r, [ai]), 0);
+  // far away: no wish to aim
+  s.units = s.units.filter((u) => u !== player);
+  const ai2 = spawnUnit(s, 'archer', 1, inRange.q, inRange.r);
+  ai2.movesLeft = 2; ai2.hasAttacked = false;
+  assert.equal(wantsAim(s, ai2, aiKnowledge(s, 1)), false);
+
+  // a garrison archer held in a restless AI city, with an enemy in sight but out of range, takes aim instead of
+  // fortifying (unrest keeps the garrison inside; an enemy within 2 tiles would simply be shot at)
+  const g = createGame({ seed: 4, fog: false, happenings: false, seasons: false });
+  g.units = [];
+  const cap = g.cities.find((c) => c.owner === 1 && c.capital);
+  cap.unrest = 4;
+  const garrison = spawnUnit(g, 'archer', 1, cap.q, cap.r);
+  const near = Object.values(g.tiles).find((t) => distance(t, cap) === 3 && isPassable(g, t.q, t.r) && !cityAt(g, t.q, t.r));
+  spawnUnit(g, 'warrior', 0, near.q, near.r);
+  endTurn(g);
+  assert.equal(g.current, 1);
+  g.gold[1] = 0; // nothing to recruit, so the run stays simple
+  runAITurn(g);
+  assert.equal(getUnit(g, garrison.id).overwatch, true, 'aims rather than digging in');
+  assert.equal(getUnit(g, garrison.id).fortified, undefined);
+  assert.equal(stateProblem(g), null);
+});
+
+test('take aim: real AI-vs-AI games aim and shoot and stay valid', () => {
+  let aims = 0;
+  for (const seed of [2, 7]) {
+    const s = createGame({ seed, happenings: false });
+    for (let i = 0; i < 120 && s.winner === null; i++) {
+      runAITurn(s);
+      for (const e of drainEvents(s)) {
+        if (e.type === 'aim') aims++;
+        if (e.type === 'overwatch') {
+          assert.ok(e.hp >= OVERWATCH.minHp && e.damage >= 1);
+        }
+      }
+      endTurn(s);
+      assert.equal(stateProblem(s), null);
+      assert.ok(s.units.filter((u) => u.overwatch).every((u) => OVERWATCH.types.includes(u.type) && u.owner !== s.current));
+    }
+  }
+  assert.ok(aims > 0, 'the AI takes aim');
+});

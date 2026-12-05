@@ -341,6 +341,13 @@ export const EXPLORE = { ruinBonus: 6, enemyRadius: 2, legsPerTurn: 3 };
 // besiegers, they don't finish them off.
 export const VOLLEY = { damage: 2, range: 1, minHp: 1 };
 
+// Take aim (overwatch): a unit of `types` that hasn't moved or attacked gives up its turn to aim. Until the
+// start of its owner's next turn, every enemy unit whose move steps onto a tile within its attack range is
+// shot once – the damage of a normal attack from where it stands, without a counterattack – at the first
+// such tile of the path; the shot uses up the aim. A shot never takes a unit below `minHp`, so a move is
+// never cut short. The AI aims with archers that have nothing to hit and a visible enemy within `aiRadius`.
+export const OVERWATCH = { types: ['archer'], minHp: 1, aiRadius: 4 };
+
 // Animation speed (a viewer preference, not part of the game state): mult scales animation durations,
 // 0 = no animations. The header button / key A cycle through them in this order.
 export const ANIM_SPEEDS = [
