@@ -872,6 +872,33 @@ try {
   if (await phone.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)) {
     throw new Error('touch: zoomed map caused horizontal page scroll');
   }
+  // touch attack: the first tap on an enemy shows the estimate with the combat breakdown under it
+  const duelPlan = await phone.evaluate(async (id) => {
+    const g = await import('./src/game.js');
+    const hex = await import('./src/hex.js');
+    const st = window.__game.getState();
+    const u = st.units.find((x) => x.id === id);
+    u.movesLeft = 2; u.hasAttacked = false; u.moved = false;
+    const spot = hex.neighbors(u.q, u.r).find((n) => g.tileAt(st, n.q, n.r) && g.isFree(st, n.q, n.r)
+      && !st.cities.some((c) => c.q === n.q && c.r === n.r));
+    const foe = st.units.find((x) => x.owner === 1);
+    foe.q = spot.q; foe.r = spot.r; foe.hp = 10; foe.fortified = false;
+    window.__game.refresh();
+    return { foe: spot, me: { q: u.q, r: u.r } };
+  }, plan.id);
+  pt = await tilePoint(duelPlan.me.q, duelPlan.me.r);
+  await phone.touchscreen.tap(pt.x, pt.y);
+  pt = await tilePoint(duelPlan.foe.q, duelPlan.foe.r);
+  await phone.touchscreen.tap(pt.x, pt.y);
+  const touchBd = await phone.evaluate(() => document.querySelector('#info .breakdown')?.innerText || '');
+  if (!/^Attack: \w+ \d/.test(touchBd) || !touchBd.includes('Defense: ') || !/Damage 4 × /.test(touchBd)) {
+    throw new Error(`touch: attack confirmation has no combat breakdown (${touchBd})`);
+  }
+  await phone.evaluate(() => document.querySelector('#info .breakdown').scrollIntoView({ block: 'center' }));
+  await phone.screenshot({ path: 'artifacts/screenshot-breakdown-touch.png' });
+  if (await phone.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)) {
+    throw new Error('touch: the combat breakdown caused horizontal page scroll');
+  }
   await touchCtx.close();
 
   // random event: plague at the capital shows the notice banner and removes HP
@@ -1971,6 +1998,10 @@ try {
   await page.mouse.move(flank.foe.x + 1, flank.foe.y + 1);
   const flankTip = await page.textContent('#tooltip');
   if (!flankTip.includes('Flanking attack (+20 %)')) throw new Error(`flank: tooltip does not show the bonus (${flankTip})`);
+  // combat breakdown: grey lines under the preview list the strengths and factors that add up to the damage
+  const flankLines = await page.evaluate(() => [...document.querySelectorAll('#tooltip .breakdown')].map((e) => e.innerText));
+  if (flankLines.length !== 1 || !/Attack: Warrior 4 · flank \+20 % = /.test(flankLines[0]) || !/Defense: Warrior 3/.test(flankLines[0])
+    || !/Damage 4 × [\d.]+ ÷ [\d.]+ ≈ \d+/.test(flankLines[0])) throw new Error(`breakdown: tooltip lines missing (${flankLines})`);
   await page.screenshot({ path: 'artifacts/screenshot-flank.png' });
   // high ground: the attacker's tile turns into hills – the tooltip adds the bonus
   await page.evaluate(() => {

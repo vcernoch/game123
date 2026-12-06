@@ -4,7 +4,7 @@ import { generateMap, hasRiverEdge } from './map.js';
 import {
   TERRAIN, UNIT_TYPES, PLAYERS, ECONOMY, VISION, DIFFICULTY, BUILDINGS, BUILDING_EFFECTS, RANKS, XP, ROAD_COST, RIVER, FLANK, HIGH_GROUND, CHARGE, SKIRMISH, PURSUIT, INSPIRE,
   FACTIONS, NO_FACTION, MAP_SIZES, HAPPENINGS, FORTIFY, TERRITORY, RESOURCES,
-  UPGRADES, UPGRADE, DISBAND, SIGHTINGS, RUINS, EXPLORE, PILLAGE, SACK, BOUNTY, REPAIR, ROADWORK, TIMBER, PLANTING, FARMS, SENTRY, VOLLEY, FORCED_MARCH, ANIM_SPEEDS, HEROES, MILESTONES, ADVISOR, GROWTH, TRADE, UNREST, FOCUS, LEVY, PERKS, SEASONS, LEDGER, OUTLOOK, EXPOSURE, HEAL_FORECAST, REST_SPOT, SIEGE, BREACH, STOCKADE, BEACON, OVERWATCH, COVER,
+  UPGRADES, UPGRADE, DISBAND, SIGHTINGS, RUINS, EXPLORE, PILLAGE, SACK, BOUNTY, REPAIR, ROADWORK, TIMBER, PLANTING, FARMS, SENTRY, VOLLEY, FORCED_MARCH, ANIM_SPEEDS, HEROES, MILESTONES, ADVISOR, COMBAT, GROWTH, TRADE, UNREST, FOCUS, LEVY, PERKS, SEASONS, LEDGER, OUTLOOK, EXPOSURE, HEAL_FORECAST, REST_SPOT, SIEGE, BREACH, STOCKADE, BEACON, OVERWATCH, COVER,
 } from './rules.js';
 import { createRng } from './rng.js';
 
@@ -2481,14 +2481,16 @@ export function previewAttack(state, attacker, defender) {
   const sortie = sortieBonus(state, attacker, defender);
   const atk = attackPower(state, attacker, defender) * hpFactor(attacker) * (1 + flank + high + charge + sortie);
   const def = defenseValue(state, defender, attacker) * (1 + riverDefense(state, attacker, defender));
-  const damage = Math.max(1, Math.round((4 * atk) / def));
+  const damage = Math.max(1, Math.round((COMBAT.damage * atk) / def));
   const defenderHp = Math.max(0, defender.hp - damage);
   let counter = 0;
+  let cAtk = 0;
+  let cDef = 0;
   const dist = distance(attacker, defender);
   if (defenderHp > 0 && UNIT_TYPES[defender.type].range >= dist) {
-    const cAtk = attackPower(state, defender, attacker) * (defenderHp / UNIT_TYPES[defender.type].hp);
-    const cDef = defenseValue(state, attacker, defender);
-    counter = Math.max(1, Math.round((3 * cAtk) / cDef));
+    cAtk = attackPower(state, defender, attacker) * (defenderHp / UNIT_TYPES[defender.type].hp);
+    cDef = defenseValue(state, attacker, defender);
+    counter = Math.max(1, Math.round((COMBAT.counter * cAtk) / cDef));
   }
   const inspired = inspireBonus(state, defender);
   const kills = defenderHp === 0;
@@ -2501,8 +2503,120 @@ export function previewAttack(state, attacker, defender) {
   // cover = the target's shelter from this ranged attack; counterCover = the attacker's shelter from a shot back
   const cover = coverBonus(state, defender, attacker);
   const counterCover = counter ? coverBonus(state, attacker, defender) : 0;
-  return { damage, counter, kills, dies, flank, high, charge, sortie, inspired, bounty, bountyLost, breach, stockade, cover, counterCover };
+  // atk/def (and the counter's) are the raw strengths behind the damages, for combatBreakdown and its test
+  return { damage, counter, kills, dies, flank, high, charge, sortie, inspired, bounty, bountyLost, breach, stockade, cover, counterCover, atk, def, counterAtk: cAtk, counterDef: cDef };
 }
+
+// ---------- combat breakdown ----------
+// Why an attack preview says what it says: the base strength of each side and every factor that changes it,
+// in the order the game multiplies them. The product of the factors is exactly the value previewAttack uses
+// (a test guards this), so the breakdown can never disagree with the fight. Labels are short and plain.
+
+const pctText = (mult) => `${mult >= 1 ? '+' : '−'}${Math.round(Math.abs(mult - 1) * 100)} %`;
+
+// Additive bonuses that the game sums before multiplying: one factor with every part named.
+function sumFactor(parts) {
+  const on = parts.filter(([, b]) => b);
+  if (!on.length) return null;
+  return { text: on.map(([label, b]) => `${label} +${Math.round(b * 100)} %`).join(', '), mult: 1 + on.reduce((s, [, b]) => s + b, 0) };
+}
+
+// Attack side: unit, base attack and factors. `hpMult` = the strength share left by wounds (hpFactor for an
+// attack, the remaining HP share for a counterattack); `bonuses` = the situational attack bonuses.
+function attackSide(state, unit, target, hpMult, bonuses = [], hpLabel = 'wounded') {
+  const t = UNIT_TYPES[unit.type];
+  const factors = [];
+  const add = (text, mult) => { if (mult !== 1) factors.push({ text: `${text} ${pctText(mult)}`, mult }); };
+  add(RANKS[rankOf(unit)].name, rankMult(unit));
+  add(PERKS.kinds.drill.name, perkAttackMult(unit));
+  add(`vs ${UNIT_TYPES[target.type].name}`, vsMult(unit, target));
+  if (t.siege && cityAt(state, target.q, target.r)) add('against a city', 1 + t.siege);
+  add(`${hpLabel} ${unit.hp}/${t.hp} HP`, hpMult);
+  const sum = sumFactor(bonuses);
+  if (sum) factors.push({ text: sum.text, mult: sum.mult });
+  return finishSide(unit, t.atk, factors);
+}
+
+// Defense side: base defense and factors, as in defenseValue (+ the river for a melee attack across it).
+function defenseSide(state, unit, attacker, river = 0) {
+  const t = UNIT_TYPES[unit.type];
+  const tile = tileAt(state, unit.q, unit.r);
+  const factors = [];
+  const add = (text, mult) => { if (mult !== 1) factors.push({ text: `${text} ${pctText(mult)}`, mult }); };
+  add(RANKS[rankOf(unit)].name, rankMult(unit));
+  add(TERRAIN[tile.terrain].name.toLowerCase(), 1 + terrainDefense(state, unit, tile));
+  add(`vs ${UNIT_TYPES[attacker.type].name}`, vsMult(unit, attacker));
+  if (unit.fortified) add('fortified', 1 + FORTIFY.defBonus);
+  const sum = sumFactor([
+    [`inspired by ${(inspiredBy(state, unit) || {}).name}`, inspireBonus(state, unit)],
+    ['stockade', stockadeBonus(state, unit, attacker)],
+    ['cover', coverBonus(state, unit, attacker)],
+  ]);
+  if (sum) factors.push({ text: sum.text, mult: sum.mult });
+  const city = cityAt(state, unit.q, unit.r);
+  if (city && city.owner === unit.owner) {
+    if (UNIT_TYPES[attacker.type].siege) {
+      const ignored = wallsStand(city) || cityFocus(city).defBonus;
+      add(ignored ? 'city (walls ignored)' : 'city', 1 + CITY_DEF_BONUS);
+    } else {
+      add('city', 1 + CITY_DEF_BONUS);
+      if (wallsStand(city)) add(BUILDINGS.walls.name.toLowerCase(), 1 + BUILDING_EFFECTS.wallsDefense);
+      add(`${cityFocus(city).name.toLowerCase()} focus`, 1 + cityFocus(city).defBonus);
+    }
+  }
+  add('river', 1 + river);
+  return finishSide(unit, t.def, factors);
+}
+
+function finishSide(unit, base, factors) {
+  const value = factors.reduce((v, f) => v * f.mult, base);
+  return { unit: UNIT_TYPES[unit.type].name, base, factors, value };
+}
+
+// { attack, defense, damage, counter } – counter is null when the target falls or can't strike back,
+// else { attack, defense, damage }. The damages are previewAttack's.
+export function combatBreakdown(state, attacker, defender) {
+  const attack = attackSide(state, attacker, defender, hpFactor(attacker), [
+    ['flank', flankBonus(state, attacker, defender)],
+    ['high ground', highGroundBonus(state, attacker, defender)],
+    ['charge', chargeBonus(state, attacker, defender)],
+    ['sortie', sortieBonus(state, attacker, defender)],
+  ]);
+  const defense = defenseSide(state, defender, attacker, riverDefense(state, attacker, defender));
+  // the damages come from previewAttack itself, so a rounding edge can't make the two disagree
+  const p = previewAttack(state, attacker, defender);
+  const left = Math.max(0, defender.hp - p.damage);
+  let counter = null;
+  if (p.counter) {
+    const cAttack = attackSide(state, { ...defender, hp: left }, attacker, left / UNIT_TYPES[defender.type].hp, [], 'left with');
+    counter = { attack: cAttack, defense: defenseSide(state, attacker, defender), damage: p.counter };
+  }
+  const damage = p.damage;
+  return { attack, defense, damage, kills: p.kills, counter };
+}
+
+// Text lines for a breakdown, e.g.
+// "Attack: Warrior 4 · Veteran +15 % · flank +10 % = 5.5"
+// "Defense: Archer 2 · hills +50 % · fortified +25 % = 3.8"
+// "Counter: Archer 3 · left with 4/8 HP −50 % = 1.5"            (only when the target strikes back)
+// "Defense vs counter: Warrior 4 · forest +25 % = 5"             (only when something changes it)
+// "Damage 4 × 5.5 ÷ 3.8 ≈ 6 · counter 3 × 1.5 ÷ 5 ≈ 1"
+export function combatLines(bd) {
+  const side = (label, s) => `${label}: ${s.unit} ${s.base}${s.factors.map((f) => ` · ${f.text}`).join('')}${s.factors.length ? ` = ${round1(s.value)}` : ''}`;
+  const lines = [side('Attack', bd.attack), side('Defense', bd.defense)];
+  let sum = `Damage ${COMBAT.damage} × ${round1(bd.attack.value)} ÷ ${round1(bd.defense.value)} ≈ ${bd.damage}`;
+  if (bd.counter) {
+    lines.push(side('Counter', bd.counter.attack));
+    if (bd.counter.defense.factors.length) lines.push(side('Defense vs counter', bd.counter.defense));
+    sum += ` · counter ${COMBAT.counter} × ${round1(bd.counter.attack.value)} ÷ ${round1(bd.counter.defense.value)} ≈ ${bd.counter.damage}`;
+  } else {
+    sum += bd.kills ? ' · destroys it, no counter' : ' · it can\'t strike back';
+  }
+  lines.push(sum);
+  return lines;
+}
+
+const round1 = (x) => Math.round(x * 10) / 10;
 
 // ---------- attack outlook ----------
 // What an attack would come to, as one word for the map badges (see OUTLOOK in rules.js):

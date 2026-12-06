@@ -52,6 +52,9 @@ main {
 .board-wrap { min-width: 0; position: relative; }
 .zoom-btn { display: none; }
 .confirm { color: var(--accent); font-weight: 600; }
+/* combat breakdown under an attack preview (tooltip and touch confirmation) */
+.breakdown { display: block; margin-top: 3px; font-size: 11px; line-height: 1.35; color: var(--muted); font-weight: normal; white-space: normal; }
+#info .breakdown { margin: -4px 0 6px; }
 canvas { width: 100%; max-width: 900px; height: auto; display: block; border-radius: 8px; background: #2a5f8f; }
 aside section, aside details {
   background: var(--panel);

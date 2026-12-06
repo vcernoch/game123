@@ -9010,3 +9010,117 @@ test('cover: a unit in forest defends better against archers and catapults only 
   center.terrain = 'hills';
   assert.ok(!unitSummary(s, walker).notes.some((n) => n.startsWith('cover')));
 });
+
+import { combatBreakdown, combatLines } from '../src/game.js';
+import { COMBAT } from '../src/rules.js';
+
+test('combat breakdown: base strengths and every factor multiply to the preview, the lines explain the damage', () => {
+  const s = createGame({ seed: 1, fog: false, happenings: false, seasons: false });
+  s.factions = [null, null]; // no faction bonuses, so the numbers are the plain rules
+  for (const t of Object.values(s.tiles)) { t.terrain = 'plains'; delete t.rivers; delete t.road; delete t.stockade; }
+  s.cities = s.cities.filter((c) => distance(c, { q: 5, r: 4 }) > 4);
+  const center = tileAt(s, 5, 4);
+  const around = neighbors(center.q, center.r);
+  const mk = (id, owner, p, type = 'warrior') => ({ id, type, owner, q: p.q, r: p.r, hp: UNIT_TYPES[type].hp, movesLeft: 2, hasAttacked: false, xp: 0 });
+  const foe = mk(901, 1, center);
+  const me = mk(900, 0, around[0]);
+  s.units = [me, foe];
+  const before = JSON.stringify(s);
+  // a plain duel: 4 × 4 ÷ 3 ≈ 5, the defender strikes back with half its strength left
+  let bd = combatBreakdown(s, me, foe);
+  assert.deepEqual(combatLines(bd), [
+    'Attack: Warrior 4',
+    'Defense: Warrior 3',
+    'Counter: Warrior 4 · left with 5/10 HP −50 % = 2',
+    'Damage 4 × 4 ÷ 3 ≈ 5 · counter 3 × 2 ÷ 3 ≈ 2',
+  ]);
+  assert.equal(JSON.stringify(s), before, 'no side effects');
+  assert.deepEqual([COMBAT.damage, COMBAT.counter], [4, 3]);
+  // rank, drill and wounds on the attack; hills and fortification on the defense
+  me.xp = 3; me.perks = ['drill']; me.hp = 6;
+  center.terrain = 'hills'; foe.fortified = true;
+  bd = combatBreakdown(s, me, foe);
+  assert.deepEqual(bd.attack.factors.map((f) => f.text), ['Veteran +15 %', 'Drill +10 %', 'wounded 6/10 HP −20 %']);
+  assert.deepEqual(bd.defense.factors.map((f) => f.text), [`hills +${Math.round(TERRAIN.hills.defBonus * 100)} %`, 'fortified +25 %']);
+  const p = previewAttack(s, me, foe);
+  assert.ok(Math.abs(bd.attack.value - p.atk) < 1e-9 && Math.abs(bd.defense.value - p.def) < 1e-9);
+  assert.equal(bd.damage, p.damage);
+  assert.ok(combatLines(bd)[0].endsWith(`= ${Math.round(p.atk * 10) / 10}`));
+  // flank and high ground are summed into one factor, like the game sums them
+  center.terrain = 'plains';
+  tileAt(s, me.q, me.r).terrain = 'hills';
+  const side = mk(902, 0, around[1]);
+  s.units.push(side);
+  bd = combatBreakdown(s, me, foe);
+  const sum = bd.attack.factors.at(-1);
+  assert.equal(sum.text, 'flank +10 %, high ground +20 %');
+  assert.ok(Math.abs(sum.mult - 1.3) < 1e-9);
+  s.units = [me, foe];
+  tileAt(s, me.q, me.r).terrain = 'plains';
+  me.xp = 0; me.perks = []; me.hp = 10; foe.fortified = false;
+  // a spearman against a horseman counts double both ways
+  me.type = 'spearman'; foe.type = 'horseman';
+  bd = combatBreakdown(s, me, foe);
+  assert.deepEqual(bd.attack.factors.map((f) => f.text), ['vs Horseman +100 %']);
+  assert.deepEqual(bd.defense.factors, [], 'the horseman has no bonus against a spearman');
+  me.type = 'warrior'; foe.type = 'warrior';
+  // across a river the defender gets the river; a kill says so
+  me.q = around[0].q; me.r = around[0].r;
+  center.rivers = [dirTo(center, me)];
+  tileAt(s, me.q, me.r).rivers = [dirTo(me, center)];
+  bd = combatBreakdown(s, me, foe);
+  assert.equal(bd.defense.factors.at(-1).text, 'river +25 %');
+  assert.equal(bd.damage, previewAttack(s, me, foe).damage);
+  delete center.rivers; delete tileAt(s, me.q, me.r).rivers;
+  foe.hp = 2;
+  bd = combatBreakdown(s, me, foe);
+  assert.equal(bd.counter, null);
+  assert.ok(combatLines(bd).at(-1).endsWith('destroys it, no counter'));
+  // an archer shooting from 2 tiles: no counter from a warrior, and cover in forest
+  foe.hp = 10;
+  const archer = mk(903, 0, { q: center.q + 2, r: center.r - 1 }, 'archer');
+  s.units = [archer, foe];
+  center.terrain = 'forest';
+  bd = combatBreakdown(s, archer, foe);
+  assert.deepEqual(bd.defense.factors.map((f) => f.text), ['forest +25 %', 'cover +25 %']);
+  assert.ok(combatLines(bd).at(-1).endsWith("it can't strike back"));
+  center.terrain = 'plains';
+  // a garrison in a walled fortress city: walls and focus count, a catapult ignores both
+  const city = { id: 99, name: 'Testburg', q: center.q, r: center.r, owner: 1, capital: false, buildings: ['walls'], size: 1, growth: 0, focus: 'fortress' };
+  s.cities.push(city);
+  const cat = mk(904, 0, { q: center.q + 2, r: center.r - 1 }, 'catapult');
+  s.units = [me, cat, foe];
+  bd = combatBreakdown(s, me, foe);
+  assert.deepEqual(bd.defense.factors.map((f) => f.text), ['city +25 %', 'walls +50 %', 'fortress focus +20 %']);
+  assert.ok(Math.abs(bd.defense.value - previewAttack(s, me, foe).def) < 1e-9);
+  s.units = [cat, foe]; // alone, so no flank
+  bd = combatBreakdown(s, cat, foe);
+  assert.deepEqual(bd.attack.factors.map((f) => f.text), ['against a city +50 %']);
+  assert.deepEqual(bd.defense.factors.map((f) => f.text), ['city (walls ignored) +25 %']);
+  assert.ok(Math.abs(bd.defense.value - previewAttack(s, cat, foe).def) < 1e-9);
+  // real AI-vs-AI games: for every possible attack the breakdown matches the preview exactly
+  let checked = 0;
+  for (const seed of [3, 8]) {
+    const g = createGame({ seed, fog: false });
+    for (let h = 0; h < 70 && g.winner === null; h++) {
+      for (const a of g.units) {
+        for (const d of g.units) {
+          if (a.owner === d.owner || distance(a, d) > UNIT_TYPES[a.type].range) continue;
+          const pv = previewAttack(g, a, d);
+          const b = combatBreakdown(g, a, d);
+          assert.ok(Math.abs(b.attack.value - pv.atk) < 1e-9, `attack ${b.attack.value} vs ${pv.atk}`);
+          assert.ok(Math.abs(b.defense.value - pv.def) < 1e-9, `defense ${b.defense.value} vs ${pv.def}`);
+          assert.equal(b.damage, pv.damage);
+          if (pv.counter) {
+            assert.ok(Math.abs(b.counter.attack.value - pv.counterAtk) < 1e-9);
+            assert.ok(Math.abs(b.counter.defense.value - pv.counterDef) < 1e-9);
+            assert.equal(b.counter.damage, pv.counter);
+          } else assert.equal(b.counter, null);
+          checked++;
+        }
+      }
+      runAITurn(g); endTurn(g);
+    }
+  }
+  assert.ok(checked > 100, `checked ${checked}`);
+});

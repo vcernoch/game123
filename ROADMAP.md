@@ -177,5 +177,8 @@ Check off `[x]` when done. Add new ideas to the end of the relevant phase or to 
 - [x] Aim advisor (🎯 hint): an own archer that can still aim, has no visible enemy in range and sees an enemy within 4 tiles that could walk into its range next turn is told to take aim (most such enemies first); the badly wounded and endangered heroes are left to their own hints
 - [x] Forest cover (🌲): a unit in forest defends +25 % better against archers and catapults – their attacks, their counterattacks and an aiming archer's shot – on top of the forest's own bonus; melee is unaffected; attack preview, tile panel, unit tooltip, help; the AI's targeting and danger map count it through the combat preview
 
+## Phase 32 – understanding the fight (own improvements)
+- [x] Combat breakdown: under the attack preview (tooltip, touch confirmation) grey lines list each side's base strength and every factor that changes it – rank, drill, type bonus, siege, wounds, flank/high ground/charge/sortie, terrain, fortification, inspiration, stockade, cover, city, walls, fortress focus, river – and the damage sum (4 × attack ÷ defense, counter 3 × …); the factors multiply exactly to the preview's numbers (tested on real AI games)
+
 ## Ideas (unordered)
 - Diplomacy with multiple AIs

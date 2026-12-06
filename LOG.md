@@ -2,6 +2,16 @@
 
 Newest entry on top. Format: date – what was done – test status – questions for Vladimír.
 
+## 2026-12-06 – Combat breakdown (v0.73.0)
+- **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.73.0) is ahead of `main` (v0.37.0) – please merge it.
+- Starting state green (185 logic tests + smoke).
+- Phase 31 was done, so a new Phase 32 (understanding the fight), own improvement. The attack preview had grown to a dozen modifiers (rank, perks, type bonuses, flank, high ground, charge, sortie, terrain, fortify, inspiration, stockade, cover, city, walls, focus, river, wounds), but it only showed the result and a few of them – the player couldn't see *why* a fight came out as "costly", e.g. that a wounded attacker strikes weaker or that walls double a garrison.
+- `COMBAT` in `rules.js` (`damage` 4, `counter` 3) – the formula constants that were hard-coded in `previewAttack` (same values, no rule change). `previewAttack` now also returns the raw `atk`, `def`, `counterAtk`, `counterDef`.
+- In `game.js`: `combatBreakdown(state, attacker, defender)` → `{ attack, defense, damage, kills, counter }`, each side `{ unit, base, factors: [{ text, mult }], value }`, built in the same order as `attackPower`/`defenseValue`; bonuses the game sums (flank + high ground + charge + sortie; inspiration + stockade + cover) are one factor naming every part, so the product of the factors is exactly the preview's strength. The damages are taken from `previewAttack` itself, so a rounding edge can never make them disagree. `combatLines(bd)` gives the text: "Attack: Warrior 4 · Veteran +15 % · flank +10 % = 5.1", "Defense: …", "Counter: Warrior 4 · left with 5/10 HP −50 % = 2", "Defense vs counter: …" (only when something changes it), "Damage 4 × 5.1 ÷ 3 ≈ 7 · counter 3 × 2 ÷ 3 ≈ 2" / "destroys it, no counter" / "it can't strike back".
+- UI: small grey lines under the attack tooltip (desktop) and under the touch attack confirmation; help text explains the formula. No AI change, no state structure change (`state.version` stays 43), no balance change.
+- Tests: +1 logic (exact lines of a plain duel, no side effects; rank, drill, wounds, hills, fortify; flank + high ground summed; spearman vs horseman; river; kill and out-of-reach counters; forest cover; walls and fortress focus vs a warrior, a catapult ignoring them; every possible attack in 2 real AI-vs-AI games matches the preview exactly). Smoke test: the flank tooltip has the breakdown lines; on the phone the first tap on an enemy shows them without horizontal scroll (`artifacts/screenshot-breakdown-touch.png`).
+- Status: `npm run check` green (186 logic tests + smoke).
+
 ## 2026-12-06 – Forest cover (v0.72.0)
 - **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.72.0) is ahead of `main` (v0.37.0) – please merge it.
 - Starting state green (184 logic tests + smoke).

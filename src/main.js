@@ -1,7 +1,7 @@
 // Wires together game logic, rendering and browser controls.
 import {
   createGame, reachable, attackTargets, moveUnit, attack, buyUnit, endTurn,
-  unitAt, cityAt, getUnit, incomeOf, previewAttack, tileAt, pathTo, nextActiveUnit, cityInfo,
+  unitAt, cityAt, getUnit, incomeOf, previewAttack, combatBreakdown, combatLines, tileAt, pathTo, nextActiveUnit, cityInfo,
   cloneState, drainEvents, migrateState, logFor, turnReport, reportText, reportIsBad, isUndoableMove, canFortify, fortify, canForceMarch, forceMarch, marchReach, canSentry, sentry, SENTRY_TEXT, animSpeedOf, nextAnimSpeed, activeUnits, territoryOwner, cityResources, unitSummary, planRoute, setOrder, runOrders, cancelOrder, visibleTiles, exploredTiles, build, unitCost, hasBuilding,
   rankOf, rankMult, buildingCost, inspiredUnits, bountyFor, unitMove, factionOf, riverDefense, givesCover, flankers, zocTiles, threatTiles, enemyReach, reachText, exportGame, importGame, saveFileName, parseSeed, restartOptions,
   upgradeOptions, upgradeUnit, canDisband, disbandRefund, disbandUnit, chargeReady, movesAfterAttack, pursuesInto,
@@ -181,6 +181,12 @@ function attackLabel(attacker, target, preview) {
   if (preview.bounty) label += ` · 💰 bounty +${preview.bounty} gold`;
   if (preview.bountyLost) label += ` · your hero falls: the enemy gets a ${preview.bountyLost} gold bounty`;
   return label;
+}
+
+// The factors behind an attack preview (combatBreakdown), one muted line each.
+function breakdownHtml(attacker, target) {
+  const lines = combatLines(combatBreakdown(state, attacker, target));
+  return `<span class="breakdown">${lines.map(esc).join('<br>')}</span>`;
 }
 
 function selectedUnit() {
@@ -634,6 +640,7 @@ function updateHud() {
     if (target && target.owner !== u.owner) {
       const pr = previewAttack(state, u, target);
       html += `<p class="confirm">${attackLabel(u, target, pr)}: −${pr.damage}${pr.kills ? ' (destroys)' : ''}, counter −${pr.counter} – ${OUTLOOK.kinds[attackOutlook(state, u, target)].name}.<br>Tap the target again to confirm.</p>`;
+      html += breakdownHtml(u, target);
     } else {
       const far = !reachable(state, u).has(key(pending.q, pending.r)) && planRoute(state, u, pending.q, pending.r);
       html += far
@@ -1048,7 +1055,8 @@ function showTooltip(ev, hex) {
   const target = hex && seenUnitAt(hex.q, hex.r);
   if (sel && target && sel.owner === state.current && attackTargets(state, sel).includes(target)) {
     const p = previewAttack(state, sel, target);
-    tip.textContent = `${attackLabel(sel, target, p)}: −${p.damage}${p.kills ? ' (destroys)' : ''}, counter −${p.counter} · ${OUTLOOK.kinds[attackOutlook(state, sel, target)].name}`;
+    const head = `${attackLabel(sel, target, p)}: −${p.damage}${p.kills ? ' (destroys)' : ''}, counter −${p.counter} · ${OUTLOOK.kinds[attackOutlook(state, sel, target)].name}`;
+    tip.innerHTML = `${esc(head)}${breakdownHtml(sel, target)}`;
     placeTip(tip, ev);
   } else if (target) {
     // any visible unit: its stats; a city under it gets a second line
