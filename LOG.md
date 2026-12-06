@@ -2,6 +2,18 @@
 
 Newest entry on top. Format: date – what was done – test status – questions for Vladimír.
 
+## 2026-12-06 – Forest cover (v0.72.0)
+- **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.72.0) is ahead of `main` (v0.37.0) – please merge it.
+- Starting state green (184 logic tests + smoke).
+- Phase 31 (ranged tactics), third own improvement. Archers and catapults shot into forest as easily as into the open, so the woods gave no answer to a ranged line, and felling a forest cost nothing in protection against arrows.
+- `COVER` in `rules.js` (`terrain` ['forest'], `defBonus` 0.25). In `game.js`: `coverBonus(state, unit, attacker)` (only against a ranged attacker, range > 1) and `givesCover(tile)`; `defenseValue` adds it next to the stockade and inspiration bonuses, so it applies to ranged attacks, an archer's counterattack against a melee attacker standing in forest and an aiming archer's shot (all go through `previewAttack`). `previewAttack` returns `cover` and `counterCover`; `unitSummary` notes "cover from arrows +25 %".
+- UI: the attack preview says "🌲 target in cover" / "🌲 your cover blunts the shot back", the tile panel lists cover on forest tiles, help text.
+- AI: no own code – its targeting, danger map and aim fear all use `previewAttack`, so they count the cover.
+- Balance (20 AI-vs-AI games, Normal, 300 half-turns max): wins 8 : 11, 1 stalemate (before: 9 : 10, 1) – within noise.
+- No state structure change (`state.version` stays 43). `package-lock.json` version caught up (was 0.70.0).
+- Tests: +1 logic (no cover on plains, ranged vs melee in forest with the exact 1.25 defense ratio, catapult too, weaker counter at a covered attacker, real attack = preview, aimed shot into forest weaker, unit summary note).
+- Status: `npm run check` green (185 logic tests + smoke).
+
 ## 2026-12-05 – Aim advisor (v0.71.0)
 - **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.71.0) is ahead of `main` (v0.37.0) – please merge it.
 - Starting state green (183 logic tests + smoke).

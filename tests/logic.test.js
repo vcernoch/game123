@@ -8930,3 +8930,83 @@ test('aim advisor: an idle archer with nothing to shoot is told to take aim at e
   s.winner = 1;
   assert.deepEqual(hints(), []);
 });
+
+import { coverBonus, givesCover, aimShots as aimShotsC } from '../src/game.js';
+import { COVER } from '../src/rules.js';
+
+test('cover: a unit in forest defends better against archers and catapults only – attacks, counters and aimed shots', () => {
+  const s = createGame({ seed: 1, fog: false, happenings: false, seasons: false });
+  for (const t of Object.values(s.tiles)) { t.terrain = 'plains'; delete t.rivers; delete t.road; delete t.stockade; }
+  s.cities = s.cities.filter((c) => distance(c, { q: 5, r: 4 }) > 4);
+  const center = tileAt(s, 5, 4);
+  const around = neighbors(center.q, center.r);
+  const mk = (id, owner, p, type = 'warrior') => ({ id, type, owner, q: p.q, r: p.r, hp: UNIT_TYPES[type].hp, movesLeft: 2, hasAttacked: false, xp: 0 });
+  const target = mk(901, 1, center);
+  const archer = mk(900, 0, { q: center.q + 2, r: center.r - 1 }, 'archer');
+  const cat = mk(902, 0, { q: center.q - 2, r: center.r + 1 }, 'catapult');
+  const sword = mk(903, 0, around[0]);
+  s.units = [target, archer, cat, sword];
+  assert.equal(distance(archer, target), 2);
+  // plains: no cover from anyone
+  assert.equal(givesCover(center), false);
+  for (const a of [archer, cat, sword]) assert.equal(coverBonus(s, target, a), 0);
+  const openShot = previewAttack(s, archer, target);
+  const openStone = previewAttack(s, cat, target);
+  const openBlow = previewAttack(s, sword, target);
+  assert.equal(openShot.cover, 0);
+  // forest: ranged attackers face the extra cover, a melee attacker only the forest's own bonus
+  center.terrain = 'forest';
+  assert.equal(givesCover(center), true);
+  assert.equal(coverBonus(s, target, archer), COVER.defBonus);
+  assert.equal(coverBonus(s, target, cat), COVER.defBonus);
+  assert.equal(coverBonus(s, target, sword), 0);
+  assert.equal(coverBonus(s, target), 0, 'no attacker, no cover');
+  const ratio = defenseValue(s, target, archer) / defenseValue(s, target, sword);
+  assert.ok(Math.abs(ratio - (1 + COVER.defBonus)) < 1e-9, `ratio ${ratio}`);
+  const coveredShot = previewAttack(s, archer, target);
+  assert.equal(coveredShot.cover, COVER.defBonus);
+  assert.equal(previewAttack(s, sword, target).cover, 0);
+  assert.ok(coveredShot.damage < openShot.damage, `shot ${coveredShot.damage} < ${openShot.damage}`);
+  assert.ok(previewAttack(s, cat, target).damage < openStone.damage);
+  // the forest's own defense still applies to the melee blow (unchanged rule)
+  assert.ok(previewAttack(s, sword, target).damage <= openBlow.damage);
+  // the shot back: an archer countering a melee attacker that stands in forest
+  center.terrain = 'plains';
+  const shooter = mk(911, 1, center, 'archer');
+  s.units = [shooter, sword];
+  sword.hp = 1; // a worn attacker, so the archer survives to shoot back
+  const openCounter = previewAttack(s, sword, shooter);
+  assert.ok(openCounter.counter > 0);
+  assert.equal(openCounter.counterCover, 0);
+  tileAt(s, sword.q, sword.r).terrain = 'forest';
+  const coveredCounter = previewAttack(s, sword, shooter);
+  assert.equal(coveredCounter.counterCover, COVER.defBonus);
+  assert.ok(coveredCounter.counter < openCounter.counter, `counter ${coveredCounter.counter} < ${openCounter.counter}`);
+  tileAt(s, sword.q, sword.r).terrain = 'plains';
+  sword.hp = UNIT_TYPES.warrior.hp;
+  // the real attack deals the previewed damage
+  center.terrain = 'forest';
+  s.units = [target, archer];
+  target.hp = UNIT_TYPES.warrior.hp;
+  s.current = 0;
+  const expected = previewAttack(s, archer, target).damage;
+  assert.ok(attack(s, archer.id, target.id));
+  assert.equal(getUnit(s, target.id).hp, UNIT_TYPES.warrior.hp - expected);
+  // an aiming archer's shot at a unit walking into forest is weaker than into the open
+  const aimer = mk(920, 1, { q: center.q + 2, r: center.r - 1 }, 'archer');
+  aimer.overwatch = true;
+  const walker = mk(921, 0, { q: center.q - 1, r: center.r });
+  s.units = [aimer, walker];
+  const path = [{ q: walker.q, r: walker.r }, { q: center.q, r: center.r }];
+  assert.equal(distance(aimer, center), 2);
+  const inForest = aimShotsC(s, walker, path)[0].damage;
+  center.terrain = 'plains';
+  const inOpen = aimShotsC(s, walker, path)[0].damage;
+  assert.ok(inForest < inOpen, `aimed ${inForest} < ${inOpen}`);
+  // the unit summary names the cover
+  center.terrain = 'forest';
+  walker.q = center.q; walker.r = center.r;
+  assert.ok(unitSummary(s, walker).notes.some((n) => n.startsWith('cover from arrows')));
+  center.terrain = 'hills';
+  assert.ok(!unitSummary(s, walker).notes.some((n) => n.startsWith('cover')));
+});

@@ -3,7 +3,7 @@ import {
   createGame, reachable, attackTargets, moveUnit, attack, buyUnit, endTurn,
   unitAt, cityAt, getUnit, incomeOf, previewAttack, tileAt, pathTo, nextActiveUnit, cityInfo,
   cloneState, drainEvents, migrateState, logFor, turnReport, reportText, reportIsBad, isUndoableMove, canFortify, fortify, canForceMarch, forceMarch, marchReach, canSentry, sentry, SENTRY_TEXT, animSpeedOf, nextAnimSpeed, activeUnits, territoryOwner, cityResources, unitSummary, planRoute, setOrder, runOrders, cancelOrder, visibleTiles, exploredTiles, build, unitCost, hasBuilding,
-  rankOf, rankMult, buildingCost, inspiredUnits, bountyFor, unitMove, factionOf, riverDefense, flankers, zocTiles, threatTiles, enemyReach, reachText, exportGame, importGame, saveFileName, parseSeed, restartOptions,
+  rankOf, rankMult, buildingCost, inspiredUnits, bountyFor, unitMove, factionOf, riverDefense, givesCover, flankers, zocTiles, threatTiles, enemyReach, reachText, exportGame, importGame, saveFileName, parseSeed, restartOptions,
   upgradeOptions, upgradeUnit, canDisband, disbandRefund, disbandUnit, chargeReady, movesAfterAttack, pursuesInto,
   updateSightings, lastSeen, lastSeenAt, lastSeenText, armyOverview, ARMY_STATUS, ruinBelieved,
   canExplore, setExplore, canPillage, pillageKind, pillage, isPillaged, pillageTurnsLeft, canRepair, repair,
@@ -22,7 +22,7 @@ import { SHORTCUTS, keyAction, recruitKey } from './keys.js';
 import { render, canvasSize, pickHex, tileCenter } from './render.js';
 import { key, neighbors } from './hex.js';
 import {
-  UNIT_TYPES, TERRAIN, PLAYERS, DIFFICULTY, BUILDINGS, RANKS, FACTIONS, MAP_SIZES, RIVER, HAPPENINGS, FORTIFY, FORCED_MARCH, TERRITORY, ECONOMY, RESOURCES, HIGH_GROUND, CHARGE, INSPIRE, RUINS, PILLAGE, REPAIR, ROADWORK, TIMBER, PLANTING, FARMS, STOCKADE, BEACON, SENTRY, FOCUS, LEVY, PERKS, SEASONS, LEDGER, OUTLOOK, BREACH, OVERWATCH,
+  UNIT_TYPES, TERRAIN, PLAYERS, DIFFICULTY, BUILDINGS, RANKS, FACTIONS, MAP_SIZES, RIVER, HAPPENINGS, FORTIFY, FORCED_MARCH, TERRITORY, ECONOMY, RESOURCES, HIGH_GROUND, CHARGE, INSPIRE, RUINS, PILLAGE, REPAIR, ROADWORK, TIMBER, PLANTING, FARMS, STOCKADE, BEACON, SENTRY, FOCUS, LEVY, PERKS, SEASONS, LEDGER, OUTLOOK, BREACH, OVERWATCH, COVER,
 } from './rules.js';
 
 const SAVE_KEY = 'game123-save';
@@ -172,6 +172,8 @@ function attackLabel(attacker, target, preview) {
   if (preview.sortie) label += ` · sortie +${Math.round(preview.sortie * 100)} %`;
   if (preview.breach) label += ` · 🧱 breaches the walls for ${BREACH.turns} turns`;
   if (preview.stockade) label += ` · target behind a stockade (defense +${Math.round(preview.stockade * 100)} %)`;
+  if (preview.cover) label += ` · 🌲 target in cover (defense +${Math.round(preview.cover * 100)} % against shots)`;
+  if (preview.counterCover) label += ` · 🌲 your cover blunts the shot back`;
   if (preview.inspired) label += ` · target inspired (defense +${Math.round(preview.inspired * 100)} %)`;
   const keep = preview.dies ? 0 : movesAfterAttack(state, attacker);
   if (keep > 0) label += ` · then ${fmt(keep)} move to pull back`;
@@ -594,6 +596,7 @@ function updateHud() {
         : ` · river (crossing +${riverCrossCost(state)} move${riverCrossCost(state) > RIVER.crossCost ? ' – swollen by the thaw' : ''}, defender +${Math.round(RIVER.defBonus * 100)} %)`;
     const high = HIGH_GROUND.terrain.includes(tile.terrain) ? ` · high ground (attack +${Math.round(HIGH_GROUND.atkBonus * 100)} % against units below)` : '';
     const noCharge = CHARGE.blockedBy.includes(tile.terrain) ? ' · no cavalry charge' : '';
+    const cover = givesCover(tile) ? ` · cover (+${Math.round(COVER.defBonus * 100)} % defense against archers and catapults)` : '';
     const felled = tile.sapling !== undefined
       ? ` · saplings (a forest in ${saplingRoundsLeft(state, tile)} round${saplingRoundsLeft(state, tile) === 1 ? '' : 's'})`
       : tile.felled ? ' · felled forest (stumps)' : tile.planted ? ' · planted forest' : '';
@@ -602,7 +605,7 @@ function updateHud() {
     const alarm = tile.beacon ? beaconAlarms(state, 0).find((a) => a.q === tile.q && a.r === tile.r) : null;
     const beacon = !tile.beacon ? ''
       : ` · beacon (the land's owner sees ${beaconSight(tile)} tiles around)${alarm ? ` – 🏮 alarm: ${alarm.enemies.length === 1 ? 'an enemy' : `${alarm.enemies.length} enemies`} in sight` : ''}`;
-    html = `<p>${t.name}${felled}${farm}${stockade}${beacon}${t.passable ? ` · move ${t.cost} · defense +${Math.round(t.defBonus * 100)} %` : ' · impassable'}${high}${noCharge}${road}${river}</p>`;
+    html = `<p>${t.name}${felled}${farm}${stockade}${beacon}${t.passable ? ` · move ${t.cost} · defense +${Math.round(t.defBonus * 100)} %` : ' · impassable'}${high}${noCharge}${cover}${road}${river}</p>`;
     if (tile.terrain && t.passable && zocTiles(state, 0).has(key(hover.q, hover.r))) {
       html += '<p class="hint">Enemy zone of control – a unit that steps here must stop</p>';
     }

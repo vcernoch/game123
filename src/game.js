@@ -4,7 +4,7 @@ import { generateMap, hasRiverEdge } from './map.js';
 import {
   TERRAIN, UNIT_TYPES, PLAYERS, ECONOMY, VISION, DIFFICULTY, BUILDINGS, BUILDING_EFFECTS, RANKS, XP, ROAD_COST, RIVER, FLANK, HIGH_GROUND, CHARGE, SKIRMISH, PURSUIT, INSPIRE,
   FACTIONS, NO_FACTION, MAP_SIZES, HAPPENINGS, FORTIFY, TERRITORY, RESOURCES,
-  UPGRADES, UPGRADE, DISBAND, SIGHTINGS, RUINS, EXPLORE, PILLAGE, SACK, BOUNTY, REPAIR, ROADWORK, TIMBER, PLANTING, FARMS, SENTRY, VOLLEY, FORCED_MARCH, ANIM_SPEEDS, HEROES, MILESTONES, ADVISOR, GROWTH, TRADE, UNREST, FOCUS, LEVY, PERKS, SEASONS, LEDGER, OUTLOOK, EXPOSURE, HEAL_FORECAST, REST_SPOT, SIEGE, BREACH, STOCKADE, BEACON, OVERWATCH,
+  UPGRADES, UPGRADE, DISBAND, SIGHTINGS, RUINS, EXPLORE, PILLAGE, SACK, BOUNTY, REPAIR, ROADWORK, TIMBER, PLANTING, FARMS, SENTRY, VOLLEY, FORCED_MARCH, ANIM_SPEEDS, HEROES, MILESTONES, ADVISOR, GROWTH, TRADE, UNREST, FOCUS, LEVY, PERKS, SEASONS, LEDGER, OUTLOOK, EXPOSURE, HEAL_FORECAST, REST_SPOT, SIEGE, BREACH, STOCKADE, BEACON, OVERWATCH, COVER,
 } from './rules.js';
 import { createRng } from './rng.js';
 
@@ -2382,6 +2382,7 @@ export function unitSummary(state, unit) {
   if (city && city.owner === unit.owner) notes.push(wallsStand(city) ? 'city with walls' : hasBuilding(city, 'walls') ? 'city with breached walls' : 'city');
   if (unit.fortified) notes.push('fortified');
   if (stockadeShelters(state, unit)) notes.push(`stockade +${Math.round(STOCKADE.defBonus * 100)} %`);
+  if (givesCover(tile)) notes.push(`cover from arrows +${Math.round(COVER.defBonus * 100)} %`);
   const muse = inspiredBy(state, unit);
   if (muse) notes.push(`inspired by ${muse.name} +${Math.round(INSPIRE.defBonus * 100)} %`);
   return {
@@ -2441,13 +2442,27 @@ export function defenseValue(state, unit, attacker = null) {
   const t = tileAt(state, unit.q, unit.r);
   let d = UNIT_TYPES[unit.type].def * rankMult(unit) * (1 + terrainDefense(state, unit, t)) * vsMult(unit, attacker);
   if (unit.fortified) d *= 1 + FORTIFY.defBonus;
-  d *= 1 + inspireBonus(state, unit) + stockadeBonus(state, unit, attacker);
+  d *= 1 + inspireBonus(state, unit) + stockadeBonus(state, unit, attacker) + coverBonus(state, unit, attacker);
   const city = cityAt(state, unit.q, unit.r);
   if (city && city.owner === unit.owner) {
     const siege = attacker && UNIT_TYPES[attacker.type].siege;
     d *= siege ? 1 + CITY_DEF_BONUS : cityDefenseMult(city); // siege engines ignore walls
   }
   return d;
+}
+
+// ---------- cover ----------
+// Defense bonus a unit gets against a ranged attacker (see COVER in rules.js): COVER.defBonus when the unit
+// stands on cover terrain (forest) and the attacker shoots (range > 1), else 0. Without an attacker: 0.
+export function coverBonus(state, unit, attacker = null) {
+  if (!attacker || UNIT_TYPES[attacker.type].range <= 1) return 0;
+  const tile = tileAt(state, unit.q, unit.r);
+  return tile && COVER.terrain.includes(tile.terrain) ? COVER.defBonus : 0;
+}
+
+// Does the tile give cover against ranged attacks?
+export function givesCover(tile) {
+  return !!tile && COVER.terrain.includes(tile.terrain);
 }
 
 // Attack strength including rank, type bonus and city siege.
@@ -2483,7 +2498,10 @@ export function previewAttack(state, attacker, defender) {
   const bountyLost = dies && !kills ? bountyFor(attacker) : 0;
   const breach = breachesWalls(state, attacker, defender);
   const stockade = stockadeBonus(state, defender, attacker);
-  return { damage, counter, kills, dies, flank, high, charge, sortie, inspired, bounty, bountyLost, breach, stockade };
+  // cover = the target's shelter from this ranged attack; counterCover = the attacker's shelter from a shot back
+  const cover = coverBonus(state, defender, attacker);
+  const counterCover = counter ? coverBonus(state, attacker, defender) : 0;
+  return { damage, counter, kills, dies, flank, high, charge, sortie, inspired, bounty, bountyLost, breach, stockade, cover, counterCover };
 }
 
 // ---------- attack outlook ----------

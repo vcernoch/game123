@@ -292,6 +292,11 @@ export const FARMS = { gold: 5, perCity: 2, aiReserve: 18 };
 // The AI raises one per turn with gold above `aiReserve` for a unit that stays put in its own land with a
 // visible enemy within `aiThreat` tiles; an empty enemy stockade in sight within the raid detour is a goal of
 // weight `aiRaid` for its raiders (above resources and farms – it burns first).
+// Cover: trees catch arrows and stones. A unit standing on one of `terrain` defends `defBonus` better against
+// ranged units (range > 1: archers and catapults) – their attacks, their counterattacks and an aiming archer's
+// shot; melee attackers get no such penalty. It adds to the terrain's own defense bonus.
+export const COVER = { terrain: ['forest'], defBonus: 0.25 };
+
 export const STOCKADE = { gold: 6, defBonus: 0.25, razeGold: 2, aiReserve: 14, aiThreat: 3, aiRaid: 0.97 };
 
 // Beacons: a unit of any kind that hasn't attacked and still has moves left, standing on a tile of its own
