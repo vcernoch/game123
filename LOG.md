@@ -2,6 +2,17 @@
 
 Newest entry on top. Format: date – what was done – test status – questions for Vladimír.
 
+## 2026-12-07 – Focus fire advisor (v0.76.0)
+- **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.76.0) is ahead of `main` (v0.37.0) – please merge it.
+- Starting state green (188 logic tests + smoke).
+- Phase 33 (coordinated attacks), second own improvement. The strike planner only helped once the player had clicked the right enemy; the advisor knew single sure kills but never pointed at a kill that needs two or three units together.
+- `ADVISOR.focusMax` 3 and the `together` advisor kind (⚔, order 1.1, right after the sure kill) in `rules.js`. In `game.js`: `focusTarget(state, player, enemies, visible, skip)` → `{ target, plan, needed }` – for each visible enemy some 2+ ready own units could reach (moves on roads + range), the strike plan must be `enough` with 2–3 needed strikes and no needed striker falling to a counter; targets a single unit can finish (`skip`) are left to the sure-kill hint. Best: bounty, fewer strikes, pricier unit, fewer HP, lowest id. `adviseTurn` adds "Strike together: Archer, then Warrior can destroy the enemy Warrior (10 HP) this turn (move first, then strike) – select it to see the plan." with `targetId`.
+- UI: a hint with `targetId` selects the enemy unit on click (`selectFromTip`), so the ⚔ plan line and the numbered pills show at once; gold border like the sure kill; help text.
+- No AI change, no state structure change (`state.version` stays 43), no balance change. `adviseTurn` stays fast (worst 4 ms on large fogged AI games).
+- Tests adjusted (not weakened): the new hint takes one of the three advisor slots, so two existing checks would lose the hint they look for – the trade-route test marks its own units as having attacked before looking for the trade hint, and the smoke advisor section does the same while it reads the recruit hint (restored right after).
+- Tests: +1 logic (exact hint, target, tile, pure; the plan really destroys it; lone unit / single sure kill / dying striker / attacked unit → none; a mover gives "move first"; a hero with a bounty is preferred and named; other player's turn and game over). Smoke test: healed warriors next to a fresh enemy warrior – the hint shows, a click selects the enemy and the panel says "enough to destroy it" (`artifacts/screenshot-together.png`).
+- Status: `npm run check` green (189 logic tests + smoke).
+
 ## 2026-12-07 – Strike order (v0.75.0)
 - **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.75.0) is ahead of `main` (v0.37.0) – please merge it.
 - Starting state green (187 logic tests + smoke).

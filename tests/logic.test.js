@@ -4284,8 +4284,10 @@ test('trade routes: the advisor points at a visible enemy on the road, never at 
   // once it is seen, the advisor names it
   const look = neighbors(spot.q, spot.r).find((n) => isPassable(b, n.q, n.r) && !unitAt(b, n.q, n.r) && !cityAt(b, n.q, n.r));
   spawnUnit(b, 'scout', 0, look.q, look.r);
+  // the own units have struck already, so a focus-fire hint on the blocker doesn't push this one out of the three
+  for (const u of b.units.filter((x) => x.owner === 0)) u.hasAttacked = true;
   const seenTip = adviseTurn(b, 0).find((t) => t.kind === 'trade');
-  assert.ok(seenTip);
+  assert.ok(seenTip, JSON.stringify(adviseTurn(b, 0)));
   assert.deepEqual([seenTip.q, seenTip.r, seenTip.cityId], [spot.q, spot.r, linked.id]);
 });
 
@@ -9287,4 +9289,72 @@ test('strike order: the planner moves everyone into place first, so later strike
   const one = strikePlan(s, enemy, 0);
   assert.equal(one.strikes.length, 1);
   assert.doesNotMatch(strikeText(s, one), /in this order|1\./);
+});
+
+test('focus fire advisor: an enemy only several units can destroy together this turn is flagged, the hint selects it', async () => {
+  const { focusTarget } = await import('../src/game.js');
+  const { s, mk } = advisorSetup();
+  const spot = { q: 3, r: 6 };
+  const free = (p, d) => Object.values(s.tiles).filter((t) => distance(t, p) === d && isPassable(s, t.q, t.r) && !cityAt(s, t.q, t.r) && !unitAt(s, t.q, t.r));
+  const enemy = mk(1, 1, spot.q, spot.r, 'warrior');
+  const ring = free(spot, 1);
+  const a = mk(10, 0, ring[0].q, ring[0].r, 'warrior');
+  const b = mk(11, 0, ring[2].q, ring[2].r, 'warrior');
+  const before = JSON.stringify(s);
+  let tips = adviseTurn(s, 0);
+  assert.equal(JSON.stringify(s), before, 'pure');
+  const tip = tips.find((t) => t.kind === 'together');
+  assert.ok(tip, 'hint given');
+  assert.equal(tip.icon, ADVISOR.kinds.together.icon);
+  assert.equal(tip.targetId, enemy.id);
+  assert.deepEqual([tip.q, tip.r], [spot.q, spot.r]);
+  assert.equal(tip.text, 'Strike together: Warrior, then Warrior can destroy the enemy Warrior (10 HP) this turn – select it to see the plan.');
+  const f = focusTarget(s, 0, [enemy]);
+  assert.equal(f.target, enemy);
+  assert.equal(f.needed.length, 2);
+  assert.ok(f.plan.enough);
+  // playing it out in the plan's order really destroys it
+  const g = cloneState(s);
+  for (const st of f.needed) assert.ok(attack(g, st.id, enemy.id));
+  assert.ok(!getUnit(g, enemy.id), "destroyed");
+  // a lone unit can't do it → no hint
+  s.units = [enemy, a];
+  assert.equal(focusTarget(s, 0, [enemy]), null);
+  assert.ok(!adviseTurn(s, 0).some((t) => t.kind === 'together'));
+  // a sure kill by one unit is the finish hint's job, not this one
+  s.units = [enemy, a, b];
+  enemy.hp = 3;
+  tips = adviseTurn(s, 0);
+  assert.ok(tips.some((t) => t.kind === 'finish'));
+  assert.ok(!tips.some((t) => t.kind === 'together'));
+  enemy.hp = 10;
+  // a striker that would fall to the counter → no hint (too costly to suggest)
+  a.hp = 1; b.hp = 1;
+  assert.equal(focusTarget(s, 0, [enemy]), null);
+  a.hp = 10; b.hp = 10;
+  // units that already attacked can't help
+  a.hasAttacked = true;
+  assert.equal(focusTarget(s, 0, [enemy]), null);
+  a.hasAttacked = false;
+  // a unit two tiles away that must step in first: "move first, then strike"
+  const far = free(spot, 2).find((t) => free(t, 1).some((x) => distance(x, spot) === 1));
+  a.q = far.q; a.r = far.r;
+  const moved = adviseTurn(s, 0).find((t) => t.kind === 'together');
+  assert.ok(moved && /move first, then strike/.test(moved.text), moved && moved.text);
+  // a hero with a bounty beats a plain target, and the bounty is named
+  a.q = ring[0].q; a.r = ring[0].r;
+  const far2 = free(spot, 3).filter((t) => free(t, 1).filter((x) => distance(x, spot) >= 3).length >= 2);
+  const hspot = far2[far2.length - 1];
+  const hero = mk(2, 1, hspot.q, hspot.r, 'warrior', { name: 'Ivo', kills: 4, xp: 10 });
+  free(hero, 1).filter((t) => distance(t, spot) >= 3).slice(0, 2).forEach((t, i) => mk(20 + i, 0, t.q, t.r, 'warrior'));
+  const pick = focusTarget(s, 0, [enemy, hero]);
+  assert.equal(pick.target, hero);
+  const ht = adviseTurn(s, 0).find((t) => t.kind === 'together');
+  assert.equal(ht.targetId, hero.id);
+  assert.match(ht.text, /enemy hero Ivo the Warrior \(10 HP\) this turn – a bounty of 4 gold/);
+  // not the player's turn / game over → nothing
+  s.current = 1;
+  assert.equal(focusTarget(s, 0, [enemy]), null);
+  s.current = 0; s.winner = 1;
+  assert.equal(focusTarget(s, 0, [enemy]), null);
 });

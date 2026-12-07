@@ -1133,10 +1133,17 @@ try {
     const e = spots.find((x) => hex.distance(x, cap) === 2 && !taken(x));
     g.spawnUnit(st, 'horseman', 1, e.q, e.r);
     st.gold[0] = 30;
+    // the own units count as having attacked, so a focus-fire hint on the horseman (tested later) doesn't push the
+    // recruit hint out of the three shown; restored right after the panel is read
+    const fresh = st.units.filter((u) => u.owner === 0 && !u.hasAttacked);
+    fresh.forEach((u) => { u.hasAttacked = true; });
     window.__game.refresh();
     const rows = [...document.querySelectorAll('#advisor .tip-row')];
-    return { name: cap.name, open: document.getElementById('advisor-panel').open, texts: rows.map((b) => b.textContent),
+    const out = { name: cap.name, open: document.getElementById('advisor-panel').open, texts: rows.map((b) => b.textContent),
       first: rows[0]?.className, count: document.getElementById('advisor-count').textContent };
+    fresh.forEach((u) => { u.hasAttacked = false; });
+    window.__game.refresh();
+    return out;
   });
   if (!adv.open || !/^tip-row undefended/.test(adv.first) || !adv.texts[0].includes(`${adv.name} is unguarded – an enemy Horseman is 2 tiles away.`)
     || !adv.texts.some((t) => / recruit an? [A-Z][a-z]+ in .+ \(.+\)\./.test(t)) || adv.texts.length > 3 || !/^[1-3] hints?$/.test(adv.count)) {
@@ -2314,6 +2321,27 @@ try {
     throw new Error(`strike order: ${JSON.stringify(strikeOrder)}`);
   }
   await page.screenshot({ path: 'artifacts/screenshot-strike-order.png' });
+  // focus fire: the two warriors healed, the target a fresh warrior – neither can finish it alone, together they can;
+  // the advisor flags it and a click on the hint selects the enemy so the strike plan shows
+  const together = await page.evaluate(async () => {
+    const g = await import('./src/game.js');
+    const st = window.__game.getState();
+    const e = st.units.find((x) => x.owner === 1);
+    Object.assign(e, { type: 'warrior', hp: 10 });
+    for (const u of st.units.filter((x) => x.owner === 0 && x.type === 'warrior')) u.hp = 10;
+    const panel = document.getElementById('advisor-panel');
+    if (!panel.open) panel.open = true;
+    window.__game.refresh();
+    const f = g.focusTarget(st, 0, [e], g.visibleTiles(st, 0));
+    return { target: e.id, focus: !!f, row: !!document.querySelector('#advisor .tip-row.together') };
+  });
+  if (!together.focus || !together.row) throw new Error(`focus fire advisor: ${JSON.stringify(together)}`);
+  await page.click('#advisor .tip-row.together');
+  const togetherSel = await page.evaluate(() => ({ id: window.__game.selectedId(), line: document.querySelector('#info .strikes')?.textContent || '' }));
+  if (togetherSel.id !== together.target || !togetherSel.line.includes('enough to destroy it')) {
+    throw new Error(`focus fire advisor: the hint did not select the target (${JSON.stringify(togetherSel)})`);
+  }
+  await page.screenshot({ path: 'artifacts/screenshot-together.png' });
 
   // healing forecast: a wounded warrior next to the capital tells how it heals; hovering the capital says it heals there
   const healing = await page.evaluate(async () => {

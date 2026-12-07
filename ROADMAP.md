@@ -183,6 +183,7 @@ Check off `[x]` when done. Add new ideas to the end of the relevant phase or to 
 
 ## Phase 33 – coordinated attacks (own improvements)
 - [x] Strike order: the strike planner plays its strikes one after another on a copy of the board – everyone who must move steps into place first (so they flank the target for the others), then the best strike left goes next against the target as it is by then (wounded, with fallen strikers no longer flanking); the panel numbers the strikes ("in this order: 1. …, 2. …", flank shown), the map pills carry the number (2·−5), strikes not needed after the kill are left off ("1 more unit isn't needed"), the total counts no more than the target's HP
+- [x] Focus fire (⚔ advisor hint): a visible enemy no single unit can finish, but 2–3 own units can destroy together this turn (strike planner: move first, then strike in order) without losing a striker, is flagged – bounty first, then fewer strikes, a pricier unit; the hint names the strikers in order and a click selects the enemy so the plan and numbered pills show
 
 ## Ideas (unordered)
 - Diplomacy with multiple AIs

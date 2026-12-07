@@ -438,12 +438,15 @@ export const ADVISOR = {
   // take aim: an own archer that can aim, has no visible enemy in range now, and sees an enemy within `aimRadius`
   // tiles that could walk into its range next turn
   aimRadius: 4,
+  // focus fire: an enemy several own units can destroy together this turn (at most this many strikes needed)
+  focusMax: 3,
   buildReserve: 10,
   buildOrder: ['market', 'walls', 'barracks', 'temple', 'infirmary', 'watchtower', 'academy'],
   kinds: {
     undefended: { icon: '🛡', order: 0 },
     siege:      { icon: '⛓', order: 0.5 },
     finish:     { icon: '⚔', order: 1 },
+    together:   { icon: '⚔', order: 1.1 },
     wounded:    { icon: '✚', order: 2 },
     champion:   { icon: '🎖', order: 2.2 },
     frost:      { icon: '❄', order: 2.5 },

@@ -4537,6 +4537,21 @@ export function adviseTurn(state, player) {
     add('finish', `${unitTitle(kill.u)} can finish off the enemy ${what} (${kill.t.hp} HP)${prize}.`, kill.u, { unitId: kill.u.id });
   }
 
+  // focus fire: a visible enemy no single unit can finish, but several can together this turn (move first, then
+  // strike in the planner's order) without losing a striker; the hint selects the target so the plan shows
+  const singles = new Set(mine.flatMap((u) => attackTargets(state, u)
+    .filter((t) => { const p = previewAttack(state, u, t); return p.kills && !p.dies; }).map((t) => t.id)));
+  const focus = focusTarget(state, player, enemies, visible, singles);
+  if (focus) {
+    const t = focus.target;
+    const what = t.name ? `hero ${t.name} the ${UNIT_TYPES[t.type].name}` : UNIT_TYPES[t.type].name;
+    const who = focus.needed.map((s) => unitTitle(getUnit(state, s.id))).join(', then ');
+    const prize = bountyFor(t) ? ` – a bounty of ${bountyFor(t)} gold` : '';
+    const moving = focus.needed.some((s) => s.moved) ? ' (move first, then strike)' : '';
+    add('together', `Strike together: ${who} can destroy the enemy ${what} (${t.hp} HP) this turn${moving}${prize} – select it to see the plan.`,
+      t, { targetId: t.id });
+  }
+
   // a badly wounded unit that enemies can reach next turn (in an own city it heals anyway)
   const threats = enemies.length ? threatTiles(state, player) : new Map();
   const hurt = mine.find((u) => {
@@ -4771,6 +4786,35 @@ export function beaconPost(state, units, enemies) {
     if (!best || reveals > best.reveals || (reveals === best.reveals && u.id < best.unit.id)) best = { unit: u, reveals };
   }
   return best;
+}
+
+// Focus fire: the visible enemy unit the player can destroy this turn only by striking it with several units
+// together, or null. Uses the strike planner (move first, then strike in its order); a target counts when the
+// plan is `enough`, needs 2 to ADVISOR.focusMax strikes and no needed striker would fall to a counterattack.
+// Targets a single unit could finish alone are left to the sure-kill hint (`skip`, a Set of unit ids). Best: a
+// bounty first, then fewer strikes, a pricier unit, fewer HP, the lowest id. Only enemies some own unit could
+// reach (its moves on roads plus range) are planned. Returns { target, plan, needed } – `needed` are the strikes
+// before the kill, in order. Changes nothing.
+export function focusTarget(state, player, enemies, visible = null, skip = new Set()) {
+  if (state.winner !== null || state.current !== player) return null;
+  const ready = state.units.filter((u) => u.owner === player && !u.hasAttacked && !u.marched);
+  if (ready.length < 2) return null;
+  let best = null;
+  for (const e of enemies) {
+    if (skip.has(e.id)) continue;
+    // a road step costs ROAD_COST, so no unit gets farther than movesLeft / ROAD_COST tiles
+    const near = ready.filter((u) => distance(u, e) <= Math.ceil(u.movesLeft / ROAD_COST) + UNIT_TYPES[u.type].range);
+    if (near.length < 2) continue;
+    const plan = strikePlan(state, e, player, visible);
+    if (!plan || !plan.enough) continue;
+    const needed = plan.strikes.filter((s) => !s.spare);
+    if (needed.length < 2 || needed.length > ADVISOR.focusMax || needed.some((s) => s.dies)) continue;
+    const cand = { target: e, plan, needed, bounty: bountyFor(e), cost: UNIT_TYPES[e.type].cost };
+    const better = !best || (cand.bounty - best.bounty || best.needed.length - cand.needed.length
+      || cand.cost - best.cost || best.target.hp - cand.target.hp || best.target.id - cand.target.id) > 0;
+    if (better) best = cand;
+  }
+  return best && { target: best.target, plan: best.plan, needed: best.needed };
 }
 
 // The own archer that should take aim, or null: { unit, foes } for an archer that can aim right now (it hasn't

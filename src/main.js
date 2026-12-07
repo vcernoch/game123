@@ -901,7 +901,7 @@ function updateAdvisor() {
     return;
   }
   $('advisor').innerHTML = tips.map((t) => `<li><button type="button" class="tip-row ${t.kind}" data-tip-q="${t.q}" data-tip-r="${t.r}"
-    ${t.unitId ? `data-tip-unit="${t.unitId}"` : ''} ${t.cityId ? `data-tip-city="${t.cityId}"` : ''}><span class="ic">${t.icon}</span><span>${esc(t.text)}</span></button></li>`).join('');
+    ${t.unitId ? `data-tip-unit="${t.unitId}"` : ''} ${t.targetId ? `data-tip-target="${t.targetId}"` : ''} ${t.cityId ? `data-tip-city="${t.cityId}"` : ''}><span class="ic">${t.icon}</span><span>${esc(t.text)}</span></button></li>`).join('');
 }
 
 // A hint was clicked: select its unit or city (or just show its tile) and bring it into view.
@@ -910,6 +910,7 @@ function selectFromTip(btn) {
   const unitId = Number(btn.dataset.tipUnit) || null;
   const cityId = Number(btn.dataset.tipCity) || null;
   if (unitId) { selectFromArmy(unitId); return; }
+  const target = getUnit(state, Number(btn.dataset.tipTarget) || 0);
   pending = null;
   rallyPick = null;
   swapPick = null;
@@ -917,7 +918,8 @@ function selectFromTip(btn) {
   const q = Number(btn.dataset.tipQ);
   const r = Number(btn.dataset.tipR);
   const u = unitAt(state, q, r);
-  selectedId = u && u.owner === 0 ? u.id : null;
+  // a focus-fire hint selects the enemy target, so its strike plan (⚔ line and numbered pills) shows
+  selectedId = target ? target.id : u && u.owner === 0 ? u.id : null;
   selectedCityId = city ? city.id : null;
   sound.play('click');
   draw();
