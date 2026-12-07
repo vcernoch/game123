@@ -186,5 +186,8 @@ Check off `[x]` when done. Add new ideas to the end of the relevant phase or to 
 - [x] Focus fire (⚔ advisor hint): a visible enemy no single unit can finish, but 2–3 own units can destroy together this turn (strike planner: move first, then strike in order) without losing a striker, is flagged – bounty first, then fewer strikes, a pricier unit; the hint names the strikers in order and a click selects the enemy so the plan and numbered pills show
 - [x] Carry out the plan (▶ / Q): a strike plan of 2+ strikes can be played in one go from the enemy's panel – every planned mover steps in (spare ones too, the plan counts their flank), then the needed strikes follow in order; a striker that would now fall when the plan said it wouldn't holds back, the banner sums it up; animated like other actions
 
+## Phase 34 – the enemy gangs up (own improvements)
+- [x] AI focus fire: on Normal and Hard, before its units act one by one, the AI looks for visible player units that 2–3 of its units can destroy together this turn without losing one (the same strike planner as the player's ⚔ hint) and carries out up to 3 such plans – movers step in first, then the strikes in order; garrisons and wounded units falling back stay out; Easy never gangs up
+
 ## Ideas (unordered)
 - Diplomacy with multiple AIs

@@ -3206,7 +3206,7 @@ test('road building: who can\'t, and the AI extends its network with spare gold'
   assert.equal(s.gold[1], ROADWORK.aiReserve);
   // AI-vs-AI games build some roads, always in their own territory and never go into debt
   let roads = 0;
-  for (const seed of [7, 10]) {
+  for (const seed of [7, 10, 1, 2]) {
     const g = createGame({ seed });
     for (let i = 0; i < 80 && g.winner === null; i++) {
       runAITurn(g);
@@ -9419,4 +9419,72 @@ test('carry out the strike plan: movers step in first, the needed strikes follow
   assert.equal(res3.destroyed, false);
   assert.match(carryOutText(h, res3, 'Warrior'), /^Strike plan carried out: 1 of 2 strikes – the enemy Warrior still stands; Warrior held back – the strike would now cost it its life\.$/);
   void a3; void b3;
+});
+
+test('AI focus fire: AI units destroy together a player unit none could finish alone; garrisons, the retreating wounded and Easy stay out', async () => {
+  const { focusFire, focusExclude, aiKnowledge: know } = await import('../src/ai.js');
+  const { DIFFICULTY: D, AI_FOCUS } = await import('../src/rules.js');
+  const setup = () => {
+    const { s, mk } = advisorSetup();
+    s.current = 1;
+    const spot = { q: 3, r: 6 };
+    const free = (p, d) => Object.values(s.tiles).filter((t) => distance(t, p) === d && isPassable(s, t.q, t.r) && !cityAt(s, t.q, t.r) && !unitAt(s, t.q, t.r));
+    const foe = mk(1, 0, spot.q, spot.r, 'warrior');
+    const ring = free(spot, 1);
+    const a = mk(10, 1, ring[0].q, ring[0].r, 'warrior');
+    const b = mk(11, 1, ring[2].q, ring[2].r, 'warrior');
+    return { s, mk, foe, a, b, spot, free };
+  };
+  // the plan really destroys the player's warrior, both strikers survive and have attacked
+  let { s, foe, a, b } = setup();
+  assert.equal(focusFire(s, 1, know(s, 1)), 1);
+  assert.ok(!getUnit(s, foe.id), 'destroyed');
+  assert.ok(getUnit(s, a.id).hasAttacked && getUnit(s, b.id).hasAttacked);
+  assert.ok(getUnit(s, a.id).hp > 0 && getUnit(s, b.id).hp > 0);
+  // nothing left to do → 0, changes nothing
+  let before = JSON.stringify(s);
+  assert.equal(focusFire(s, 1, know(s, 1)), 0);
+  assert.equal(JSON.stringify(s), before);
+  // a garrison is kept out: with one of the two in the garrison map nothing happens
+  ({ s, foe, a, b } = setup());
+  before = JSON.stringify(s);
+  assert.equal(focusFire(s, 1, know(s, 1), new Map([[a.id, { id: 1 }]])), 0);
+  assert.equal(JSON.stringify(s), before, 'a lone free unit does not strike through focus fire');
+  // a badly wounded unit with an enemy near falls back instead
+  ({ s, foe, a, b } = setup());
+  a.hp = 2;
+  assert.ok(focusExclude(s, 1, know(s, 1)).has(a.id));
+  assert.ok(!focusExclude(s, 1, know(s, 1)).has(b.id));
+  assert.equal(focusFire(s, 1, know(s, 1)), 0);
+  // a unit two tiles away steps in first and takes the excluded garrison's part
+  {
+    const t = setup();
+    const far = t.free(t.spot, 2).find((x) => t.free(x, 1).some((y) => distance(y, t.spot) === 1));
+    const c = t.mk(12, 1, far.q, far.r, 'warrior');
+    assert.equal(focusFire(t.s, 1, know(t.s, 1), new Map([[t.a.id, { id: 1 }]])), 1);
+    assert.ok(!getUnit(t.s, t.foe.id));
+    assert.equal(distance(getUnit(t.s, c.id), t.spot), 1, 'moved next to the target');
+    assert.ok(!getUnit(t.s, t.a.id).hasAttacked, 'the garrison kept out');
+  }
+  // Easy doesn't coordinate; Normal and Hard do
+  ({ s, foe } = setup());
+  s.difficulty = 'easy';
+  assert.equal(D.easy.focusFire, false);
+  assert.equal(focusFire(s, 1, know(s, 1)), 0);
+  assert.ok(getUnit(s, foe.id));
+  s.difficulty = 'hard';
+  assert.equal(focusFire(s, 1, know(s, 1)), 1);
+  assert.ok(D.normal.focusFire && D.hard.focusFire && AI_FOCUS.maxKills >= 1);
+  // not on the other player's turn
+  ({ s, foe } = setup());
+  s.current = 0;
+  assert.equal(focusFire(s, 1, know(s, 1)), 0);
+  // a real AI turn uses it: the warrior is gone after runAITurn
+  ({ s, foe } = setup());
+  runAITurn(s);
+  assert.ok(!getUnit(s, foe.id), 'destroyed in a real AI turn');
+  // in fog the AI only plans against units it sees
+  ({ s, foe } = setup());
+  const blind = { sees: () => false, knows: () => true };
+  assert.equal(focusFire(s, 1, blind), 0);
 });

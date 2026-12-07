@@ -2758,13 +2758,14 @@ export function reachText(state, reach) {
 // as listed. Returns null for a target the player can't see, for own units and outside the player's turn,
 // else { strikes: [{ id, q, r, moved, cost, damage, counter, kills, dies, kind }], total, hp, enough }
 // – `total` sums the damages (each strike as if alone, so flanks gained on the way are not counted).
-// `visible` = Set of tile keys the player sees (null = sees all). Changes nothing.
-export function strikePlan(state, target, player, visible = null) {
+// `visible` = Set of tile keys the player sees (null = sees all). `exclude` = a Set of own unit ids that must
+// not take part (the AI keeps its garrisons and retreating units out). Changes nothing.
+export function strikePlan(state, target, player, visible = null, exclude = null) {
   if (!target || target.owner === player || state.winner !== null || state.current !== player) return null;
   if (visible && !visible.has(key(target.q, target.r))) return null;
   const options = [];
   for (const u of state.units) {
-    if (u.owner !== player || u.hp <= 0 || u.hasAttacked || u.marched) continue;
+    if (u.owner !== player || u.hp <= 0 || u.hasAttacked || u.marched || (exclude && exclude.has(u.id))) continue;
     const range = UNIT_TYPES[u.type].range;
     const spots = [[key(u.q, u.r), 0], ...searchMoves(state, u).result];
     const list = [];
@@ -2878,9 +2879,9 @@ export function strikeText(state, plan) {
 // gone ends it, and a strike that would now cost the striker its life when the plan didn't say so stops the rest
 // (something changed on the way, e.g. an aimed shot). Only for a plan of 2+ strikes. Returns null when there is
 // nothing to carry out, else { moved, struck, planned, destroyed, stopped } – `stopped` = the unit id that held back.
-export function carryOutStrikes(state, targetId, player, visible = null) {
+export function carryOutStrikes(state, targetId, player, visible = null, exclude = null) {
   const target = getUnit(state, targetId);
-  const plan = strikePlan(state, target, player, visible);
+  const plan = strikePlan(state, target, player, visible, exclude);
   const needed = plan ? plan.strikes.filter((s) => !s.spare) : [];
   if (needed.length < 2) return null;
   const out = { moved: 0, struck: 0, planned: needed.length, destroyed: false, stopped: null };
@@ -4833,9 +4834,9 @@ export function beaconPost(state, units, enemies) {
 // bounty first, then fewer strikes, a pricier unit, fewer HP, the lowest id. Only enemies some own unit could
 // reach (its moves on roads plus range) are planned. Returns { target, plan, needed } – `needed` are the strikes
 // before the kill, in order. Changes nothing.
-export function focusTarget(state, player, enemies, visible = null, skip = new Set()) {
+export function focusTarget(state, player, enemies, visible = null, skip = new Set(), exclude = null) {
   if (state.winner !== null || state.current !== player) return null;
-  const ready = state.units.filter((u) => u.owner === player && !u.hasAttacked && !u.marched);
+  const ready = state.units.filter((u) => u.owner === player && !u.hasAttacked && !u.marched && !(exclude && exclude.has(u.id)));
   if (ready.length < 2) return null;
   let best = null;
   for (const e of enemies) {
@@ -4843,7 +4844,7 @@ export function focusTarget(state, player, enemies, visible = null, skip = new S
     // a road step costs ROAD_COST, so no unit gets farther than movesLeft / ROAD_COST tiles
     const near = ready.filter((u) => distance(u, e) <= Math.ceil(u.movesLeft / ROAD_COST) + UNIT_TYPES[u.type].range);
     if (near.length < 2) continue;
-    const plan = strikePlan(state, e, player, visible);
+    const plan = strikePlan(state, e, player, visible, exclude);
     if (!plan || !plan.enough) continue;
     const needed = plan.strikes.filter((s) => !s.spare);
     if (needed.length < 2 || needed.length > ADVISOR.focusMax || needed.some((s) => s.dies)) continue;

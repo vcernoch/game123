@@ -6,10 +6,10 @@ import {
   threatTiles, cityAt, upgradeOptions, upgradeUnit, ruinBelieved, canPillage, pillage, isPillaged, repair, pillageTurnsLeft, territoryOwner,
   swapPartners, swapUnits, canBuildRoad, buildRoad, roadLinks, canFell, fellForest, canPlant, plantForest, canFarm, buildFarm, farmCities, growthRate, citySize, tradeTargets, cutsAt, cityUnrest,
   focusOf, setFocus, citySieged, gateSpots, encirclers, cityEncircled, isPassable, canLevy, levy, marchReach, forceMarch, canWithdraw, pursuitTile, perkOptions, learnPerk, frostBound, campSaves, bountyFor, restHp, wallsStand, canStockade, buildStockade, canBeacon, lightBeacon, beaconReveals,
-  canAim, takeAim,
+  canAim, takeAim, focusTarget, carryOutStrikes,
 } from './game.js';
 export { gateSpots }; // the siege planner shares it with the player's view
-import { UNIT_TYPES, TERRAIN, ROADWORK, TIMBER, PLANTING, FARMS, GROWTH, FOCUS, LEVY, FORCED_MARCH, PURSUIT, PERKS, SEASONS, SIEGE, BREACH, STOCKADE, BEACON, TERRITORY, OVERWATCH } from './rules.js';
+import { UNIT_TYPES, TERRAIN, ROADWORK, TIMBER, PLANTING, FARMS, GROWTH, FOCUS, LEVY, FORCED_MARCH, PURSUIT, PERKS, SEASONS, SIEGE, BREACH, STOCKADE, BEACON, TERRITORY, OVERWATCH, AI_FOCUS } from './rules.js';
 
 // What the AI knows about the map. On hard it sees everything, otherwise only what it has explored and sees.
 export function aiKnowledge(state, me) {
@@ -29,6 +29,8 @@ export function runAITurn(state) {
   fellTimber(state, me, know, garrisons); // a unit that walked onto own forest last turn cuts it before it moves on
   layFarm(state, me, know, garrisons); // … and one that walked onto a farm spot lays it out
   const danger = dangerMap(state, me, know);
+  focusFire(state, me, know, garrisons);
+  if (state.winner !== null) return;
   // archers and catapults go first so melee units can finish weakened targets (focus fire)
   const ids = state.units
     .filter((u) => u.owner === me)
@@ -76,6 +78,37 @@ export function runAITurn(state) {
   layFarm(state, me, know);
   setFocuses(state, me, know);
   learnPerks(state, me); // units promoted in this turn's fights
+}
+
+// Units that keep out of focus fire: garrisons (they hold their city) and wounded units with an enemy near
+// (they fall back).
+export function focusExclude(state, me, know, garrisons = new Map()) {
+  const out = new Set(garrisons.keys());
+  for (const u of state.units) {
+    if (u.owner === me && isWounded(u) && enemiesNear(state, u, know, 3).length) out.add(u.id);
+  }
+  return out;
+}
+
+// Focus fire: destroys visible enemy units that several AI units can only destroy together, with the same strike
+// planner the player's advisor uses (everyone moves into place first, then the strikes follow in order). Up to
+// AI_FOCUS.maxKills plans per turn, only on difficulties with `focusFire`. Returns the number of units destroyed.
+export function focusFire(state, me, know = aiKnowledge(state, me), garrisons = new Map()) {
+  if (!difficultyOf(state, me).focusFire) return 0;
+  const exclude = focusExclude(state, me, know, garrisons);
+  let kills = 0;
+  const tried = new Set();
+  for (let i = 0; i < AI_FOCUS.maxKills && state.winner === null; i++) {
+    const visible = know.all ? null : visibleTiles(state, me); // moves reveal more, so asked again each time
+    const enemies = state.units.filter((u) => u.owner !== me && !tried.has(u.id) && know.sees(u.q, u.r)
+      && (!visible || visible.has(key(u.q, u.r))));
+    const f = focusTarget(state, me, enemies, visible, new Set(), exclude);
+    if (!f) break;
+    tried.add(f.target.id);
+    const res = carryOutStrikes(state, f.target.id, me, visible, exclude);
+    if (res && res.destroyed) kills++;
+  }
+  return kills;
 }
 
 // The perk the AI picks for a unit: the first free one of its type's preference (PERKS.aiOrder), else

@@ -2,6 +2,18 @@
 
 Newest entry on top. Format: date – what was done – test status – questions for Vladimír.
 
+## 2026-12-07 – AI focus fire (v0.77.0)
+- **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.77.0) is ahead of `main` (v0.37.0) – please merge it.
+- Starting state green (190 logic tests + smoke).
+- Phase 33 was done, so a new Phase 34 (the enemy gangs up), own improvement. The player got a strike planner, a focus-fire hint and a one-button plan, but the AI still picked its targets unit by unit – its melee line-up only helped units already heading for the same enemy, and its archers often wounded one unit while the warriors hit another.
+- `DIFFICULTY.*.focusFire` (Easy false, Normal/Hard true) and `AI_FOCUS.maxKills` 3 in `rules.js`. `strikePlan`, `carryOutStrikes` and `focusTarget` take an optional `exclude` (Set of own unit ids that must not take part) – no change for the player's calls.
+- In `ai.js`: `focusExclude` (garrisons + wounded units with an enemy within 3 – they fall back) and `focusFire(state, me, know, garrisons)` – right after the danger map, up to 3 times: the AI's visible enemies → `focusTarget` → `carryOutStrikes`; each target tried once; returns the kills. The rest of the turn (line-ups, single strikes, goals) runs as before for everyone left.
+- Balance (20 AI-vs-AI games, medium, 300 half-turns max, same seeds): without focus fire 8 : 11 (1 stalemate); focus fire only for player 0 → 10 : 9 (1); only for player 1 → 6 : 14 – a clear edge for the side that uses it. With both sides on, about 0.3 focus kills per half-turn. The human player's AI opponent on Normal/Hard is now noticeably sharper; Easy is unchanged. Difficulty texts in the new-game dialog say so.
+- Test adjusted (not weakened): the road-building test needs AI-vs-AI games that build at least one road; with focus fire games on seeds 7 and 10 end earlier and build none, so it now plays seeds 7, 10, 1, 2 (same checks: roads only with the reserve left).
+- No state structure change (`state.version` stays 43).
+- Tests: +1 logic (two AI warriors destroy a player warrior and survive, nothing left → no change, a garrison or a badly wounded unit is kept out, a third unit steps in for the garrison and the garrison doesn't attack, Easy doesn't / Hard does, not on the player's turn, a real `runAITurn` destroys it, an unseen enemy is ignored).
+- Status: `npm run check` green (191 logic tests + smoke).
+
 ## 2026-12-07 – Carry out the strike plan (v0.76.0, same run)
 - Phase 33, third own improvement. With the plan on screen the player still had to click every move and every attack by hand, in the right order – easy to get wrong, and on a phone each needed two taps.
 - In `game.js`: `carryOutStrikes(state, targetId, player, visible)` → `{ moved, struck, planned, destroyed, stopped }` or null (no plan, fewer than 2 needed strikes, not the player's turn). Every planned mover steps in first – spare ones too, because `strikeSequence` counts their flank (found by the test: without the spare flanker the kill fell 1 HP short) – then the needed strikes are made in order; a gone striker or one that can no longer reach is skipped, a gone target ends it, a strike that would now kill the striker when the plan said it wouldn't stops the rest. `carryOutText` → "Strike plan carried out: 2 of 2 strikes – the enemy Warrior is destroyed." (+ "; Warrior held back – the strike would now cost it its life").
