@@ -1356,7 +1356,8 @@ test('keyboard shortcuts: one table for keys and the overlay', () => {
     assert.equal(recruitKey(t), String(i + 1));
   });
   assert.equal(keyAction(String(types.length + 1)), null);
-  assert.equal(keyAction('q'), null);
+  assert.equal(keyAction('q').type, 'strikePlan');
+  assert.equal(keyAction('u'), null);
   // every entry has overlay text, and no key is claimed by two entries
   for (const sc of SHORTCUTS) assert.ok(sc.keys && sc.text);
   for (const [k, shift] of [['Tab', false], ['Enter', false], ['Enter', true], ['f', false], ['x', false], ['g', false], ['w', false], ['a', false], ['1', false], ['?', true]]) {
@@ -9357,4 +9358,65 @@ test('focus fire advisor: an enemy only several units can destroy together this 
   assert.equal(focusTarget(s, 0, [enemy]), null);
   s.current = 0; s.winner = 1;
   assert.equal(focusTarget(s, 0, [enemy]), null);
+});
+
+test('carry out the strike plan: movers step in first, the needed strikes follow in order, spare units stay', async () => {
+  const { strikePlan, carryOutStrikes, carryOutText } = await import('../src/game.js');
+  const { s, mk } = advisorSetup();
+  const spot = { q: 3, r: 6 };
+  const free = (p, d) => Object.values(s.tiles).filter((t) => distance(t, p) === d && isPassable(s, t.q, t.r) && !cityAt(s, t.q, t.r) && !unitAt(s, t.q, t.r));
+  const enemy = mk(1, 1, spot.q, spot.r, 'spearman');
+  const ring = free(spot, 1);
+  const starts = ring.slice(0, 3).map((t) => free(t, 1).find((x) => distance(x, spot) === 2 && !unitAt(s, x.q, x.r)));
+  starts.forEach((t, i) => mk(10 + i, 0, t.q, t.r, 'warrior'));
+  const plan = strikePlan(s, enemy, 0);
+  const needed = plan.strikes.filter((x) => !x.spare);
+  assert.ok(needed.length >= 2 && plan.enough);
+  // the same moves and attacks done by hand on a copy give the same board
+  const g = cloneState(s);
+  for (const st of plan.strikes) if (st.moved) moveUnit(g, st.id, st.q, st.r);
+  for (const st of needed) if (getUnit(g, enemy.id)) attack(g, st.id, enemy.id);
+  const res = carryOutStrikes(s, enemy.id, 0);
+  assert.deepEqual(res, { moved: plan.strikes.filter((x) => x.moved).length, struck: needed.length, planned: needed.length, destroyed: true, stopped: null });
+  assert.deepEqual(s.units, g.units);
+  // spare strikers stepped in (their flank is counted) but didn't strike
+  for (const st of plan.strikes.filter((x) => x.spare)) {
+    const u = getUnit(s, st.id);
+    assert.deepEqual([u.q, u.r, u.hasAttacked], [st.q, st.r, false]);
+  }
+  assert.equal(carryOutText(s, res, 'Spearman'), `Strike plan carried out: ${needed.length} of ${needed.length} strikes – the enemy Spearman is destroyed.`);
+  // nothing to carry out: a gone target, a single strike, the other player's turn
+  assert.equal(carryOutStrikes(s, enemy.id, 0), null);
+  const { s: t, mk: mk2 } = advisorSetup();
+  const e2 = mk2(1, 1, spot.q, spot.r, 'warrior');
+  const r2 = free(spot, 1);
+  mk2(10, 0, r2[0].q, r2[0].r, 'warrior');
+  assert.equal(carryOutStrikes(t, e2.id, 0), null, 'a single strike is a plain attack');
+  const w2 = mk2(11, 0, r2[2].q, r2[2].r, 'warrior');
+  t.current = 1;
+  assert.equal(carryOutStrikes(t, e2.id, 0), null);
+  t.current = 0;
+  // the plan carried out on a fresh board: two adjacent warriors, no moves
+  const res2 = carryOutStrikes(t, e2.id, 0);
+  assert.deepEqual(res2, { moved: 0, struck: 2, planned: 2, destroyed: true, stopped: null });
+  assert.ok(getUnit(t, w2.id).hasAttacked);
+  // something changed on the way: a striker that would now fall when the plan said it wouldn't holds back
+  const { s: h, mk: mk3 } = advisorSetup();
+  const e3 = mk3(1, 1, spot.q, spot.r, 'warrior');
+  const a3 = mk3(10, 0, r2[0].q, r2[0].r, 'warrior');
+  const b3 = mk3(11, 0, r2[2].q, r2[2].r, 'warrior');
+  const p3 = strikePlan(h, e3, 0);
+  assert.equal(p3.strikes.filter((x) => !x.spare).length, 2);
+  const late = getUnit(h, p3.strikes[1].id);
+  // an archer aimed at the tile a mover would cross is the real case; here the first strike is made to fail to kill
+  // and the second striker is down to 1 HP when its turn comes – by wounding it from inside attack via a getter
+  let calls = 0;
+  const realHp = late.hp;
+  Object.defineProperty(late, 'hp', { get: () => (calls++ > 0 && getUnit(h, p3.strikes[0].id).hasAttacked ? 1 : realHp), set: () => {}, configurable: true, enumerable: true });
+  const res3 = carryOutStrikes(h, e3.id, 0);
+  assert.equal(res3.stopped, late.id);
+  assert.equal(res3.struck, 1);
+  assert.equal(res3.destroyed, false);
+  assert.match(carryOutText(h, res3, 'Warrior'), /^Strike plan carried out: 1 of 2 strikes – the enemy Warrior still stands; Warrior held back – the strike would now cost it its life\.$/);
+  void a3; void b3;
 });

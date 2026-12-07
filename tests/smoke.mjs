@@ -2342,6 +2342,16 @@ try {
     throw new Error(`focus fire advisor: the hint did not select the target (${JSON.stringify(togetherSel)})`);
   }
   await page.screenshot({ path: 'artifacts/screenshot-together.png' });
+  // carry out the plan: the panel button moves and strikes in order, the banner sums it up, the enemy is gone
+  const planBtn = await page.$('#info button[data-strike-plan]');
+  if (!planBtn) throw new Error('strike plan: no "Strike in this order" button for a 2-strike plan');
+  await planBtn.click();
+  await page.waitForFunction(() => !window.__game.isBusy(), null, { timeout: 15000 });
+  const carried = await page.evaluate((id) => ({ gone: !window.__game.getState().units.some((u) => u.id === id),
+    notice: document.getElementById('notice').textContent }), together.target);
+  if (!carried.gone || !/Strike plan carried out: 2 of 2 strikes – the enemy Warrior is destroyed/.test(carried.notice)) {
+    throw new Error(`strike plan: ${JSON.stringify(carried)}`);
+  }
 
   // healing forecast: a wounded warrior next to the capital tells how it heals; hovering the capital says it heals there
   const healing = await page.evaluate(async () => {

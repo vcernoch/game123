@@ -2,6 +2,15 @@
 
 Newest entry on top. Format: date – what was done – test status – questions for Vladimír.
 
+## 2026-12-07 – Carry out the strike plan (v0.76.0, same run)
+- Phase 33, third own improvement. With the plan on screen the player still had to click every move and every attack by hand, in the right order – easy to get wrong, and on a phone each needed two taps.
+- In `game.js`: `carryOutStrikes(state, targetId, player, visible)` → `{ moved, struck, planned, destroyed, stopped }` or null (no plan, fewer than 2 needed strikes, not the player's turn). Every planned mover steps in first – spare ones too, because `strikeSequence` counts their flank (found by the test: without the spare flanker the kill fell 1 HP short) – then the needed strikes are made in order; a gone striker or one that can no longer reach is skipped, a gone target ends it, a strike that would now kill the striker when the plan said it wouldn't stops the rest. `carryOutText` → "Strike plan carried out: 2 of 2 strikes – the enemy Warrior is destroyed." (+ "; Warrior held back – the strike would now cost it its life").
+- UI: "▶ Strike in this order (N)" under the ⚔ plan line of a selected enemy (only for 2+ strikes on your turn), key Q, banner line, animated through `afterAction`; help text and shortcut overlay.
+- Test adjusted (not weakened): the keyboard test used Q as its example of an unbound key – now it checks Q → `strikePlan` and U as unbound.
+- No AI change, no state structure change (`state.version` stays 43), no balance change.
+- Tests: +1 logic (the same moves and attacks by hand give the same board, spare movers step in but don't strike, null cases, two adjacent warriors, a striker wounded on the way holds back with the exact text). Smoke test: after the focus-fire hint, the panel button kills the enemy and the banner says so.
+- Status: `npm run check` green (190 logic tests + smoke).
+
 ## 2026-12-07 – Focus fire advisor (v0.76.0)
 - **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.76.0) is ahead of `main` (v0.37.0) – please merge it.
 - Starting state green (188 logic tests + smoke).

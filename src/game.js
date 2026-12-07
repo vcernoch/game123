@@ -2872,6 +2872,44 @@ export function strikeText(state, plan) {
   return `${text}.`;
 }
 
+// Carries out the strike plan against the enemy `targetId`: every unit of the plan that must move steps onto its
+// tile first (spare ones too – the plan counts them as flankers), then the needed strikes are made in the plan's order (strikes not needed after the kill are not
+// made). Each strike is checked again at its turn: a unit gone or no longer able to strike is skipped, the target
+// gone ends it, and a strike that would now cost the striker its life when the plan didn't say so stops the rest
+// (something changed on the way, e.g. an aimed shot). Only for a plan of 2+ strikes. Returns null when there is
+// nothing to carry out, else { moved, struck, planned, destroyed, stopped } – `stopped` = the unit id that held back.
+export function carryOutStrikes(state, targetId, player, visible = null) {
+  const target = getUnit(state, targetId);
+  const plan = strikePlan(state, target, player, visible);
+  const needed = plan ? plan.strikes.filter((s) => !s.spare) : [];
+  if (needed.length < 2) return null;
+  const out = { moved: 0, struck: 0, planned: needed.length, destroyed: false, stopped: null };
+  // every planned mover steps in, spare ones too: the plan's numbers count their flank
+  for (const st of plan.strikes) {
+    if (!st.moved) continue;
+    const u = getUnit(state, st.id);
+    if (u && moveUnit(state, u.id, st.q, st.r)) out.moved++;
+  }
+  for (const st of needed) {
+    const foe = getUnit(state, targetId);
+    if (!foe) break;
+    const u = getUnit(state, st.id);
+    if (!u || !attackTargets(state, u).includes(foe)) continue;
+    if (previewAttack(state, u, foe).dies && !st.dies) { out.stopped = u.id; break; }
+    if (attack(state, u.id, foe.id)) out.struck++;
+  }
+  out.destroyed = !getUnit(state, targetId);
+  return out;
+}
+
+// "Strike plan carried out: 2 of 2 strikes – the enemy Warrior is destroyed." – the result as one line.
+export function carryOutText(state, res, targetName) {
+  const strikes = `${res.struck} of ${res.planned} strike${res.planned === 1 ? '' : 's'}`;
+  const end = res.destroyed ? ` – the enemy ${targetName} is destroyed` : ` – the enemy ${targetName} still stands`;
+  const held = res.stopped ? `; ${unitTitle(getUnit(state, res.stopped))} held back – the strike would now cost it its life` : '';
+  return `Strike plan carried out: ${strikes}${end}${held}.`;
+}
+
 function hpFactor(unit) {
   return 0.5 + 0.5 * (unit.hp / UNIT_TYPES[unit.type].hp);
 }

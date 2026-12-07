@@ -3,7 +3,7 @@ import {
   createGame, reachable, attackTargets, moveUnit, attack, buyUnit, endTurn,
   unitAt, cityAt, getUnit, incomeOf, previewAttack, combatBreakdown, combatLines, tileAt, pathTo, nextActiveUnit, cityInfo,
   cloneState, drainEvents, migrateState, logFor, turnReport, reportText, reportIsBad, isUndoableMove, canFortify, fortify, canForceMarch, forceMarch, marchReach, canSentry, sentry, SENTRY_TEXT, animSpeedOf, nextAnimSpeed, activeUnits, territoryOwner, cityResources, unitSummary, planRoute, setOrder, runOrders, cancelOrder, visibleTiles, exploredTiles, build, unitCost, hasBuilding,
-  rankOf, rankMult, buildingCost, inspiredUnits, bountyFor, unitMove, factionOf, riverDefense, givesCover, flankers, zocTiles, threatTiles, enemyReach, reachText, strikePlan, strikeText, exportGame, importGame, saveFileName, parseSeed, restartOptions,
+  rankOf, rankMult, buildingCost, inspiredUnits, bountyFor, unitMove, factionOf, riverDefense, givesCover, flankers, zocTiles, threatTiles, enemyReach, reachText, strikePlan, strikeText, carryOutStrikes, carryOutText, exportGame, importGame, saveFileName, parseSeed, restartOptions,
   upgradeOptions, upgradeUnit, canDisband, disbandRefund, disbandUnit, chargeReady, movesAfterAttack, pursuesInto,
   updateSightings, lastSeen, lastSeenAt, lastSeenText, armyOverview, ARMY_STATUS, ruinBelieved,
   canExplore, setExplore, canPillage, pillageKind, pillage, isPillaged, pillageTurnsLeft, canRepair, repair,
@@ -278,7 +278,27 @@ function strikeLine(u) {
   const p = strikesOf(u);
   if (!p) return '';
   const cls = p.enough ? ' good' : p.strikes.length ? '' : ' none';
-  return `<p class="strikes${cls}">⚔ ${esc(strikeText(state, p))}</p>`;
+  // a plan of 2+ strikes can be carried out in one go (Q)
+  const needed = p.strikes.filter((x) => !x.spare).length;
+  const btn = needed > 1 && state.current === 0
+    ? `<button data-strike-plan class="wide-btn strike-plan" title="Move everyone who has to move, then strike in this order (Q)">▶ Strike in this order (${needed})</button>` : '';
+  return `<p class="strikes${cls}">⚔ ${esc(strikeText(state, p))}</p>${btn}`;
+}
+
+// Carries out the strike plan against the selected enemy unit (Q / panel button), animated like other actions.
+function strikePlanSelected() {
+  if (busy() || state.winner !== null || state.current !== 0) return;
+  const target = selectedUnit();
+  if (!target || target.owner === 0) return;
+  const name = target.name ? `hero ${target.name}` : UNIT_TYPES[target.type].name;
+  const before = cloneState(state);
+  const res = carryOutStrikes(state, target.id, 0, visibleTiles(state, 0));
+  if (!res) return;
+  undoStack = [];
+  pending = null;
+  if (res.destroyed) selectedId = null;
+  showNotice([], [carryOutText(state, res, name)]);
+  afterAction(before);
 }
 
 // Map badges on the own units of the strike plan: unit id -> { damage, kind, moved, order }. Strikes not
@@ -1524,6 +1544,7 @@ $('info').addEventListener('click', (ev) => {
   if (ev.target.closest('button[data-beacon]')) { beaconSelected(); return; }
   if (ev.target.closest('button[data-aim]')) { aimSelected(); return; }
   if (ev.target.closest('button[data-disband]')) { disbandSelected(); return; }
+  if (ev.target.closest('button[data-strike-plan]')) { strikePlanSelected(); return; }
   const uBtn = ev.target.closest('button[data-upgrade]');
   if (uBtn) { upgradeSelected(uBtn.dataset.upgrade); return; }
   if (ev.target.closest('button[data-cancel-order]') && selectedId) { cancelOrder(state, selectedId); save(); draw(); return; }
@@ -1566,6 +1587,7 @@ window.addEventListener('keydown', (ev) => {
   else if (act.type === 'beacon') beaconSelected();
   else if (act.type === 'aim') aimSelected();
   else if (act.type === 'disband') disbandSelected();
+  else if (act.type === 'strikePlan') strikePlanSelected();
   else if (act.type === 'recruit') recruitSelected(act.unitType);
   else if (act.type === 'help') $('keys-dialog').showModal();
   else if (act.type === 'threats') toggleThreats();
