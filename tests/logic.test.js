@@ -9488,3 +9488,73 @@ test('AI focus fire: AI units destroy together a player unit none could finish a
   const blind = { sees: () => false, knows: () => true };
   assert.equal(focusFire(s, 1, blind), 0);
 });
+
+test('gang-up warning: an own unit several visible enemies could destroy together next turn is flagged with a way out', async () => {
+  const { gangUpRisk, gangUpText, moveExposure: mexp } = await import('../src/game.js');
+  const { s, mk } = advisorSetup();
+  const spot = { q: 3, r: 6 };
+  const free = (p, d) => Object.values(s.tiles).filter((t) => distance(t, p) === d && isPassable(s, t.q, t.r) && !cityAt(s, t.q, t.r) && !unitAt(s, t.q, t.r));
+  const mine = mk(1, 0, spot.q, spot.r, 'warrior');
+  // three tiles on the east side, two away – the unit can step back west out of their reach
+  const ring = free(spot, 2).sort((a, b) => (b.q + b.r / 2) - (a.q + a.r / 2) || a.r - b.r).slice(0, 3);
+  const e1 = mk(10, 1, ring[0].q, ring[0].r, 'warrior');
+  // one enemy alone can't destroy it → nothing
+  assert.equal(gangUpRisk(s, 0), null);
+  const e2 = mk(11, 1, ring[1].q, ring[1].r, 'warrior');
+  const e3 = mk(12, 1, ring[2].q, ring[2].r, 'warrior');
+  const before = JSON.stringify(s);
+  const risk = gangUpRisk(s, 0);
+  assert.equal(JSON.stringify(s), before, 'pure');
+  assert.ok(risk, 'flagged');
+  assert.equal(risk.unit, mine);
+  assert.ok(risk.exposure.fatal && risk.exposure.attackers.length >= 2);
+  assert.deepEqual(risk.exposure, mexp(s, mine, mine.q, mine.r));
+  // the refuge really is in reach and not deadly, and no reachable tile is better
+  assert.ok(risk.refuge);
+  assert.ok(reachable(s, mine).has(key(risk.refuge.q, risk.refuge.r)));
+  assert.ok(!risk.refuge.exposure.fatal);
+  for (const [k] of reachable(s, mine)) {
+    const [q, r] = k.split(',').map(Number);
+    const e = mexp(s, mine, q, r);
+    if (!e.fatal) assert.ok(e.damage >= risk.refuge.exposure.damage || (risk.refuge.exposure.kind === 'safe' && e.kind !== 'safe') || e.kind === 'safe', k);
+  }
+  const text = gangUpText(s, risk);
+  assert.match(text, /^Warrior \(10\/10 HP\) could be destroyed next turn – 3 visible enemies together can deal −\d+ HP where it stands; pull it back/);
+  // the advisor shows it with the unit to select
+  const tip = adviseTurn(s, 0).find((t) => t.kind === 'gangup');
+  assert.ok(tip);
+  assert.equal(tip.unitId, mine.id);
+  assert.equal(tip.icon, ADVISOR.kinds.gangup.icon);
+  assert.equal(tip.text, text);
+  // fortifying can be enough when the sum is just over its HP
+  mine.hp = risk.exposure.damage;
+  const r2 = gangUpRisk(s, 0);
+  if (r2) assert.equal(r2.fortify, !mexp(s, { ...mine, fortified: true }, mine.q, mine.r).fatal);
+  mine.hp = 10;
+  // a unit that already attacked or has no moves left can't do anything about it
+  mine.hasAttacked = true;
+  assert.equal(gangUpRisk(s, 0), null);
+  mine.hasAttacked = false;
+  // in an own city it is left to the city's defense
+  const city = s.cities.find((c) => c.owner === 0);
+  const saved = { q: mine.q, r: mine.r };
+  [e1, e2, e3].forEach((e) => { e.q = 99; e.r = 99; });
+  mine.q = city.q; mine.r = city.r;
+  const around = neighbors(city.q, city.r).filter((n) => isPassable(s, n.q, n.r) && !unitAt(s, n.q, n.r));
+  [e1, e2, e3].forEach((e, i) => { e.q = around[i].q; e.r = around[i].r; });
+  assert.equal(gangUpRisk(s, 0), null);
+  mine.q = saved.q; mine.r = saved.r;
+  [e1, e2, e3].forEach((e, i) => { e.q = ring[i].q; e.r = ring[i].r; });
+  // enemies hidden in fog don't count
+  assert.equal(gangUpRisk(s, 0, new Set([key(mine.q, mine.r)])), null);
+  // not on the other player's turn, not after the game
+  s.current = 1;
+  assert.equal(gangUpRisk(s, 0), null);
+  s.current = 0;
+  s.winner = 1;
+  assert.equal(gangUpRisk(s, 0), null);
+  s.winner = null;
+  // texts without a way out
+  assert.match(gangUpText(s, { unit: mine, exposure: risk.exposure, refuge: null, fortify: false }), /no tile in reach is safer – cover it with other units or strike first\.$/);
+  assert.match(gangUpText(s, { unit: mine, exposure: risk.exposure, refuge: null, fortify: true }), /; fortify it where it stands \(\+25 % defense is enough\)\.$/);
+});

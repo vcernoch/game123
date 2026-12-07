@@ -188,6 +188,7 @@ Check off `[x]` when done. Add new ideas to the end of the relevant phase or to 
 
 ## Phase 34 – the enemy gangs up (own improvements)
 - [x] AI focus fire: on Normal and Hard, before its units act one by one, the AI looks for visible player units that 2–3 of its units can destroy together this turn without losing one (the same strike planner as the player's ⚔ hint) and carries out up to 3 such plans – movers step in first, then the strikes in order; garrisons and wounded units falling back stay out; Easy never gangs up
+- [x] Gang-up warning (☠ advisor hint): an own unit outside an own city that can still move and that 2+ visible enemies could destroy together next turn where it stands is flagged (the priciest first) – with the way out: a tile in reach out of their reach (✓ badges when selected) or the one where they deal the least, or that fortifying is enough; else cover it or strike first
 
 ## Ideas (unordered)
 - Diplomacy with multiple AIs

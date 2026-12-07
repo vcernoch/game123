@@ -2,6 +2,15 @@
 
 Newest entry on top. Format: date – what was done – test status – questions for Vladimír.
 
+## 2026-12-07 – Gang-up warning (v0.78.0)
+- Phase 34, second own improvement – the player's side of the AI focus fire. Move exposure showed the danger only for the end of a move the player was hovering; a unit already standing where three enemies could finish it got no warning unless it was badly wounded or a famous hero.
+- `ADVISOR.gangMin` 2, `ADVISOR.gangTries` 5 and the advisor kind `gangup` (☠, order 2.1 – after the badly wounded, before the champion; red border) in `rules.js`.
+- In `game.js`: `gangUpRisk(state, player, visible, explored, skip)` → `{ unit, exposure, refuge, fortify }` or null – own units that can move, haven't attacked, aren't in an own city and stand on a tile 2+ enemies threaten; a quick sum with each visible enemy's strike reach (cached once) picks the candidates, `moveExposure` confirms (deadly, 2+ attackers). Priciest unit first. `refuge`: the tiles in reach (explored, not a foreign city) ordered by threat count and move cost, at most 5 priced exactly with `moveExposure`, the first safe one wins, else the least damage. `fortify`: fortifying where it stands makes it not deadly. `gangUpText` → "Warrior (10/10 HP) could be destroyed next turn – 3 visible enemies together can deal −15 HP where it stands; pull it back out of their reach (✓ tiles when selected)." / "… to where they could deal at most −3 HP" / "… or fortify it where it stands (+25 % defense is enough)" / "no tile in reach is safer – cover it with other units or strike first". The badly wounded and champion hints' units are skipped (no double hint).
+- Speed: worst ~35–55 ms for the warning on large AI-vs-AI boards (the first version priced every reachable tile: 260 ms). The advisor is recomputed only when the game changes.
+- No AI change, no state structure change (`state.version` stays 43), no balance change. Help text updated.
+- Tests: +1 logic (one enemy → none, three → flagged and pure, exposure equals `moveExposure`, refuge in reach and not deadly, exact text start, advisor tip with unit id and icon, fortify flag consistent, attacked unit / unit in own city / enemies in fog / other player's turn / game over → none, texts without a way out). Smoke test: three enemy warriors next to a lone warrior – the ☠ hint shows the exact text and a click selects the unit (`artifacts/screenshot-gangup.png`).
+- Status: `npm run check` green (192 logic tests + smoke).
+
 ## 2026-12-07 – AI focus fire (v0.77.0)
 - **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.77.0) is ahead of `main` (v0.37.0) – please merge it.
 - Starting state green (190 logic tests + smoke).

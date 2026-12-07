@@ -4617,6 +4617,10 @@ export function adviseTurn(state, player) {
       + ` – if it falls, the enemy collects a bounty of ${bountyFor(champ)} gold; pull it back or cover it.`, champ, { unitId: champ.id });
   }
 
+  // gang-up: an own unit several visible enemies could destroy together next turn where it stands
+  const gang = gangUpRisk(state, player, visible, explored, new Set([hurt, champ].filter(Boolean).map((u) => u.id)));
+  if (gang) add('gangup', gangUpText(state, gang), gang.unit, { unitId: gang.unit.id });
+
   // winter (or winter next round): the most wounded unit out in the cold that can still move heads home
   const winter = winterNear(state);
   if (winter) {
@@ -4825,6 +4829,79 @@ export function beaconPost(state, units, enemies) {
     if (!best || reveals > best.reveals || (reveals === best.reveals && u.id < best.unit.id)) best = { unit: u, reveals };
   }
   return best;
+}
+
+// Gang-up warning: the own unit that ADVISOR.gangMin or more visible enemies could destroy together next turn where
+// it stands (moveExposure is 'deadly' with 2+ attackers), or null. Only units that can still move and haven't
+// attacked, outside an own city, not in `skip` (ids other hints already name). The priciest unit first, then the
+// lowest id. Returns { unit, exposure, refuge, fortify }: `refuge` = the tile in this turn's reach (not a foreign
+// city) where they could do the least – a safe one first, then the least damage, then the shortest move – among
+// the ADVISOR.gangTries tiles the threat overlay rates best, as { q, r, cost, exposure }, null when all of those
+// are deadly too; `fortify` = digging in where
+// it stands would be enough. Changes nothing.
+export function gangUpRisk(state, player, visible = null, explored = null, skip = new Set()) {
+  if (state.winner !== null || state.current !== player) return null;
+  const threats = threatTiles(state, player);
+  const foes = state.units.filter((e) => e.owner !== player && (!visible || visible.has(key(e.q, e.r))));
+  const reach = new Map();
+  const reachOf = (e) => {
+    if (!reach.has(e.id)) reach.set(e.id, strikeReach(state, e, { sees: () => true, knows: () => true }));
+    return reach.get(e.id);
+  };
+  let best = null;
+  for (const u of state.units) {
+    if (u.owner !== player || skip.has(u.id) || u.movesLeft <= 0 || u.hasAttacked) continue;
+    if ((threats.get(key(u.q, u.r)) || 0) < ADVISOR.gangMin || cityAt(state, u.q, u.r)?.owner === player) continue;
+    const cost = UNIT_TYPES[u.type].cost;
+    if (best && (cost < best.cost || (cost === best.cost && u.id > best.unit.id))) continue;
+    // quick check first with each enemy's reach on the board as it is (the same reach moveExposure finds for a
+    // unit that stays), the exact exposure only for a unit that could fall
+    const k = key(u.q, u.r);
+    const hits = foes.filter((e) => reachOf(e).has(k));
+    if (hits.length < ADVISOR.gangMin) continue;
+    const sum = hits.reduce((n, e) => n + previewAttack(state, { ...e, movesLeft: unitMove(state, e), hasAttacked: false }, u).damage, 0);
+    if (sum < u.hp) continue;
+    const exposure = moveExposure(state, u, u.q, u.r, visible, explored);
+    if (!exposure.fatal || exposure.attackers.length < ADVISOR.gangMin) continue;
+    best = { unit: u, exposure, cost };
+  }
+  if (!best) return null;
+  const u = best.unit;
+  // tiles fewer enemies reach are tried first (threat overlay count, then the shorter move); a safe one ends the
+  // search, and at most ADVISOR.gangTries tiles are priced exactly – the warning has to stay quick
+  const tiles = [...reachable(state, u)].map(([k, cost]) => {
+    const [q, r] = k.split(',').map(Number);
+    return { k, q, r, cost, n: threats.get(k) || 0 };
+  }).filter((t) => (!explored || explored.has(t.k)) && !(cityAt(state, t.q, t.r) && cityAt(state, t.q, t.r).owner !== player))
+    .sort((a, b) => a.n - b.n || a.cost - b.cost || a.q - b.q || a.r - b.r)
+    .slice(0, ADVISOR.gangTries);
+  let refuge = null;
+  const order = (a) => [a.exposure.kind === 'safe' ? 0 : 1, a.exposure.damage, a.cost, a.q, a.r];
+  for (const t of tiles) {
+    const exp = moveExposure(state, u, t.q, t.r, visible, explored);
+    if (exp.fatal) continue;
+    const cand = { q: t.q, r: t.r, cost: t.cost, exposure: exp };
+    if (!refuge || order(cand).map((x, i) => x - order(refuge)[i]).find((d) => d !== 0) < 0) refuge = cand;
+    if (exp.kind === 'safe') break;
+  }
+  const fortify = canFortify(state, u) && !moveExposure(state, { ...u, fortified: true }, u.q, u.r, visible, explored).fatal;
+  return { unit: u, exposure: best.exposure, refuge, fortify };
+}
+
+// "Warrior (10/10 HP) could be destroyed next turn – 3 visible enemies together can deal −12 HP where it stands;
+// pull it back (a safe tile in reach is marked) or fortify it." – the gang-up warning as one line.
+export function gangUpText(state, risk) {
+  const u = risk.unit;
+  const n = risk.exposure.attackers.length;
+  const head = `${unitTitle(u)} (${u.hp}/${UNIT_TYPES[u.type].hp} HP) could be destroyed next turn – ${n} visible enemies together can deal −${risk.exposure.damage} HP where it stands`;
+  const ways = [];
+  if (risk.refuge) {
+    const r = risk.refuge.exposure;
+    ways.push(r.kind === 'safe' ? 'pull it back out of their reach (✓ tiles when selected)'
+      : `pull it back to where they could deal at most −${r.damage} HP`);
+  }
+  if (risk.fortify) ways.push(`fortify it where it stands (+${Math.round(FORTIFY.defBonus * 100)} % defense is enough)`);
+  return `${head}; ${ways.length ? ways.join(' or ') : 'no tile in reach is safer – cover it with other units or strike first'}.`;
 }
 
 // Focus fire: the visible enemy unit the player can destroy this turn only by striking it with several units

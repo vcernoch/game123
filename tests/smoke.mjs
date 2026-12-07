@@ -2417,6 +2417,39 @@ try {
   await page.screenshot({ path: 'artifacts/screenshot-army-heal.png' });
   await page.evaluate(() => { document.getElementById('army-panel').open = false; });
 
+  // gang-up warning: three enemy warriors two tiles east of a lone warrior – the advisor warns, a click selects it
+  const gang = await page.evaluate(async () => {
+    const g = await import('./src/game.js');
+    window.__game.newGame(31, { fog: false, happenings: false });
+    const st = window.__game.getState();
+    st.units = [];
+    const hexDist = (a, b) => Math.max(Math.abs(a.q - b.q), Math.abs(a.r - b.r), Math.abs(a.q + a.r - b.q - b.r));
+    const open = (t) => g.isFree(st, t.q, t.r) && !g.cityAt(st, t.q, t.r);
+    const far = (t) => st.cities.every((c) => hexDist(c, t) >= 3);
+    for (const t of Object.values(st.tiles).filter((x) => open(x) && far(x))) {
+      const east = Object.values(st.tiles).filter((x) => hexDist(x, t) === 2 && open(x))
+        .sort((a, b) => (b.q + b.r / 2) - (a.q + a.r / 2) || a.r - b.r).slice(0, 3);
+      if (east.length < 3) continue;
+      const u = Object.assign(g.spawnUnit(st, 'warrior', 0, t.q, t.r), { movesLeft: 2, hasAttacked: false });
+      const foes = east.map((x) => g.spawnUnit(st, 'warrior', 1, x.q, x.r));
+      const risk = g.gangUpRisk(st, 0, g.visibleTiles(st, 0), g.exploredTiles(st, 0));
+      if (risk && risk.unit.id === u.id) {
+        g.drainEvents(st);
+        const panel = document.getElementById('advisor-panel');
+        if (!panel.open) panel.open = true;
+        window.__game.refresh();
+        return { id: u.id, expect: g.gangUpText(st, risk), row: document.querySelector('#advisor .tip-row.gangup')?.textContent || '' };
+      }
+      st.units = st.units.filter((x) => x !== u && !foes.includes(x));
+    }
+    return null;
+  });
+  if (!gang || !gang.row.includes(gang.expect)) throw new Error(`gang-up warning: ${JSON.stringify(gang)}`);
+  await page.click('#advisor .tip-row.gangup');
+  const gangSel = await page.evaluate(() => window.__game.selectedId());
+  if (gangSel !== gang.id) throw new Error(`gang-up warning: the hint did not select the unit (${gangSel})`);
+  await page.screenshot({ path: 'artifacts/screenshot-gangup.png' });
+
   if (errors.length) throw new Error(errors.join('\n'));
   console.log(`SMOKE OK – turn ${turn}, screenshots in artifacts/`);
 } catch (e) {

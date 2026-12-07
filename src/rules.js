@@ -445,6 +445,10 @@ export const ADVISOR = {
   aimRadius: 4,
   // focus fire: an enemy several own units can destroy together this turn (at most this many strikes needed)
   focusMax: 3,
+  // gang-up warning: an own unit outside an own city that at least `gangMin` visible enemies could destroy together
+  // next turn where it stands
+  gangMin: 2,
+  gangTries: 5,
   buildReserve: 10,
   buildOrder: ['market', 'walls', 'barracks', 'temple', 'infirmary', 'watchtower', 'academy'],
   kinds: {
@@ -453,6 +457,7 @@ export const ADVISOR = {
     finish:     { icon: '⚔', order: 1 },
     together:   { icon: '⚔', order: 1.1 },
     wounded:    { icon: '✚', order: 2 },
+    gangup:     { icon: '☠', order: 2.1 },
     champion:   { icon: '🎖', order: 2.2 },
     frost:      { icon: '❄', order: 2.5 },
     capture:    { icon: '🏰', order: 3 },
