@@ -2794,8 +2794,48 @@ export function strikePlan(state, target, player, visible = null) {
     taken.add(key(pick.q, pick.r));
     strikes.push(pick);
   }
-  const total = strikes.reduce((n, s) => n + s.damage, 0);
-  return { strikes, total, hp: target.hp, enough: strikes.length > 0 && total >= target.hp };
+  return strikeSequence(state, target, strikes);
+}
+
+// Strike order: plays the chosen strikes one after another on a copy of the board. Every unit that has to
+// move steps onto its tile first (so it already flanks the target for the others), then at each step the
+// best strike left is made against the target as it is by then (wounded, with the flankers still alive) –
+// a killing blow first, then a safe one, then the best trade. Strikes after the target falls are `spare`;
+// `total` counts no more than the target's HP. Each strike gets its `order` (1, 2, …) and the damage, counter and outlook it would have at that point.
+// Not counted: the target's promotion mid-sequence and aimed shots on the way.
+function strikeSequence(state, target, chosen) {
+  const units = state.units.map((u) => ({ ...u }));
+  const sim = { ...state, units };
+  for (const st of chosen) {
+    if (!st.moved) continue;
+    const u = units.find((x) => x.id === st.id);
+    u.q = st.q; u.r = st.r;
+    u.movesLeft -= st.cost;
+    u.moved = true;
+    delete u.fortified;
+  }
+  const foe = units.find((x) => x.id === target.id);
+  const left = [...chosen];
+  const strikes = [];
+  let total = 0;
+  while (left.length) {
+    const priced = left.map((st) => {
+      const u = units.find((x) => x.id === st.id);
+      const p = previewAttack(sim, u, foe);
+      return { ...st, damage: p.damage, counter: p.counter, kills: p.kills, dies: p.dies, flank: p.flank, kind: attackOutlook(sim, u, foe) };
+    });
+    priced.sort(strikeOrder);
+    const next = priced[0];
+    left.splice(left.findIndex((x) => x.id === next.id), 1);
+    if (foe.hp <= 0) { strikes.push({ ...chosen.find((x) => x.id === next.id), order: strikes.length + 1, spare: true }); continue; }
+    total += next.damage;
+    foe.hp = Math.max(0, foe.hp - next.damage);
+    const u = units.find((x) => x.id === next.id);
+    u.hp -= foe.hp > 0 ? next.counter : 0;
+    if (u.hp <= 0) units.splice(units.indexOf(u), 1); // a fallen striker flanks no more
+    strikes.push({ ...next, order: strikes.length + 1, spare: false });
+  }
+  return { strikes, total: Math.min(total, target.hp), hp: target.hp, enough: strikes.length > 0 && foe.hp <= 0 };
 }
 
 // Better strike first: a kill, then a safe attacker, then the best trade, more damage, staying put, a
@@ -2805,23 +2845,30 @@ function strikeOrder(a, b) {
     || (b.damage - a.damage) || (a.moved - b.moved) || (a.cost - b.cost) || (a.id - b.id) || (a.q - b.q) || (a.r - b.r);
 }
 
-// "Your strikes this turn: Archer −4 HP, Ivo −3 HP after a move (takes −2) – together −7 of its 10 HP,
-// enough to destroy it." – the plan as one line.
+// "Your strikes this turn, in this order: 1. Archer −4 HP after a move, 2. Ivo −6 HP (destroys it, flank
+// +10 %) – together −10 of its 10 HP, enough to destroy it (move first, then strike)." – the plan as one line;
+// a single strike is not numbered, strikes after the kill are only counted as not needed.
 export function strikeText(state, plan) {
   if (!plan.strikes.length) return 'None of your units can strike it this turn.';
-  const named = plan.strikes.slice(0, STRIKES.listMax).map((s) => {
+  const needed = plan.strikes.filter((s) => !s.spare);
+  const numbered = needed.length > 1;
+  const named = needed.slice(0, STRIKES.listMax).map((s) => {
     const u = getUnit(state, s.id);
     const notes = [];
     if (s.kills) notes.push('destroys it');
     else if (s.dies) notes.push(`takes −${s.counter}, would fall`);
     else if (s.counter) notes.push(`takes −${s.counter}`);
-    return `${u.name || UNIT_TYPES[u.type].name} −${s.damage} HP${s.moved ? ' after a move' : ''}${notes.length ? ` (${notes.join(', ')})` : ''}`;
+    if (numbered && s.flank) notes.push(`flank +${Math.round(s.flank * 100)} %`);
+    return `${numbered ? `${s.order}. ` : ''}${u.name || UNIT_TYPES[u.type].name} −${s.damage} HP${s.moved ? ' after a move' : ''}${notes.length ? ` (${notes.join(', ')})` : ''}`;
   });
-  const more = plan.strikes.length - named.length;
-  let text = `Your strikes this turn: ${named.join(', ')}${more > 0 ? ` and ${more} more` : ''}`;
-  if (plan.strikes.length > 1) {
+  const more = needed.length - named.length;
+  let text = `Your strikes this turn${numbered ? ', in this order' : ''}: ${named.join(', ')}${more > 0 ? ` and ${more} more` : ''}`;
+  if (numbered) {
     text += ` – together −${plan.total} of its ${plan.hp} HP${plan.enough ? ', enough to destroy it' : ''}`;
+    if (plan.strikes.some((s) => s.moved)) text += ' (move first, then strike)';
   }
+  const spare = plan.strikes.length - needed.length;
+  if (spare) text += `; ${spare} more ${spare === 1 ? 'unit isn\'t' : 'units aren\'t'} needed`;
   return `${text}.`;
 }
 

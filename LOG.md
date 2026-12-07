@@ -2,6 +2,18 @@
 
 Newest entry on top. Format: date – what was done – test status – questions for Vladimír.
 
+## 2026-12-07 – Strike order (v0.75.0)
+- **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.75.0) is ahead of `main` (v0.37.0) – please merge it.
+- Starting state green (187 logic tests + smoke).
+- Phase 32 was done, so a new Phase 33 (coordinated attacks), own improvement. It removes the strike planner's known approximation: each strike was priced alone, so a unit that had to move next to the target didn't flank it for the others, the counters ignored the target's wounds from earlier strikes, and "together" could add up strikes nobody needed after the kill.
+- In `game.js`: `strikePlan` now ends with `strikeSequence` – on a copy of the units every planned mover steps onto its tile first, then step by step the best strike left (by the existing `strikeOrder`: kill, safe, best trade, …) is priced with `previewAttack` against the target as it is by then and applied (target HP, striker's counter, a fallen striker is removed so it no longer flanks). Each strike gets `order`, `spare` (after the kill) and `flank`; `damage`/`counter`/`kills`/`dies`/`kind` are the values at that point; `total` counts no more than the target's HP, `enough` = the target falls. `strikeText`: "Your strikes this turn, in this order: 1. Archer −4 HP after a move (flank +10 %), 2. Warrior −6 HP (destroys it, flank +10 %) – together −10 of its 10 HP, enough to destroy it (move first, then strike); 1 more unit isn't needed." – a single strike stays unnumbered.
+- UI: the map pills carry the order ("2·−6") when 2+ strikes are needed; spare units get no pill; help text.
+- Still not counted (noted in the code): the target's promotion mid-sequence and aimed shots fired at the movers on the way.
+- No AI change (the AI already lines up its melee strikes), no state structure change (`state.version` stays 43), no balance change.
+- Test adjusted (not weakened): the strike planner test expected the new fields, the numbered text, the second striker's counter against the wounded target, spare strikes after a sure kill, a total capped at the HP; the list-cap case now uses badly wounded archers so more than four strikes are really needed.
+- Tests: +1 logic (three warriors two tiles away all step next to a spearman, every strike gets +20 % flank, playing the moves and attacks out in plan order deals exactly the planned damage and counters, pure, a lone strike unnumbered). Smoke test: two worn-out warriors next to the enemy archer – the panel shows "in this order: 1. …" (`artifacts/screenshot-strike-order.png`).
+- Status: `npm run check` green (188 logic tests + smoke).
+
 ## 2026-12-07 – Strike planner (v0.74.0)
 - **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.74.0) is ahead of `main` (v0.37.0) – please merge it.
 - Starting state green (186 logic tests + smoke).

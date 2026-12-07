@@ -2295,6 +2295,25 @@ try {
   if (strikes.n < 1 || strikes.line !== `⚔ ${strikes.expect}`) {
     throw new Error(`strike planner: expected "⚔ ${strikes.expect}" (${strikes.n} strikes), got "${strikes.line}"`);
   }
+  // strike order: two worn-out warriors next to the enemy archer (back at full HP) – the plan numbers the strikes, the panel says the order
+  const strikeOrder = await page.evaluate(async () => {
+    const g = await import('./src/game.js');
+    const st = window.__game.getState();
+    const e = st.units.find((x) => x.owner === 1);
+    const hexDist = (a, b) => Math.max(Math.abs(a.q - b.q), Math.abs(a.r - b.r), Math.abs(a.q + a.r - b.q - b.r));
+    const spots = Object.values(st.tiles).filter((t) => hexDist(t, e) === 1 && g.isFree(st, t.q, t.r) && !g.cityAt(st, t.q, t.r)).slice(0, 2);
+    for (const t of spots) Object.assign(g.spawnUnit(st, 'warrior', 0, t.q, t.r), { movesLeft: 2, hasAttacked: false, hp: 3 }); // worn out: one strike won't do
+    e.hp = (await import('./src/rules.js')).UNIT_TYPES[e.type].hp;
+    g.drainEvents(st);
+    window.__game.refresh();
+    const p = g.strikePlan(st, e, 0, g.visibleTiles(st, 0));
+    return { needed: p.strikes.filter((x) => !x.spare).length, orders: p.strikes.map((x) => x.order), expect: g.strikeText(st, p),
+      line: document.querySelector('#info .strikes')?.textContent || '', selected: window.__game.selectedId() === e.id };
+  });
+  if (!strikeOrder.selected || strikeOrder.needed < 2 || strikeOrder.line !== `⚔ ${strikeOrder.expect}` || !strikeOrder.line.includes('in this order: 1. ')) {
+    throw new Error(`strike order: ${JSON.stringify(strikeOrder)}`);
+  }
+  await page.screenshot({ path: 'artifacts/screenshot-strike-order.png' });
 
   // healing forecast: a wounded warrior next to the capital tells how it heals; hovering the capital says it heals there
   const healing = await page.evaluate(async () => {

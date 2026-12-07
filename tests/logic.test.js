@@ -9137,6 +9137,7 @@ test('strike planner: own units that can still attack a visible enemy this turn,
   let p = strikePlan(s, enemy, 0);
   assert.deepEqual(p, { strikes: [], total: 0, hp: 10, enough: false });
   assert.equal(strikeText(s, p), 'None of your units can strike it this turn.');
+  assert.equal(strikeText(s, p), 'None of your units can strike it this turn.');
   // a warrior next to it strikes from where it stands
   const t1 = free(spot, 1)[0];
   const a = mk(2, 0, t1.q, t1.r, 'warrior');
@@ -9144,7 +9145,7 @@ test('strike planner: own units that can still attack a visible enemy this turn,
   p = strikePlan(s, enemy, 0);
   assert.equal(JSON.stringify(s), before, 'pure');
   const pa = previewAttack(s, a, enemy);
-  assert.deepEqual(p.strikes, [{ id: a.id, q: a.q, r: a.r, moved: false, cost: 0, damage: pa.damage, counter: pa.counter, kills: false, dies: false, kind: attackOutlook(s, a, enemy) }]);
+  assert.deepEqual(p.strikes, [{ id: a.id, q: a.q, r: a.r, moved: false, cost: 0, damage: pa.damage, counter: pa.counter, kills: false, dies: false, flank: 0, kind: attackOutlook(s, a, enemy), order: 1, spare: false }]);
   assert.equal(strikeText(s, p), `Your strikes this turn: Warrior −${pa.damage} HP (takes −${pa.counter}).`);
   // not the AI's turn, game over, out of sight → nothing
   s.current = 1;
@@ -9165,8 +9166,13 @@ test('strike planner: own units that can still attack a visible enemy this turn,
   assert.equal(sb.damage, pb.damage);
   assert.equal(sb.counter, 0);
   assert.equal(p.strikes[0].id, b.id, 'no counter = the better trade goes first');
+  assert.deepEqual(p.strikes.map((x) => x.order), [1, 2]);
   assert.equal(p.total, sb.damage + pa.damage);
-  assert.match(strikeText(s, p), new RegExp(`^Your strikes this turn: Archer −${sb.damage} HP after a move, Warrior −${pa.damage} HP \\(takes −${pa.counter}\\) – together −${p.total} of its 10 HP`));
+  // the warrior strikes second, at a wounded target, so the counter it takes is computed against that target
+  const wounded = { ...enemy, hp: enemy.hp - sb.damage };
+  const pw = previewAttack({ ...s, units: s.units.map((u) => (u.id === enemy.id ? wounded : u)) }, a, wounded);
+  assert.equal(p.strikes[1].counter, pw.counter);
+  assert.match(strikeText(s, p), new RegExp(`^Your strikes this turn, in this order: 1\\. Archer −${sb.damage} HP after a move \\(flank \\+10 %\\), 2\\. Warrior −${pa.damage} HP \\(takes −${pw.counter}\\) – together −${p.total} of its 10 HP \\(move first, then strike\\)\\.$`));
   // the move really lands there and the attack really deals it
   const g = cloneState(s);
   assert.ok(moveUnit(g, b.id, sb.q, sb.r));
@@ -9187,7 +9193,9 @@ test('strike planner: own units that can still attack a visible enemy this turn,
   assert.ok(p.strikes[0].kills && p.strikes[0].kind === 'kill');
   assert.ok(p.enough);
   assert.match(strikeText(s, p), /destroys it/);
-  assert.match(strikeText(s, p), /enough to destroy it\.$/);
+  assert.ok(p.strikes.slice(1).every((x) => x.spare), 'after the kill nobody else is needed');
+  assert.equal(p.total, 2, "no more than its HP");
+  assert.match(strikeText(s, p), /^Your strikes this turn: \w+ −\d+ HP( after a move)? \(destroys it\); 1 more unit isn't needed\.$/);
   enemy.hp = 10;
   // two units that could only reach the same single tile: the better one takes it, the other is left out
   s.units = [enemy];
@@ -9202,10 +9210,14 @@ test('strike planner: own units that can still attack a visible enemy this turn,
   assert.ok(blockers.length >= 1);
   // the list in the text is capped
   s.units = [enemy];
-  const many = free(spot, 2).slice(0, STRIKES.listMax + 2).map((t, i) => mk(60 + i, 0, t.q, t.r, 'archer'));
+  // (badly wounded archers hit weakly, so more than the named ones are needed)
+  const many = free(spot, 2).slice(0, STRIKES.listMax + 3).map((t, i) => mk(60 + i, 0, t.q, t.r, 'archer', { hp: 1 }));
   p = strikePlan(s, enemy, 0);
   assert.equal(p.strikes.length, many.length);
-  assert.match(strikeText(s, p), / and 2 more – together/);
+  const needed = p.strikes.filter((x) => !x.spare).length;
+  assert.ok(needed > STRIKES.listMax, `needed ${needed}`);
+  assert.match(strikeText(s, p), new RegExp(` and ${needed - STRIKES.listMax} more – together`));
+  assert.ok(p.total <= enemy.hp);
   // a real fogged game: every plan is a set of distinct reachable tiles in range, priced by the preview
   const game = createGame({ seed: 4 });
   let checked = 0;
@@ -9225,10 +9237,54 @@ test('strike planner: own units that can still attack a visible enemy this turn,
           tiles.add(key(st.q, st.r));
           checked++;
         }
-        assert.equal(plan.total, plan.strikes.reduce((n, st) => n + st.damage, 0));
+        assert.deepEqual(plan.strikes.map((st) => st.order), plan.strikes.map((st, i) => i + 1));
+        assert.equal(plan.total, Math.min(e.hp, plan.strikes.filter((st) => !st.spare).reduce((n, st) => n + st.damage, 0)));
+        assert.equal(plan.enough, plan.total >= e.hp);
       }
     }
     runAITurn(game); endTurn(game);
   }
   assert.ok(checked > 5, `checked ${checked}`);
+});
+
+test('strike order: the planner moves everyone into place first, so later strikes get the flank, and the order really plays out', async () => {
+  const { strikePlan, strikeText } = await import('../src/game.js');
+  const { s, mk } = advisorSetup();
+  const spot = { q: 3, r: 6 };
+  const free = (p, d) => Object.values(s.tiles).filter((t) => distance(t, p) === d && isPassable(s, t.q, t.r) && !cityAt(s, t.q, t.r) && !unitAt(s, t.q, t.r));
+  const enemy = mk(1, 1, spot.q, spot.r, 'spearman');
+  s.units = [enemy];
+  // three warriors two tiles away: each must step next to the target first
+  const ring = free(spot, 1);
+  const starts = ring.slice(0, 3).map((t) => free(t, 1).find((x) => distance(x, spot) === 2 && !unitAt(s, x.q, x.r)));
+  const ws = starts.map((t, i) => mk(10 + i, 0, t.q, t.r, 'warrior'));
+  const before = JSON.stringify(s);
+  const p = strikePlan(s, enemy, 0);
+  assert.equal(JSON.stringify(s), before, 'pure');
+  assert.equal(p.strikes.length, 3);
+  assert.ok(p.strikes.every((x) => x.moved));
+  // with the other two already standing next to it, every strike is flanked (+20 %)
+  for (const st of p.strikes.filter((x) => !x.spare)) assert.ok(Math.abs(st.flank - 0.2) < 1e-9, `flank ${st.flank}`);
+  assert.match(strikeText(s, p), /flank \+20 %/);
+  // play it out: all move first, then strike in the plan's order – each strike deals what the plan says
+  const g = cloneState(s);
+  for (const st of p.strikes) assert.ok(moveUnit(g, st.id, st.q, st.r), 'move');
+  let dealt = 0;
+  for (const st of p.strikes.filter((x) => !x.spare)) {
+    const hp = getUnit(g, enemy.id).hp;
+    const ahp = getUnit(g, st.id).hp;
+    assert.ok(attack(g, st.id, enemy.id));
+    const left = getUnit(g, enemy.id);
+    assert.equal(hp - (left ? left.hp : 0), Math.min(hp, st.damage), `strike ${st.order}`);
+    const me = getUnit(g, st.id);
+    assert.equal(ahp - (me ? me.hp : 0), st.kills ? 0 : st.counter, `counter ${st.order}`);
+    dealt += Math.min(hp, st.damage);
+  }
+  assert.equal(dealt, p.total);
+  assert.equal(!getUnit(g, enemy.id), p.enough);
+  // a lone strike is never numbered and the badges carry no order (single needed strike)
+  s.units = [enemy, ws[0]];
+  const one = strikePlan(s, enemy, 0);
+  assert.equal(one.strikes.length, 1);
+  assert.doesNotMatch(strikeText(s, one), /in this order|1\./);
 });

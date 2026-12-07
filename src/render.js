@@ -401,10 +401,11 @@ function drawFlankBadge(ctx, x, y) {
 }
 
 // Strike planner: a pill above an own unit that could attack the selected enemy this turn, with the damage
-// it would deal, coloured by the outlook of the trade; a small arrow when it would have to move first.
+// it would deal, coloured by the outlook of the trade; a small arrow when it would have to move first and
+// the strike's place in the suggested order ("2·") when several are needed.
 function drawStrikeBadge(ctx, s, x, y) {
   const info = OUTLOOK.kinds[s.kind] || OUTLOOK.kinds.even;
-  const text = `${s.moved ? '→' : ''}−${s.damage}`;
+  const text = `${s.order ? `${s.order}·` : ''}${s.moved ? '→' : ''}−${s.damage}`;
   const h = Math.max(12, HEX_SIZE * 0.36);
   ctx.save();
   ctx.font = `bold ${Math.round(h * 0.78)}px sans-serif`;

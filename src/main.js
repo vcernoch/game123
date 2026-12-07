@@ -281,10 +281,13 @@ function strikeLine(u) {
   return `<p class="strikes${cls}">⚔ ${esc(strikeText(state, p))}</p>`;
 }
 
-// Map badges on the own units of the strike plan: unit id -> { damage, kind }.
+// Map badges on the own units of the strike plan: unit id -> { damage, kind, moved, order }. Strikes not
+// needed after the kill get no badge; the order number shows only when more than one strike is needed.
 function strikeView(u) {
   const p = strikesOf(u);
-  return p && p.strikes.length ? new Map(p.strikes.map((s) => [s.id, { damage: s.damage, kind: s.kind, moved: s.moved }])) : null;
+  const needed = p ? p.strikes.filter((s) => !s.spare) : [];
+  if (!needed.length) return null;
+  return new Map(needed.map((s) => [s.id, { damage: s.damage, kind: s.kind, moved: s.moved, order: needed.length > 1 ? s.order : null }]));
 }
 
 // Own units that would flank the hovered attack target of the selected unit (for the ⚔ badges).
