@@ -179,6 +179,7 @@ Check off `[x]` when done. Add new ideas to the end of the relevant phase or to 
 
 ## Phase 32 – understanding the fight (own improvements)
 - [x] Combat breakdown: under the attack preview (tooltip, touch confirmation) grey lines list each side's base strength and every factor that changes it – rank, drill, type bonus, siege, wounds, flank/high ground/charge/sortie, terrain, fortification, inspiration, stockade, cover, city, walls, fortress focus, river – and the damage sum (4 × attack ÷ defense, counter 3 × …); the factors multiply exactly to the preview's numbers (tested on real AI games)
+- [x] Strike planner: clicking a visible enemy unit on your turn lists (⚔ in the unit panel) your units that could still attack it this turn – from where they stand or after a move, each on its own best tile (no two on one) – with the damage each deals and the counter it takes, and whether together they could destroy it; a damage pill coloured like the attack outlook (→ when it must move first) sits on each of them on the map
 
 ## Ideas (unordered)
 - Diplomacy with multiple AIs

@@ -163,6 +163,7 @@ export function render(ctx, state, view = {}) {
     if (view.enemyReach && view.enemyReach.targets.has(u.id)) drawReachTarget(ctx, c.x, c.y);
     if (view.outlook && view.outlook.has(u.id)) drawOutlookBadge(ctx, view.outlook.get(u.id), c.x, c.y);
     if (view.flankers && view.flankers.has(u.id)) drawFlankBadge(ctx, c.x, c.y);
+    if (view.strikers && view.strikers.has(u.id)) drawStrikeBadge(ctx, view.strikers.get(u.id), c.x, c.y);
     if (view.swaps && view.swaps.has(u.id)) drawSwapRing(ctx, c.x, c.y);
     if (view.inspired && view.inspired.has(u.id)) drawInspireBadge(ctx, c.x, c.y);
   }
@@ -396,6 +397,31 @@ function drawFlankBadge(ctx, x, y) {
   ctx.moveTo(bx - d, by + d); ctx.lineTo(bx + d, by - d);
   ctx.moveTo(bx + d, by + d); ctx.lineTo(bx - d, by - d);
   ctx.stroke();
+  ctx.restore();
+}
+
+// Strike planner: a pill above an own unit that could attack the selected enemy this turn, with the damage
+// it would deal, coloured by the outlook of the trade; a small arrow when it would have to move first.
+function drawStrikeBadge(ctx, s, x, y) {
+  const info = OUTLOOK.kinds[s.kind] || OUTLOOK.kinds.even;
+  const text = `${s.moved ? '→' : ''}−${s.damage}`;
+  const h = Math.max(12, HEX_SIZE * 0.36);
+  ctx.save();
+  ctx.font = `bold ${Math.round(h * 0.78)}px sans-serif`;
+  const w = ctx.measureText(text).width + h * 0.6;
+  const bx = x - HEX_SIZE * 0.62;
+  const by = y - HEX_SIZE * 0.72;
+  ctx.beginPath();
+  ctx.roundRect(bx, by, w, h, h / 2);
+  ctx.fillStyle = info.color;
+  ctx.fill();
+  ctx.strokeStyle = '#1a1a1a';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  ctx.fillStyle = s.kind === 'kill' ? '#3a2a00' : '#ffffff';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, bx + w / 2, by + h / 2 + 1);
   ctx.restore();
 }
 

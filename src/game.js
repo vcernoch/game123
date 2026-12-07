@@ -4,7 +4,7 @@ import { generateMap, hasRiverEdge } from './map.js';
 import {
   TERRAIN, UNIT_TYPES, PLAYERS, ECONOMY, VISION, DIFFICULTY, BUILDINGS, BUILDING_EFFECTS, RANKS, XP, ROAD_COST, RIVER, FLANK, HIGH_GROUND, CHARGE, SKIRMISH, PURSUIT, INSPIRE,
   FACTIONS, NO_FACTION, MAP_SIZES, HAPPENINGS, FORTIFY, TERRITORY, RESOURCES,
-  UPGRADES, UPGRADE, DISBAND, SIGHTINGS, RUINS, EXPLORE, PILLAGE, SACK, BOUNTY, REPAIR, ROADWORK, TIMBER, PLANTING, FARMS, SENTRY, VOLLEY, FORCED_MARCH, ANIM_SPEEDS, HEROES, MILESTONES, ADVISOR, COMBAT, GROWTH, TRADE, UNREST, FOCUS, LEVY, PERKS, SEASONS, LEDGER, OUTLOOK, EXPOSURE, HEAL_FORECAST, REST_SPOT, SIEGE, BREACH, STOCKADE, BEACON, OVERWATCH, COVER,
+  UPGRADES, UPGRADE, DISBAND, SIGHTINGS, RUINS, EXPLORE, PILLAGE, SACK, BOUNTY, REPAIR, ROADWORK, TIMBER, PLANTING, FARMS, SENTRY, VOLLEY, FORCED_MARCH, ANIM_SPEEDS, HEROES, MILESTONES, ADVISOR, COMBAT, GROWTH, TRADE, UNREST, FOCUS, LEVY, PERKS, SEASONS, LEDGER, OUTLOOK, EXPOSURE, HEAL_FORECAST, REST_SPOT, SIEGE, BREACH, STOCKADE, BEACON, OVERWATCH, COVER, STRIKES,
 } from './rules.js';
 import { createRng } from './rng.js';
 
@@ -2743,6 +2743,84 @@ export function reachText(state, reach) {
   if (reach.cities.length) {
     const names = reach.cities.map((id) => state.cities.find((c) => c.id === id).name).join(' and ');
     text += `; it could walk into ${names}`;
+  }
+  return `${text}.`;
+}
+
+// ---------- strike planner ----------
+// Which of `player`'s units could still attack the enemy `target` this turn, and how hard. For each unit
+// that hasn't attacked (and didn't force-march) every tile it could stand on – where it is, or any tile in
+// this turn's reach that isn't a foreign city – within its range of the target is tried with previewAttack
+// on a copy of the board where the unit stands there (a move drops fortification and counts towards a
+// charge, flankers are the units standing now). Each unit keeps its best tile: a kill first, then the best
+// trade (damage minus counter), then staying put, then the shorter move. Units are then given their tiles
+// best strike first, and a tile taken by one unit is not offered to another, so the plan can be carried out
+// as listed. Returns null for a target the player can't see, for own units and outside the player's turn,
+// else { strikes: [{ id, q, r, moved, cost, damage, counter, kills, dies, kind }], total, hp, enough }
+// – `total` sums the damages (each strike as if alone, so flanks gained on the way are not counted).
+// `visible` = Set of tile keys the player sees (null = sees all). Changes nothing.
+export function strikePlan(state, target, player, visible = null) {
+  if (!target || target.owner === player || state.winner !== null || state.current !== player) return null;
+  if (visible && !visible.has(key(target.q, target.r))) return null;
+  const options = [];
+  for (const u of state.units) {
+    if (u.owner !== player || u.hp <= 0 || u.hasAttacked || u.marched) continue;
+    const range = UNIT_TYPES[u.type].range;
+    const spots = [[key(u.q, u.r), 0], ...searchMoves(state, u).result];
+    const list = [];
+    for (const [k, cost] of spots) {
+      const [q, r] = k.split(',').map(Number);
+      const dist = distance({ q, r }, target);
+      if (dist < 1 || dist > range) continue;
+      const moved = q !== u.q || r !== u.r;
+      const city = moved && cityAt(state, q, r);
+      if (city && city.owner !== player) continue; // walking in would take the city, not strike
+      const ghost = moved ? { ...u, q, r, movesLeft: u.movesLeft - cost, fortified: false } : u;
+      const view = moved ? { ...state, units: state.units.map((o) => (o.id === u.id ? ghost : o)) } : state;
+      const p = previewAttack(view, ghost, target);
+      list.push({ id: u.id, q, r, moved, cost, damage: p.damage, counter: p.counter, kills: p.kills, dies: p.dies, kind: attackOutlook(view, ghost, target) });
+    }
+    if (!list.length) continue;
+    list.sort(strikeOrder);
+    options.push(list);
+  }
+  // best units first; each takes its best tile nobody has taken yet
+  options.sort((a, b) => strikeOrder(a[0], b[0]));
+  const taken = new Set();
+  const strikes = [];
+  for (const list of options) {
+    const pick = list.find((s) => !s.moved || !taken.has(key(s.q, s.r)));
+    if (!pick) continue;
+    taken.add(key(pick.q, pick.r));
+    strikes.push(pick);
+  }
+  const total = strikes.reduce((n, s) => n + s.damage, 0);
+  return { strikes, total, hp: target.hp, enough: strikes.length > 0 && total >= target.hp };
+}
+
+// Better strike first: a kill, then a safe attacker, then the best trade, more damage, staying put, a
+// shorter move, then the lowest unit id and tile (so the answer is stable).
+function strikeOrder(a, b) {
+  return (b.kills - a.kills) || (a.dies - b.dies) || ((b.damage - b.counter) - (a.damage - a.counter))
+    || (b.damage - a.damage) || (a.moved - b.moved) || (a.cost - b.cost) || (a.id - b.id) || (a.q - b.q) || (a.r - b.r);
+}
+
+// "Your strikes this turn: Archer −4 HP, Ivo −3 HP after a move (takes −2) – together −7 of its 10 HP,
+// enough to destroy it." – the plan as one line.
+export function strikeText(state, plan) {
+  if (!plan.strikes.length) return 'None of your units can strike it this turn.';
+  const named = plan.strikes.slice(0, STRIKES.listMax).map((s) => {
+    const u = getUnit(state, s.id);
+    const notes = [];
+    if (s.kills) notes.push('destroys it');
+    else if (s.dies) notes.push(`takes −${s.counter}, would fall`);
+    else if (s.counter) notes.push(`takes −${s.counter}`);
+    return `${u.name || UNIT_TYPES[u.type].name} −${s.damage} HP${s.moved ? ' after a move' : ''}${notes.length ? ` (${notes.join(', ')})` : ''}`;
+  });
+  const more = plan.strikes.length - named.length;
+  let text = `Your strikes this turn: ${named.join(', ')}${more > 0 ? ` and ${more} more` : ''}`;
+  if (plan.strikes.length > 1) {
+    text += ` – together −${plan.total} of its ${plan.hp} HP${plan.enough ? ', enough to destroy it' : ''}`;
   }
   return `${text}.`;
 }

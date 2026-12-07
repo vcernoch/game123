@@ -138,6 +138,13 @@ export const OUTLOOK = {
   },
 };
 
+// Strike planner: clicking a visible enemy unit on your turn lists the own units that could still attack it
+// this turn (from where they stand or after a move) with the damage each would deal; `listMax` = how many
+// are named in the panel line before "+N more".
+export const STRIKES = {
+  listMax: 4,
+};
+
 // Move exposure: the hint on a tile a selected unit could move to – how many visible enemies could
 // strike it there next turn. The map marks the end of the path with a coloured disc and the count.
 export const EXPOSURE = {

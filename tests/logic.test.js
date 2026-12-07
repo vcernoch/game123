@@ -9124,3 +9124,111 @@ test('combat breakdown: base strengths and every factor multiply to the preview,
   }
   assert.ok(checked > 100, `checked ${checked}`);
 });
+
+test('strike planner: own units that can still attack a visible enemy this turn, from where they stand or after a move', async () => {
+  const { strikePlan, strikeText, attackOutlook } = await import('../src/game.js');
+  const { STRIKES } = await import('../src/rules.js');
+  const { s, mk } = advisorSetup();
+  const spot = { q: 3, r: 6 };
+  const free = (p, d) => Object.values(s.tiles).filter((t) => distance(t, p) === d && isPassable(s, t.q, t.r) && !cityAt(s, t.q, t.r) && !unitAt(s, t.q, t.r));
+  const enemy = mk(1, 1, spot.q, spot.r, 'warrior');
+  assert.equal(strikePlan(s, mk(9, 0, free(spot, 8)[0].q, free(spot, 8)[0].r, 'warrior'), 0), null, 'not for own units');
+  s.units = [enemy];
+  let p = strikePlan(s, enemy, 0);
+  assert.deepEqual(p, { strikes: [], total: 0, hp: 10, enough: false });
+  assert.equal(strikeText(s, p), 'None of your units can strike it this turn.');
+  // a warrior next to it strikes from where it stands
+  const t1 = free(spot, 1)[0];
+  const a = mk(2, 0, t1.q, t1.r, 'warrior');
+  const before = JSON.stringify(s);
+  p = strikePlan(s, enemy, 0);
+  assert.equal(JSON.stringify(s), before, 'pure');
+  const pa = previewAttack(s, a, enemy);
+  assert.deepEqual(p.strikes, [{ id: a.id, q: a.q, r: a.r, moved: false, cost: 0, damage: pa.damage, counter: pa.counter, kills: false, dies: false, kind: attackOutlook(s, a, enemy) }]);
+  assert.equal(strikeText(s, p), `Your strikes this turn: Warrior −${pa.damage} HP (takes −${pa.counter}).`);
+  // not the AI's turn, game over, out of sight → nothing
+  s.current = 1;
+  assert.equal(strikePlan(s, enemy, 0), null);
+  s.current = 0;
+  s.winner = 1;
+  assert.equal(strikePlan(s, enemy, 0), null);
+  s.winner = null;
+  assert.equal(strikePlan(s, enemy, 0, new Set([key(a.q, a.r)])), null);
+  // an archer 3 tiles away walks up to range 2 and shoots without a counter; the ghost's preview is the damage
+  const t3 = free(spot, 3).find((t) => distance(t, a) >= 2);
+  const b = mk(3, 0, t3.q, t3.r, 'archer');
+  p = strikePlan(s, enemy, 0);
+  const sb = p.strikes.find((x) => x.id === b.id);
+  assert.ok(sb.moved && sb.cost > 0 && distance(sb, enemy) === 2);
+  const ghost = { ...b, q: sb.q, r: sb.r, movesLeft: b.movesLeft - sb.cost };
+  const pb = previewAttack({ ...s, units: s.units.map((u) => (u.id === b.id ? ghost : u)) }, ghost, enemy);
+  assert.equal(sb.damage, pb.damage);
+  assert.equal(sb.counter, 0);
+  assert.equal(p.strikes[0].id, b.id, 'no counter = the better trade goes first');
+  assert.equal(p.total, sb.damage + pa.damage);
+  assert.match(strikeText(s, p), new RegExp(`^Your strikes this turn: Archer −${sb.damage} HP after a move, Warrior −${pa.damage} HP \\(takes −${pa.counter}\\) – together −${p.total} of its 10 HP`));
+  // the move really lands there and the attack really deals it
+  const g = cloneState(s);
+  assert.ok(moveUnit(g, b.id, sb.q, sb.r));
+  const hp = getUnit(g, enemy.id).hp;
+  assert.ok(attack(g, b.id, enemy.id));
+  assert.equal(hp - getUnit(g, enemy.id).hp, sb.damage);
+  // units that attacked, force-marched or have no move left and no target in range are left out
+  b.hasAttacked = true;
+  assert.deepEqual(strikePlan(s, enemy, 0).strikes.map((x) => x.id), [a.id]);
+  b.hasAttacked = false; b.marched = true;
+  assert.deepEqual(strikePlan(s, enemy, 0).strikes.map((x) => x.id), [a.id]);
+  delete b.marched; b.movesLeft = 0;
+  assert.deepEqual(strikePlan(s, enemy, 0).strikes.map((x) => x.id), [a.id]);
+  b.movesLeft = UNIT_TYPES.archer.move;
+  // a worn-down enemy: a sure kill first, and together enough
+  enemy.hp = 2;
+  p = strikePlan(s, enemy, 0);
+  assert.ok(p.strikes[0].kills && p.strikes[0].kind === 'kill');
+  assert.ok(p.enough);
+  assert.match(strikeText(s, p), /destroys it/);
+  assert.match(strikeText(s, p), /enough to destroy it\.$/);
+  enemy.hp = 10;
+  // two units that could only reach the same single tile: the better one takes it, the other is left out
+  s.units = [enemy];
+  const ring = free(spot, 1);
+  const blockers = ring.slice(1).map((t, i) => mk(50 + i, 1, t.q, t.r, 'warrior'));
+  const gate = ring[0];
+  const outer = free(gate, 1).filter((t) => distance(t, spot) === 2);
+  const c = mk(4, 0, outer[0].q, outer[0].r, 'warrior', { hp: 4 });
+  const d = mk(5, 0, outer[1].q, outer[1].r, 'warrior');
+  p = strikePlan(s, enemy, 0);
+  assert.deepEqual(p.strikes.map((x) => [x.id, x.q, x.r]), [[d.id, gate.q, gate.r]], 'the healthy warrior takes the gate');
+  assert.ok(blockers.length >= 1);
+  // the list in the text is capped
+  s.units = [enemy];
+  const many = free(spot, 2).slice(0, STRIKES.listMax + 2).map((t, i) => mk(60 + i, 0, t.q, t.r, 'archer'));
+  p = strikePlan(s, enemy, 0);
+  assert.equal(p.strikes.length, many.length);
+  assert.match(strikeText(s, p), / and 2 more – together/);
+  // a real fogged game: every plan is a set of distinct reachable tiles in range, priced by the preview
+  const game = createGame({ seed: 4 });
+  let checked = 0;
+  for (let h = 0; h < 80 && game.winner === null; h++) {
+    if (game.current === 0) {
+      const vis = visibleTiles(game, 0);
+      for (const e of game.units.filter((u) => u.owner === 1)) {
+        const plan = strikePlan(game, e, 0, vis);
+        if (!vis.has(key(e.q, e.r))) { assert.equal(plan, null); continue; }
+        const tiles = new Set();
+        for (const st of plan.strikes) {
+          const u = getUnit(game, st.id);
+          assert.ok(u.owner === 0 && !u.hasAttacked && !u.marched);
+          assert.ok(distance(st, e) <= UNIT_TYPES[u.type].range);
+          if (st.moved) assert.ok(reachable(game, u).has(key(st.q, st.r)), 'reachable');
+          assert.ok(!tiles.has(key(st.q, st.r)), 'distinct tiles');
+          tiles.add(key(st.q, st.r));
+          checked++;
+        }
+        assert.equal(plan.total, plan.strikes.reduce((n, st) => n + st.damage, 0));
+      }
+    }
+    runAITurn(game); endTurn(game);
+  }
+  assert.ok(checked > 5, `checked ${checked}`);
+});

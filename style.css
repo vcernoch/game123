@@ -164,6 +164,9 @@ fieldset .seed-row + small { margin-left: 0; }
 .reach { color: #cfd6e4; }
 .reach.warn { color: #ffb36b; }
 .reach.danger { color: #ff8a80; }
+.strikes { color: #cfd6e4; }
+.strikes.good { color: #f2c94c; }
+.strikes.none { color: #9aa3b2; }
 .perks { color: #cfe3ff; }
 .frost { color: #bfe4ff; }
 .heal { color: #a8e6b0; }

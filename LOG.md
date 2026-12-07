@@ -2,6 +2,17 @@
 
 Newest entry on top. Format: date – what was done – test status – questions for Vladimír.
 
+## 2026-12-07 – Strike planner (v0.74.0)
+- **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.74.0) is ahead of `main` (v0.37.0) – please merge it.
+- Starting state green (186 logic tests + smoke).
+- Phase 32 (understanding the fight), second own improvement. Clicking an enemy unit showed what *it* could do next turn, but to plan a kill the player had to select each own unit in turn and hover the target to learn who could reach it and how hard they would hit.
+- `STRIKES.listMax` 4 in `rules.js`. In `game.js`: `strikePlan(state, target, player, visible)` → `{ strikes: [{ id, q, r, moved, cost, damage, counter, kills, dies, kind }], total, hp, enough }` – every own unit that hasn't attacked or force-marched tries its current tile and each tile of this turn's reach (not a foreign city) within range of the target, priced with `previewAttack` on a copy of the board with the unit standing there (a move drops fortification and counts for a charge); best tile per unit (kill, safe, best trade, more damage, staying, shorter move), then units take tiles best first and no tile is given twice. `strikeText` → "Your strikes this turn: Archer −4 HP after a move, Warrior −3 HP (takes −2) – together −7 of its 10 HP, enough to destroy it." (4 named, then "and N more"). Null for own units, unseen targets, outside the player's turn and after the game.
+- UI: ⚔ line in the panel of a selected enemy unit (gold when together enough), a damage pill on each listed own unit coloured by `attackOutlook` (→ when it must move first), help text.
+- Known approximation: `total` adds the strikes as if each were alone – flanks gained by the earlier strikers and aimed shots on the way aren't counted.
+- No AI change, no state structure change (`state.version` stays 43), no balance change.
+- Tests: +1 logic (null cases, pure, a standing warrior's exact strike and text, an archer moving into range priced by the ghost preview and really dealing it after `moveUnit` + `attack`, attacked/marched/no-move units left out, a sure kill and "enough", two warriors competing for one gate tile, the capped text, a real fogged AI-vs-AI game: strikes in range, reachable, distinct tiles). Smoke test: clicking the enemy archer shows the ⚔ line with an own archer's strike.
+- Status: `npm run check` green (187 logic tests + smoke).
+
 ## 2026-12-06 – Combat breakdown (v0.73.0)
 - **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.73.0) is ahead of `main` (v0.37.0) – please merge it.
 - Starting state green (185 logic tests + smoke).

@@ -3,7 +3,7 @@ import {
   createGame, reachable, attackTargets, moveUnit, attack, buyUnit, endTurn,
   unitAt, cityAt, getUnit, incomeOf, previewAttack, combatBreakdown, combatLines, tileAt, pathTo, nextActiveUnit, cityInfo,
   cloneState, drainEvents, migrateState, logFor, turnReport, reportText, reportIsBad, isUndoableMove, canFortify, fortify, canForceMarch, forceMarch, marchReach, canSentry, sentry, SENTRY_TEXT, animSpeedOf, nextAnimSpeed, activeUnits, territoryOwner, cityResources, unitSummary, planRoute, setOrder, runOrders, cancelOrder, visibleTiles, exploredTiles, build, unitCost, hasBuilding,
-  rankOf, rankMult, buildingCost, inspiredUnits, bountyFor, unitMove, factionOf, riverDefense, givesCover, flankers, zocTiles, threatTiles, enemyReach, reachText, exportGame, importGame, saveFileName, parseSeed, restartOptions,
+  rankOf, rankMult, buildingCost, inspiredUnits, bountyFor, unitMove, factionOf, riverDefense, givesCover, flankers, zocTiles, threatTiles, enemyReach, reachText, strikePlan, strikeText, exportGame, importGame, saveFileName, parseSeed, restartOptions,
   upgradeOptions, upgradeUnit, canDisband, disbandRefund, disbandUnit, chargeReady, movesAfterAttack, pursuesInto,
   updateSightings, lastSeen, lastSeenAt, lastSeenText, armyOverview, ARMY_STATUS, ruinBelieved,
   canExplore, setExplore, canPillage, pillageKind, pillage, isPillaged, pillageTurnsLeft, canRepair, repair,
@@ -268,6 +268,25 @@ function reachLine(u) {
   return `<p class="reach${danger}">👣 ${esc(reachText(state, r))}</p>`;
 }
 
+// Own units that could still attack a selected visible enemy unit this turn (strike planner).
+function strikesOf(u) {
+  if (!u || u.owner === 0 || busy()) return null;
+  return strikePlan(state, u, 0, visibleTiles(state, 0));
+}
+
+function strikeLine(u) {
+  const p = strikesOf(u);
+  if (!p) return '';
+  const cls = p.enough ? ' good' : p.strikes.length ? '' : ' none';
+  return `<p class="strikes${cls}">⚔ ${esc(strikeText(state, p))}</p>`;
+}
+
+// Map badges on the own units of the strike plan: unit id -> { damage, kind }.
+function strikeView(u) {
+  const p = strikesOf(u);
+  return p && p.strikes.length ? new Map(p.strikes.map((s) => [s.id, { damage: s.damage, kind: s.kind, moved: s.moved }])) : null;
+}
+
 // Own units that would flank the hovered attack target of the selected unit (for the ⚔ badges).
 function flankView(u) {
   const at = pending || hover; // touch: the target awaiting confirmation
@@ -338,6 +357,7 @@ function drawBoard() {
     ...paths,
     exposure: mine ? exposureView(u, paths) : null,
     enemyReach: reachView(u),
+    strikers: strikeView(u),
     restSpot: mine ? restView(u) : null,
     aimZones: busy() ? null : aimView(u, mine),
     siegeSpots: siegeView(),
@@ -426,7 +446,7 @@ function updateHud() {
     html += `<h3>${u.name ? `<span class="hero">${esc(u.name)}</span> ` : ''}${t.name} <span class="tag" style="background:${PLAYERS[u.owner].color}">${PLAYERS[u.owner].name}</span></h3>
       <p>HP ${u.hp}/${t.hp} · Attack ${fmt(t.atk * rankMult(u) * perkAttackMult(u))} · Defense ${fmt(t.def * rankMult(u))} · Range ${t.range}</p>
       <p>Move ${fmt(u.movesLeft)}/${unitMove(state, u)}${u.fortified ? '' : u.hasAttacked ? (u.movesLeft > 0 ? ' · already attacked' : ' · done for this turn') : ''}${chargeReady(state, u) ? ` · <span class="charge">charge ready (+${Math.round(CHARGE.atkBonus * 100)} %)</span>` : ''}</p>
-      <p>${rankLine(u)}</p>${perkText(u) ? `<p class="perks">Perks: ${perkText(u)}</p>` : ''}${inspireLine(u)}${bountyLine(u)}${outlookLine(u)}${reachLine(u)}${healLine(u)}${restLine(u)}${frostLine(u)}${t.desc ? `<p class="hint">${t.desc}</p>` : ''}`;
+      <p>${rankLine(u)}</p>${perkText(u) ? `<p class="perks">Perks: ${perkText(u)}</p>` : ''}${inspireLine(u)}${bountyLine(u)}${outlookLine(u)}${reachLine(u)}${strikeLine(u)}${healLine(u)}${restLine(u)}${frostLine(u)}${t.desc ? `<p class="hint">${t.desc}</p>` : ''}`;
     if (u.owner === 0 && !busy() && state.current === 0 && perkChoices(u)) html += perkPanel(u);
     if (u.goto && u.owner === 0) {
       const r = planRoute(state, u, u.goto.q, u.goto.r);

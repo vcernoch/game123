@@ -2260,6 +2260,18 @@ try {
   await page.screenshot({ path: 'artifacts/screenshot-exposure-badge.png', clip: { x: Math.max(0, expo.dest.x - 90), y: Math.max(0, expo.dest.y - 70), width: 180, height: 140 } });
   await page.evaluate(() => { document.getElementById('tooltip').style.visibility = ''; });
 
+  // strike planner: an own archer 2 tiles from the enemy archer can shoot it this turn
+  await page.evaluate(async () => {
+    const g = await import('./src/game.js');
+    const st = window.__game.getState();
+    const e = st.units.find((x) => x.owner === 1);
+    const hexDist = (a, b) => Math.max(Math.abs(a.q - b.q), Math.abs(a.r - b.r), Math.abs(a.q + a.r - b.q - b.r));
+    const t = Object.values(st.tiles).find((y) => hexDist(y, e) === 2 && g.isPassable(st, y.q, y.r) && !g.unitAt(st, y.q, y.r) && !g.cityAt(st, y.q, y.r));
+    g.spawnUnit(st, 'archer', 0, t.q, t.r);
+    Object.assign(g.unitAt(st, t.q, t.r), { movesLeft: 1, hasAttacked: false }); // fresh recruits wait a turn
+    g.drainEvents(st);
+    window.__game.refresh();
+  });
   // enemy reach: clicking the visible enemy archer selects it and the unit panel tells its next turn
   await page.mouse.click(expo.spot.x, expo.spot.y);
   const reach = await page.evaluate(async () => {
@@ -2273,6 +2285,16 @@ try {
     throw new Error(`enemy reach: expected "${reach.expect}" in the panel, got ${reach.info}`);
   }
   await page.screenshot({ path: 'artifacts/screenshot-reach.png' });
+  const strikes = await page.evaluate(async () => {
+    const g = await import('./src/game.js');
+    const st = window.__game.getState();
+    const e = st.units.find((x) => x.owner === 1);
+    const p = g.strikePlan(st, e, 0, g.visibleTiles(st, 0));
+    return { n: p.strikes.length, expect: g.strikeText(st, p), line: document.querySelector('#info .strikes')?.textContent || '' };
+  });
+  if (strikes.n < 1 || strikes.line !== `⚔ ${strikes.expect}`) {
+    throw new Error(`strike planner: expected "⚔ ${strikes.expect}" (${strikes.n} strikes), got "${strikes.line}"`);
+  }
 
   // healing forecast: a wounded warrior next to the capital tells how it heals; hovering the capital says it heals there
   const healing = await page.evaluate(async () => {
