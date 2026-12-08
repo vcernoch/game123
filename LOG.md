@@ -2,6 +2,18 @@
 
 Newest entry on top. Format: date – what was done – test status – questions for Vladimír.
 
+## 2026-12-08 – AI evasion (v0.79.0)
+- **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.79.0) is ahead of `main` (v0.37.0) – please merge it.
+- Starting state green (192 logic tests + smoke).
+- Phase 34, third own improvement – the AI's side of the gang-up warning. Its danger map only counted how many enemies reach a tile, so a unit heading for its goal often ended a move where two or three player units could finish it together.
+- `DIFFICULTY.*.evade` (Easy false, Normal/Hard true) and `AI_FOCUS.maxEvades` 3, `AI_FOCUS.evadeTries` 4 in `rules.js`.
+- In `ai.js`: `moveTowardsGoal` now ranks every tile (staying first, stable sort – with `evade` off it picks exactly what it picked before) and `safeChoice(state, unit, ranked, danger, know)` takes the first of the 4 best that isn't deadly: tiles the danger map gives fewer than 2 attackers pass at once, a foreign city is always worth it, the rest are priced with `moveExposure` (fatal with 2+ attackers → skipped); all deadly → the best one stays. `evadeGangUps(state, me, know, garrisons)` runs after hit-and-run and pursuit: up to 3 times `gangUpRisk` from the AI's side (garrisons skipped) → fortify when that alone saves it, else step to the refuge tile.
+- Effect (8 AI-vs-AI medium games, 120 half-turns): units ending a turn after a plain move where the other side could destroy them together dropped from 53 to 17; most remaining exposed units are ones that struck this turn (the strike planner decides those). Win balance with evasion for one side only stays within noise (20 games: none 8 : 11, player 0 only 8 : 12, player 1 only 8 : 11, both 9 : 10), worst AI turn on medium about the same (~350–500 ms). Difficulty texts and help updated.
+- No state structure change (`state.version` stays 43), no UI change.
+- Test adjusted (not weakened): the take-aim test needs AI-vs-AI games in which an archer aims; with evasion the games on seeds 2 and 7 end sooner (25 and 27 half-turns) without an aim, so it now plays seeds 2, 7, 3, 5 (same checks: valid shots, valid state, at least one aim).
+- Tests: +1 logic (an AI warrior with three player warriors two tiles off fortifies or steps back and is no longer deadly, a second call does nothing, a garrison / Easy / the player's turn → nothing changes; `safeChoice` skips a deadly best tile for a safe one, keeps it with a quiet danger map or when all tried tiles are deadly, always takes a foreign city; pure).
+- Status: `npm run check` green (193 logic tests + smoke).
+
 ## 2026-12-07 – Gang-up warning (v0.78.0)
 - Phase 34, second own improvement – the player's side of the AI focus fire. Move exposure showed the danger only for the end of a move the player was hovering; a unit already standing where three enemies could finish it got no warning unless it was badly wounded or a famous hero.
 - `ADVISOR.gangMin` 2, `ADVISOR.gangTries` 5 and the advisor kind `gangup` (☠, order 2.1 – after the badly wounded, before the champion; red border) in `rules.js`.

@@ -100,15 +100,20 @@ export const NO_FACTION = { name: '—', desc: '' };
 // seesAll: AI ignores the fog of war; incomeBonus: extra gold per turn; startGold: extra gold at the start;
 // caution: how much the AI hesitates to attack (higher = more cautious, plays worse).
 export const DIFFICULTY = {
-  easy:   { name: 'Easy',      seesAll: false, incomeBonus: -2, startGold: -10, caution: 1.6, focusFire: false },
-  normal: { name: 'Normal',    seesAll: false, incomeBonus: 0,  startGold: 0,   caution: 1,   focusFire: true },
-  hard:   { name: 'Hard',      seesAll: true,  incomeBonus: 3,  startGold: 10,  caution: 0.8, focusFire: true },
+  easy:   { name: 'Easy',      seesAll: false, incomeBonus: -2, startGold: -10, caution: 1.6, focusFire: false, evade: false },
+  normal: { name: 'Normal',    seesAll: false, incomeBonus: 0,  startGold: 0,   caution: 1,   focusFire: true,  evade: true },
+  hard:   { name: 'Hard',      seesAll: true,  incomeBonus: 3,  startGold: 10,  caution: 0.8, focusFire: true,  evade: true },
 };
 // AI focus fire (difficulty `focusFire`): before its units act one by one, the AI looks for visible enemy units
 // that 2 to ADVISOR.focusMax of its units can destroy together this turn without losing one (the player's strike
 // planner and focus-fire hint) and carries out up to `maxKills` such plans. Garrisons and wounded units falling
 // back stay out of it.
-export const AI_FOCUS = { maxKills: 3 };
+// AI evasion (difficulty `evade`): a unit heading for its goal passes over a tile where 2+ visible enemy units
+// could destroy it together next turn for the next best of its `evadeTries` best tiles; after the moves and
+// strikes, up to `maxEvades` AI units outside own cities that still have moves left and stand where the enemy
+// could destroy them together (the player's gang-up warning) step back to its refuge tile, or fortify when that
+// alone keeps them alive.
+export const AI_FOCUS = { maxKills: 3, maxEvades: 3, evadeTries: 4 };
 
 // Roads: a step from a road tile to another road tile costs only this many movement points.
 export const ROAD_COST = 0.5;

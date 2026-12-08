@@ -8851,7 +8851,7 @@ test('take aim: the AI aims with archers that have nothing to hit, garrisons too
 
 test('take aim: real AI-vs-AI games aim and shoot and stay valid', () => {
   let aims = 0;
-  for (const seed of [2, 7]) {
+  for (const seed of [2, 7, 3, 5]) {
     const s = createGame({ seed, happenings: false });
     for (let i = 0; i < 120 && s.winner === null; i++) {
       runAITurn(s);
@@ -9557,4 +9557,62 @@ test('gang-up warning: an own unit several visible enemies could destroy togethe
   // texts without a way out
   assert.match(gangUpText(s, { unit: mine, exposure: risk.exposure, refuge: null, fortify: false }), /no tile in reach is safer – cover it with other units or strike first\.$/);
   assert.match(gangUpText(s, { unit: mine, exposure: risk.exposure, refuge: null, fortify: true }), /; fortify it where it stands \(\+25 % defense is enough\)\.$/);
+});
+
+test('AI evasion: an AI unit the player could destroy together steps back or fortifies; the AI passes over deadly tiles on its way; Easy does not', async () => {
+  const { evadeGangUps, safeChoice, dangerMap, aiKnowledge: know } = await import('../src/ai.js');
+  const { gangUpRisk, moveExposure: mexp } = await import('../src/game.js');
+  const { DIFFICULTY: D, AI_FOCUS } = await import('../src/rules.js');
+  // the gang-up test's board seen from the AI's side: its warrior, three player warriors two tiles east
+  const setup = () => {
+    const { s, mk } = advisorSetup();
+    s.current = 1;
+    const spot = { q: 3, r: 6 };
+    const free = (p, d) => Object.values(s.tiles).filter((t) => distance(t, p) === d && isPassable(s, t.q, t.r) && !cityAt(s, t.q, t.r) && !unitAt(s, t.q, t.r));
+    const mine = mk(1, 1, spot.q, spot.r, 'warrior');
+    const ring = free(spot, 2).sort((a, b) => (b.q + b.r / 2) - (a.q + a.r / 2) || a.r - b.r).slice(0, 3);
+    ring.forEach((t, i) => mk(10 + i, 0, t.q, t.r, 'warrior'));
+    return { s, mk, mine, spot };
+  };
+  let { s, mine, spot } = setup();
+  assert.ok(gangUpRisk(s, 1), 'the warning sees it from the AI side');
+  assert.equal(evadeGangUps(s, 1, know(s, 1)), 1);
+  const u = getUnit(s, mine.id);
+  assert.ok(u.fortified || u.q !== spot.q || u.r !== spot.r, 'it fortified or stepped back');
+  assert.ok(!mexp(s, u, u.q, u.r).fatal, 'no longer deadly');
+  assert.equal(gangUpRisk(s, 1), null);
+  // nothing left to evade → 0, nothing changes
+  let before = JSON.stringify(s);
+  assert.equal(evadeGangUps(s, 1, know(s, 1)), 0);
+  assert.equal(JSON.stringify(s), before);
+  // a garrison holds its post; Easy doesn't evade; not on the other player's turn
+  ({ s, mine } = setup());
+  before = JSON.stringify(s);
+  assert.equal(evadeGangUps(s, 1, know(s, 1), new Map([[mine.id, { id: 1 }]])), 0);
+  s.difficulty = 'easy';
+  assert.equal(D.easy.evade, false);
+  assert.equal(evadeGangUps(s, 1, know(s, 1)), 0);
+  s.difficulty = 'normal';
+  s.current = 0;
+  assert.equal(evadeGangUps(s, 1, know(s, 1)), 0);
+  s.current = 1;
+  assert.equal(JSON.stringify(s), before);
+  assert.ok(D.normal.evade && D.hard.evade && AI_FOCUS.maxEvades >= 1 && AI_FOCUS.evadeTries >= 2);
+  // safeChoice: the best tile is deadly → the next best that isn't; a quiet danger map → the best as it is
+  ({ s, mine } = setup());
+  const danger = dangerMap(s, 1, know(s, 1)).get();
+  const opts = [...reachable(s, mine).keys()].map((k) => { const [q, r] = k.split(',').map(Number); return { k, q, r }; });
+  const deadly = opts.find((o) => mexp(s, mine, o.q, o.r).fatal);
+  const safe = opts.find((o) => !mexp(s, mine, o.q, o.r).fatal);
+  assert.ok(deadly && safe);
+  assert.ok((danger.get(key(deadly.q, deadly.r)) || 0) >= 2);
+  before = JSON.stringify(s);
+  assert.equal(safeChoice(s, mine, [deadly, safe], danger, know(s, 1)), safe);
+  assert.equal(JSON.stringify(s), before, 'pure');
+  assert.equal(safeChoice(s, mine, [deadly, safe], new Map(), know(s, 1)), deadly);
+  // only the first evadeTries tiles are tried; all deadly → the best one stays
+  assert.equal(safeChoice(s, mine, [...Array(AI_FOCUS.evadeTries)].map(() => deadly).concat([safe]), danger, know(s, 1)), deadly);
+  // a foreign city on the way is always worth walking into
+  const town = s.cities.find((c) => c.owner === 0);
+  assert.equal(safeChoice(s, mine, [{ k: key(town.q, town.r), q: town.q, r: town.r }, safe], new Map([[key(town.q, town.r), 3]]), know(s, 1)).q, town.q);
 });

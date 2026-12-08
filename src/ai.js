@@ -6,7 +6,7 @@ import {
   threatTiles, cityAt, upgradeOptions, upgradeUnit, ruinBelieved, canPillage, pillage, isPillaged, repair, pillageTurnsLeft, territoryOwner,
   swapPartners, swapUnits, canBuildRoad, buildRoad, roadLinks, canFell, fellForest, canPlant, plantForest, canFarm, buildFarm, farmCities, growthRate, citySize, tradeTargets, cutsAt, cityUnrest,
   focusOf, setFocus, citySieged, gateSpots, encirclers, cityEncircled, isPassable, canLevy, levy, marchReach, forceMarch, canWithdraw, pursuitTile, perkOptions, learnPerk, frostBound, campSaves, bountyFor, restHp, wallsStand, canStockade, buildStockade, canBeacon, lightBeacon, beaconReveals,
-  canAim, takeAim, focusTarget, carryOutStrikes,
+  canAim, takeAim, focusTarget, carryOutStrikes, gangUpRisk, moveExposure,
 } from './game.js';
 export { gateSpots }; // the siege planner shares it with the player's view
 import { UNIT_TYPES, TERRAIN, ROADWORK, TIMBER, PLANTING, FARMS, GROWTH, FOCUS, LEVY, FORCED_MARCH, PURSUIT, PERKS, SEASONS, SIEGE, BREACH, STOCKADE, BEACON, TERRITORY, OVERWATCH, AI_FOCUS } from './rules.js';
@@ -66,6 +66,7 @@ export function runAITurn(state) {
   for (const u of state.units.filter((x) => x.owner === me && x.raided)) withdraw(state, u, danger.get());
   // pursuit: foot soldiers that destroyed a defender advance when it is safe or presses an enemy city
   for (const u of state.units.filter((x) => x.owner === me && x.pursuit)) pursue(state, u, know, danger.get());
+  evadeGangUps(state, me, know, garrisons); // units left where the enemy could destroy them together step back
   raiseStockade(state, me, know);
   lightBeacons(state, me, know);
   makeCamp(state, me); // a winter camp first – it keeps a unit alive in the cold
@@ -109,6 +110,28 @@ export function focusFire(state, me, know = aiKnowledge(state, me), garrisons = 
     if (res && res.destroyed) kills++;
   }
   return kills;
+}
+
+// Evading a gang-up: the player's gang-up warning from the AI's side. Up to AI_FOCUS.maxEvades times, the priciest
+// AI unit outside an own city that can still move and that 2+ visible enemies could destroy together next turn
+// steps back to the warning's refuge tile (out of their reach, or where they deal the least), or fortifies when
+// that alone is enough. Garrisons hold their city. A unit with no way out is left alone. Returns how many acted.
+export function evadeGangUps(state, me, know = aiKnowledge(state, me), garrisons = new Map()) {
+  if (!difficultyOf(state, me).evade || state.winner !== null || state.current !== me) return 0;
+  const skip = new Set(garrisons.keys());
+  let acted = 0;
+  for (let i = 0; i < AI_FOCUS.maxEvades; i++) {
+    const visible = know.all ? null : visibleTiles(state, me);
+    const explored = know.all ? null : exploredTiles(state, me);
+    const risk = gangUpRisk(state, me, visible, explored, skip);
+    if (!risk) break;
+    const u = risk.unit;
+    skip.add(u.id);
+    // fortifying keeps the unit where it is (a gate, a road block); a refuge only when that isn't enough
+    if (risk.fortify && fortify(state, u.id)) acted++;
+    else if (risk.refuge && moveUnit(state, u.id, risk.refuge.q, risk.refuge.r)) acted++;
+  }
+  return acted;
 }
 
 // The perk the AI picks for a unit: the first free one of its type's preference (PERKS.aiOrder), else
@@ -793,19 +816,39 @@ export function moveTowardsGoal(state, unit, danger = new Map()) {
   const score = (q, r) => evalPos(state, unit, q, r, goals, range, know)
     - dangerPenalty(state, unit, q, r, danger.get(key(q, r)) || 0)
     - (aimers.length && (q !== unit.q || r !== unit.r) ? aimPenalty(state, unit, q, r, aimers) : 0); // staying isn't shot at
-  let bestScore = score(unit.q, unit.r);
+  // staying first, so on a tie the unit stays (the stable sort keeps the order of equal scores)
+  const ranked = [{ k: null, q: unit.q, r: unit.r, s: score(unit.q, unit.r) }];
   for (const k of options.keys()) {
     const [q, r] = k.split(',').map(Number);
-    const s = score(q, r);
-    if (s > bestScore) {
-      bestScore = s;
-      bestKey = k;
-    }
+    ranked.push({ k, q, r, s: score(q, r) });
   }
+  ranked.sort((a, b) => b.s - a.s);
+  bestKey = (difficultyOf(state, unit.owner).evade ? safeChoice(state, unit, ranked, danger, know) : ranked[0]).k;
   if (bestKey) {
     const [q, r] = bestKey.split(',').map(Number);
     moveUnit(state, unit.id, q, r);
   }
+}
+
+// Of the best-scored tiles (`ranked`, best first), the first one where the visible enemies couldn't destroy the
+// unit together next turn – the player's gang-up warning, priced only for tiles the danger map says 2+ enemies
+// reach, at most AI_FOCUS.evadeTries of them. Walking into a foreign city is always worth it. When every tried
+// tile is deadly, the best one stays the choice.
+export function safeChoice(state, unit, ranked, danger, know = aiKnowledge(state, unit.owner)) {
+  let visible = null;
+  let explored = null;
+  for (const c of ranked.slice(0, AI_FOCUS.evadeTries)) {
+    if ((danger.get(key(c.q, c.r)) || 0) < 2) return c;
+    const city = cityAt(state, c.q, c.r);
+    if (city && city.owner !== unit.owner) return c;
+    if (!know.all && !visible) {
+      visible = visibleTiles(state, unit.owner);
+      explored = exploredTiles(state, unit.owner);
+    }
+    const exp = moveExposure(state, unit, c.q, c.r, visible, explored);
+    if (!exp.fatal || exp.attackers.length < 2) return c;
+  }
+  return ranked[0];
 }
 
 function evalPos(state, unit, q, r, goals, range, know) {
