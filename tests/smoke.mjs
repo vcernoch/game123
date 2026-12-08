@@ -2062,12 +2062,41 @@ try {
   await page.setInputFiles('#file-input', { name: 'bad.json', mimeType: 'application/json', buffer: Buffer.from('{"oops":') });
   await page.waitForFunction(() => document.getElementById('file-status').className === 'bad');
   if ((await page.evaluate(() => window.__game.getState().seed)) !== 55) throw new Error('save file: a broken file replaced the game');
+
+  // save slots: keep the game in slot 1, start another one, load slot 1 back (second press confirms);
+  // a full slot is overwritten only on the second press
+  const slotBtn = (slot, act) => `#slots li[data-slot="${slot}"] button[data-act="${act}"]`;
+  await page.evaluate(() => { for (let i = 1; i <= 3; i++) localStorage.removeItem(`game123-slot-${i}`); });
+  await page.evaluate(() => { document.getElementById('file-panel').open = false; document.getElementById('file-panel').open = true; });
+  if (!(await page.isDisabled(slotBtn(1, 'load')))) throw new Error('save slots: an empty slot can be loaded');
+  await page.click(slotBtn(1, 'save'));
+  const kept = await page.textContent('#slots li[data-slot="1"]');
+  if (!kept.includes(`Turn ${before.turn} ·`) || !kept.includes('saved ')) throw new Error(`save slots: slot 1 after keeping: ${kept}`);
+  await page.evaluate(() => window.__game.newGame(58, { fog: false }));
+  await page.click(slotBtn(1, 'load'));
+  if ((await page.evaluate(() => window.__game.getState().seed)) !== 58) throw new Error('save slots: the first press already loaded');
+  if ((await page.textContent(slotBtn(1, 'load'))) !== 'Load?') throw new Error('save slots: load is not asking for confirmation');
+  await page.click(slotBtn(1, 'load'));
+  const fromSlot = await page.evaluate(() => ({ seed: window.__game.getState().seed, turn: window.__game.getState().turn,
+    status: document.getElementById('file-status').textContent }));
+  if (fromSlot.seed !== 55 || fromSlot.turn !== before.turn || !fromSlot.status.includes('Loaded slot 1')) {
+    throw new Error(`save slots: loading slot 1 ${JSON.stringify(fromSlot)}`);
+  }
+  await page.evaluate(() => { window.__game.getState().turn = 9; });
+  await page.click(slotBtn(1, 'save'));
+  if (!(await page.textContent('#slots li[data-slot="1"]')).includes(`Turn ${before.turn} ·`)) throw new Error('save slots: overwritten on the first press');
+  await page.click(slotBtn(1, 'save'));
+  if (!(await page.textContent('#slots li[data-slot="1"]')).includes('Turn 9 ·')) throw new Error('save slots: not overwritten on the second press');
+  await page.evaluate((t) => { window.__game.getState().turn = t; }, before.turn);
+  await page.click(slotBtn(2, 'save'));
   await page.setViewportSize({ width: 390, height: 844 });
   await page.evaluate(() => document.getElementById('file-panel').scrollIntoView());
   if (await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)) {
     throw new Error('save file: panel causes horizontal scroll on mobile');
   }
   await page.screenshot({ path: 'artifacts/screenshot-file.png' });
+  // the slot list makes the panel taller: close it and scroll back so the map is in view for the next checks
+  await page.evaluate(() => { document.getElementById('file-panel').open = false; window.scrollTo(0, 0); });
 
   // seasons: the end of round 9 brings winter – header badge, banner news, snow on the map; a unit of ours
   // standing outside our territory shows the frost warning in its panel

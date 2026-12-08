@@ -2,6 +2,17 @@
 
 Newest entry on top. Format: date – what was done – test status – questions for Vladimír.
 
+## 2026-12-08 – Save slots (v0.80.0)
+- **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.80.0) is ahead of `main` (v0.37.0) – please merge it.
+- Starting state green (193 logic tests + smoke).
+- Phase 34 was done, so a new Phase 35 (keeping games), own improvement – a break from combat mechanics. The browser held only one game (the automatic save); trying a risky plan or keeping a good position meant downloading a file.
+- `SAVE_SLOTS` in `rules.js` (`count` 3). In `game.js`: `saveSummary(state)` (turn, winner, difficulty, map size, the player's faction, own cities/units/gold – nothing about the AI, so the slot list leaks nothing from the fog), `slotRecord` (a save file from `exportGame` plus the summary), `readSlot` (null for empty, `{ error }` for damaged, else saved time, game version and summary – worked out from the game when missing or garbled), `slotText`, `slotKey` (`game123-slot-N`). Loading goes through `importGame`, so slots are validated and migrated like files.
+- UI: the "Save file" panel is now "Saves" with a slot list above the file buttons – "Turn 12 · Hard · Large map / Horde · 4 cities, 7 units, 23 gold · saved 8 Dec, 14:32", 💾 Keep and 📂 Load (disabled for an empty slot). Overwriting a full slot and loading ask for a second press within 4 s ("Overwrite?" / "Load?", gold outline, status line explains). A full storage is reported instead of failing silently. A large finished game is ~40 KB, so 3 slots fit easily.
+- No state structure change (`state.version` stays 43), no rule or AI change.
+- Test adjusted (not weakened): the smoke seasons check clicks the map by viewport coordinates right after the save-file section; the taller panel left the map scrolled off-screen, so the save section now closes its panel and scrolls back to the top after its screenshot.
+- Tests: +1 logic (summary values and fog safety, record is pure and loads through `importGame`, read/round-trip, texts incl. won/lost/odd size/singulars, empty and 5 damaged slots, plain save file and garbled summary, slot keys). Smoke test: empty slot can't load, keep → label, load needs two presses and restores the game, overwrite needs two presses (`artifacts/screenshot-file.png`).
+- Status: `npm run check` green (194 logic tests + smoke).
+
 ## 2026-12-08 – AI evasion (v0.79.0)
 - **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.79.0) is ahead of `main` (v0.37.0) – please merge it.
 - Starting state green (192 logic tests + smoke).

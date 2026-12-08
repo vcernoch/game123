@@ -195,6 +195,13 @@ kbd { font: 600 11px ui-monospace, monospace; background: #3c434f; color: var(--
 #keys-list dd { margin: 0; color: var(--muted); }
 #keys-dialog form { display: flex; justify-content: flex-end; }
 .keys-btn { margin-top: 8px; }
+#slots { list-style: none; margin: 0 0 10px; padding: 0; display: grid; gap: 6px; }
+#slots li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 8px; border: 1px solid rgba(255,255,255,0.12); border-radius: 6px; }
+#slots .slot-text { flex: 1 1 100%; min-width: 0; font-size: 14px; line-height: 1.3; }
+#slots .slot-text small { display: block; opacity: 0.75; overflow-wrap: anywhere; }
+#slots li.empty .slot-text { opacity: 0.6; }
+#slots button { flex: 1 1 0; padding: 4px 10px; }
+#slots button.armed { outline: 2px solid #e0b84a; }
 .file-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .file-actions button { flex: 1 1 140px; }
 #file-status { margin: 8px 0 0; font-size: 14px; overflow-wrap: anywhere; }

@@ -7,7 +7,7 @@ import {
   visibleTiles, exploredTiles, build, unitCost, rankOf, stepCost, getUnit,
   buildingCost, unitMove, factionOf, armyPower, riverBetween, riverDefense, flankers, flankBonus, highGroundBonus, chargeBonus, chargeReady, movesSpent,
   rollHappening, applyHappening, cityIncome, logFor, isUndoableMove, canFortify, fortify, activeUnits, territoryMap, territoryOwner, planRoute, setOrder, runOrders, cancelOrder, cityHeal, citySight, cityResources, unitSummary, zocTiles,
-  exportGame, importGame, saveFileName, stateProblem, SAVE_FORMAT, threatTiles, parseSeed, restartOptions, MAX_SEED,
+  exportGame, importGame, saveFileName, saveSummary, slotRecord, readSlot, slotText, slotKey, stateProblem, SAVE_FORMAT, threatTiles, parseSeed, restartOptions, MAX_SEED,
   upgradeOptions, upgradeUnit, upgradeCost, canDisband, disbandRefund, disbandUnit,
   turnReport, reportText, reportIsBad, updateSightings, lastSeen, lastSeenAt, lastSeenText,
   armyOverview, unitStatus, unitWhere, ARMY_STATUS, ruinBelieved, ruinKind, exploreRuin,
@@ -9615,4 +9615,59 @@ test('AI evasion: an AI unit the player could destroy together steps back or for
   // a foreign city on the way is always worth walking into
   const town = s.cities.find((c) => c.owner === 0);
   assert.equal(safeChoice(s, mine, [{ k: key(town.q, town.r), q: town.q, r: town.r }, safe], new Map([[key(town.q, town.r), 3]]), know(s, 1)).q, town.q);
+});
+
+import { SAVE_SLOTS } from '../src/rules.js';
+
+test('save slots: summary from the player side, record loads like a file, damaged and empty slots', () => {
+  const s = createGame({ seed: 21, size: 'large', difficulty: 'hard', faction: 'horde' });
+  s.gold[0] = 37.6;
+  s.turn = 12;
+  const sum = saveSummary(s);
+  assert.deepEqual(sum, {
+    turn: 12, winner: null, difficulty: 'hard', size: 'large', faction: 'horde',
+    cities: s.cities.filter((c) => c.owner === 0).length, units: s.units.filter((u) => u.owner === 0).length, gold: 37,
+  });
+  // the AI's army doesn't change the summary (nothing the fog hides leaks into the slot list)
+  const aiUnit = s.units.find((u) => u.owner === 1);
+  s.units = s.units.filter((u) => u !== aiUnit);
+  assert.deepEqual(saveSummary(s), sum);
+
+  const before = JSON.stringify(s);
+  const text = slotRecord(s, '9.9.9', '2026-12-08T10:00:00.000Z');
+  assert.equal(JSON.stringify(s), before, 'slotRecord is pure');
+  const info = readSlot(text);
+  assert.deepEqual(info, { saved: '2026-12-08T10:00:00.000Z', gameVersion: '9.9.9', summary: sum });
+  const { state: back, error } = importGame(text);
+  assert.equal(error, undefined);
+  assert.equal(back.turn, 12);
+  assert.equal(back.seed, 21);
+  assert.equal(back.units.length, s.units.length);
+
+  assert.deepEqual(slotText(info), { title: 'Turn 12 · Hard · Large map', detail: `Horde · ${sum.cities} city, ${sum.units} units, 37 gold` });
+  assert.deepEqual(slotText(null), { title: 'Empty', detail: '' });
+  assert.equal(slotText({ error: 'x' }).title, 'Unreadable');
+  // a finished game: won / lost instead of the army; odd map size by its dimensions
+  assert.equal(slotText({ summary: { ...sum, winner: 0 } }).detail, 'Horde · 🏆 won');
+  assert.equal(slotText({ summary: { ...sum, winner: 1, faction: null } }).detail, 'lost');
+  assert.equal(slotText({ summary: { ...sum, size: '9x7', cities: 2, units: 1 } }).title, 'Turn 12 · Hard · 9x7 map');
+  assert.equal(slotText({ summary: { ...sum, cities: 2, units: 1 } }).detail, 'Horde · 2 cities, 1 unit, 37 gold');
+
+  // empty and damaged slots
+  assert.equal(readSlot(null), null);
+  assert.equal(readSlot(''), null);
+  for (const bad of ['{"oops":', '42', '{"format":"other","state":{}}', JSON.stringify({ format: SAVE_FORMAT }), JSON.stringify({ format: SAVE_FORMAT, state: {} })]) {
+    assert.deepEqual(readSlot(bad), { error: 'damaged save' }, bad);
+  }
+  // a plain save file (no summary) still reads – the summary is worked out from the game
+  const file = exportGame(s, '1.0.0', '2026-12-01T00:00:00.000Z');
+  assert.deepEqual(readSlot(file).summary, sum);
+  // a garbled summary is replaced too
+  const garbled = JSON.parse(text);
+  garbled.summary = { turn: 'x' };
+  assert.deepEqual(readSlot(JSON.stringify(garbled)).summary, sum);
+
+  assert.equal(slotKey(1), 'game123-slot-1');
+  assert.equal(slotKey(SAVE_SLOTS.count), `game123-slot-${SAVE_SLOTS.count}`);
+  for (const bad of [0, SAVE_SLOTS.count + 1, 1.5, '1']) assert.equal(slotKey(bad), null);
 });

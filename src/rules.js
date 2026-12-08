@@ -227,6 +227,10 @@ export const HAPPENINGS = {
   },
 };
 
+// Save slots: besides the automatic save of the game in progress, the player can keep this many named games in
+// the browser (each a full save, like a file) and go back to any of them later.
+export const SAVE_SLOTS = { count: 3 };
+
 // Map sizes for the new game dialog.
 export const MAP_SIZES = {
   small:  { name: 'Small',  cols: 10, rows: 8,  neutralCities: 2, desc: 'quick game' },

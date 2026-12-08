@@ -4,7 +4,7 @@ import { generateMap, hasRiverEdge } from './map.js';
 import {
   TERRAIN, UNIT_TYPES, PLAYERS, ECONOMY, VISION, DIFFICULTY, BUILDINGS, BUILDING_EFFECTS, RANKS, XP, ROAD_COST, RIVER, FLANK, HIGH_GROUND, CHARGE, SKIRMISH, PURSUIT, INSPIRE,
   FACTIONS, NO_FACTION, MAP_SIZES, HAPPENINGS, FORTIFY, TERRITORY, RESOURCES,
-  UPGRADES, UPGRADE, DISBAND, SIGHTINGS, RUINS, EXPLORE, PILLAGE, SACK, BOUNTY, REPAIR, ROADWORK, TIMBER, PLANTING, FARMS, SENTRY, VOLLEY, FORCED_MARCH, ANIM_SPEEDS, HEROES, MILESTONES, ADVISOR, COMBAT, GROWTH, TRADE, UNREST, FOCUS, LEVY, PERKS, SEASONS, LEDGER, OUTLOOK, EXPOSURE, HEAL_FORECAST, REST_SPOT, SIEGE, BREACH, STOCKADE, BEACON, OVERWATCH, COVER, STRIKES,
+  UPGRADES, UPGRADE, DISBAND, SIGHTINGS, RUINS, EXPLORE, PILLAGE, SACK, BOUNTY, REPAIR, ROADWORK, TIMBER, PLANTING, FARMS, SENTRY, VOLLEY, FORCED_MARCH, ANIM_SPEEDS, HEROES, MILESTONES, ADVISOR, COMBAT, GROWTH, TRADE, UNREST, FOCUS, LEVY, PERKS, SEASONS, LEDGER, OUTLOOK, EXPOSURE, HEAL_FORECAST, REST_SPOT, SIEGE, BREACH, STOCKADE, BEACON, OVERWATCH, COVER, STRIKES, SAVE_SLOTS,
 } from './rules.js';
 import { createRng } from './rng.js';
 
@@ -5056,6 +5056,76 @@ export function exportGame(state, gameVersion = '', saved = new Date().toISOStri
 // File name for a save: hex-realm-turn-7-2026-11-09.json
 export function saveFileName(state, date = new Date()) {
   return `hex-realm-turn-${state.turn}-${date.toISOString().slice(0, 10)}.json`;
+}
+
+// ---------- save slots ----------
+
+// What a save slot shows about a game, from the player's side only (nothing hidden by the fog of war).
+export function saveSummary(state) {
+  const size = Object.keys(MAP_SIZES).find((k) => MAP_SIZES[k].cols === state.cols && MAP_SIZES[k].rows === state.rows);
+  return {
+    turn: state.turn,
+    winner: state.winner,
+    difficulty: DIFFICULTY[state.difficulty] ? state.difficulty : 'normal',
+    size: size || `${state.cols}x${state.rows}`,
+    faction: Array.isArray(state.factions) && FACTIONS[state.factions[0]] ? state.factions[0] : null,
+    cities: state.cities.filter((c) => c.owner === 0).length,
+    units: state.units.filter((u) => u.owner === 0).length,
+    gold: Math.floor(state.gold[0]),
+  };
+}
+
+// Text kept in a save slot: a save file (exportGame) with the summary added, so the slot list can be shown
+// without validating every game. Loading goes through importGame like a file.
+export function slotRecord(state, gameVersion = '', saved = new Date().toISOString()) {
+  const data = JSON.parse(exportGame(state, gameVersion, saved));
+  data.summary = saveSummary(state);
+  return JSON.stringify(data);
+}
+
+// Reads a slot's text: null when the slot is empty, { error } when it can't be a game,
+// else { saved, gameVersion, summary }. Never throws; a missing or odd summary is worked out from the game.
+export function readSlot(text) {
+  if (text === null || text === undefined || text === '') return null;
+  let data;
+  try { data = JSON.parse(text); } catch { return { error: 'damaged save' }; }
+  if (!data || typeof data !== 'object' || data.format !== SAVE_FORMAT || !data.state || typeof data.state !== 'object') {
+    return { error: 'damaged save' };
+  }
+  let summary = data.summary;
+  const ok = summary && typeof summary === 'object' && Number.isInteger(summary.turn) && summary.turn >= 1
+    && Number.isInteger(summary.cities) && Number.isInteger(summary.units) && Number.isFinite(summary.gold);
+  if (!ok) {
+    try { summary = saveSummary(data.state); } catch { return { error: 'damaged save' }; }
+    if (!Number.isInteger(summary.turn)) return { error: 'damaged save' };
+  }
+  return {
+    saved: typeof data.saved === 'string' ? data.saved : '',
+    gameVersion: typeof data.gameVersion === 'string' ? data.gameVersion : '',
+    summary,
+  };
+}
+
+// Slot label: { title: 'Turn 12 · Hard · Large map', detail: 'Kingdom · 4 cities, 7 units, 23 gold' }.
+// A finished game says 'won' / 'lost' instead of its army.
+export function slotText(info) {
+  if (!info) return { title: 'Empty', detail: '' };
+  if (info.error) return { title: 'Unreadable', detail: 'this slot holds a damaged save' };
+  const s = info.summary;
+  const map = MAP_SIZES[s.size] ? `${MAP_SIZES[s.size].name} map` : `${s.size} map`;
+  const title = `Turn ${s.turn} · ${(DIFFICULTY[s.difficulty] || DIFFICULTY.normal).name} · ${map}`;
+  const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+  const parts = [];
+  if (FACTIONS[s.faction]) parts.push(FACTIONS[s.faction].name);
+  if (s.winner === 0) parts.push('🏆 won');
+  else if (s.winner !== null && s.winner !== undefined) parts.push('lost');
+  else parts.push(`${count(s.cities, 'city', 'cities')}, ${count(s.units, 'unit', 'units')}, ${s.gold} gold`);
+  return { title, detail: parts.join(' · ') };
+}
+
+// Storage key of a save slot (1-based); null for a slot that doesn't exist.
+export function slotKey(slot) {
+  return Number.isInteger(slot) && slot >= 1 && slot <= SAVE_SLOTS.count ? `game123-slot-${slot}` : null;
 }
 
 // Parses a save file. Returns { state } or { error: 'reason in English' }; never throws.

@@ -191,5 +191,8 @@ Check off `[x]` when done. Add new ideas to the end of the relevant phase or to 
 - [x] Gang-up warning (☠ advisor hint): an own unit outside an own city that can still move and that 2+ visible enemies could destroy together next turn where it stands is flagged (the priciest first) – with the way out: a tile in reach out of their reach (✓ badges when selected) or the one where they deal the least, or that fortifying is enough; else cover it or strike first
 - [x] AI evasion: on Normal and Hard an AI unit heading for its goal passes over a tile where 2+ visible player units could destroy it together next turn (the gang-up warning's exposure, among its 4 best tiles; foreign cities always worth it), and after its moves up to 3 units still able to act that stand in such a trap fortify (when that alone saves them) or step back to the warning's refuge; Easy still walks into traps
 
+## Phase 35 – keeping games (own improvements)
+- [x] Save slots: the Saves panel keeps up to 3 games in the browser besides the automatic save – each slot shows turn, difficulty, map size, faction and the player's own cities, units and gold (won/lost for a finished game; nothing the fog hides) with the time it was kept; overwriting a full slot and loading (which replaces the game in progress) need a second press; loading is validated and migrated like a save file
+
 ## Ideas (unordered)
 - Diplomacy with multiple AIs

@@ -3,7 +3,7 @@ import {
   createGame, reachable, attackTargets, moveUnit, attack, buyUnit, endTurn,
   unitAt, cityAt, getUnit, incomeOf, previewAttack, combatBreakdown, combatLines, tileAt, pathTo, nextActiveUnit, cityInfo,
   cloneState, drainEvents, migrateState, logFor, turnReport, reportText, reportIsBad, isUndoableMove, canFortify, fortify, canForceMarch, forceMarch, marchReach, canSentry, sentry, SENTRY_TEXT, animSpeedOf, nextAnimSpeed, activeUnits, territoryOwner, cityResources, unitSummary, planRoute, setOrder, runOrders, cancelOrder, visibleTiles, exploredTiles, build, unitCost, hasBuilding,
-  rankOf, rankMult, buildingCost, inspiredUnits, bountyFor, unitMove, factionOf, riverDefense, givesCover, flankers, zocTiles, threatTiles, enemyReach, reachText, strikePlan, strikeText, carryOutStrikes, carryOutText, exportGame, importGame, saveFileName, parseSeed, restartOptions,
+  rankOf, rankMult, buildingCost, inspiredUnits, bountyFor, unitMove, factionOf, riverDefense, givesCover, flankers, zocTiles, threatTiles, enemyReach, reachText, strikePlan, strikeText, carryOutStrikes, carryOutText, exportGame, importGame, saveFileName, slotRecord, readSlot, slotText, slotKey, parseSeed, restartOptions,
   upgradeOptions, upgradeUnit, canDisband, disbandRefund, disbandUnit, chargeReady, movesAfterAttack, pursuesInto,
   updateSightings, lastSeen, lastSeenAt, lastSeenText, armyOverview, ARMY_STATUS, ruinBelieved,
   canExplore, setExplore, canPillage, pillageKind, pillage, isPillaged, pillageTurnsLeft, canRepair, repair,
@@ -22,7 +22,7 @@ import { SHORTCUTS, keyAction, recruitKey } from './keys.js';
 import { render, canvasSize, pickHex, tileCenter } from './render.js';
 import { key, neighbors } from './hex.js';
 import {
-  UNIT_TYPES, TERRAIN, PLAYERS, DIFFICULTY, BUILDINGS, RANKS, FACTIONS, MAP_SIZES, RIVER, HAPPENINGS, FORTIFY, FORCED_MARCH, TERRITORY, ECONOMY, RESOURCES, HIGH_GROUND, CHARGE, INSPIRE, RUINS, PILLAGE, REPAIR, ROADWORK, TIMBER, PLANTING, FARMS, STOCKADE, BEACON, SENTRY, FOCUS, LEVY, PERKS, SEASONS, LEDGER, OUTLOOK, BREACH, OVERWATCH, COVER,
+  UNIT_TYPES, TERRAIN, PLAYERS, DIFFICULTY, BUILDINGS, RANKS, FACTIONS, MAP_SIZES, RIVER, HAPPENINGS, FORTIFY, FORCED_MARCH, TERRITORY, ECONOMY, RESOURCES, HIGH_GROUND, CHARGE, INSPIRE, RUINS, PILLAGE, REPAIR, ROADWORK, TIMBER, PLANTING, FARMS, STOCKADE, BEACON, SENTRY, FOCUS, LEVY, PERKS, SEASONS, LEDGER, OUTLOOK, BREACH, OVERWATCH, COVER, SAVE_SLOTS,
 } from './rules.js';
 
 const SAVE_KEY = 'game123-save';
@@ -1443,6 +1443,79 @@ $('file-input').addEventListener('change', async (ev) => {
   if (file.size > 5e6) { $('file-panel').open = true; fileStatus('The file is too big for a saved game.', false); return; }
   loadFromText(await file.text());
 });
+
+// ---------- save slots ----------
+// Each slot keeps a whole game (slotRecord) under its own storage key. Overwriting a full slot and loading
+// (which replaces the game in progress) need a second press, like the end-turn reminder.
+let armedSlot = null; // { slot, act } waiting for the confirming press
+let armedTimer = null;
+
+function readSlotText(slot) {
+  try { return localStorage.getItem(slotKey(slot)); } catch { return null; }
+}
+
+function renderSlots() {
+  const list = $('slots');
+  list.innerHTML = '';
+  for (let slot = 1; slot <= SAVE_SLOTS.count; slot++) {
+    const info = readSlot(readSlotText(slot));
+    const { title, detail } = slotText(info);
+    const when = info && info.saved && !info.error ? new Date(info.saved) : null;
+    const date = when && !Number.isNaN(when.getTime())
+      ? when.toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
+    const li = document.createElement('li');
+    li.dataset.slot = slot;
+    if (!info) li.className = 'empty';
+    const armed = (act) => armedSlot && armedSlot.slot === slot && armedSlot.act === act;
+    li.innerHTML = `<div class="slot-text"><b>${slot}.</b> ${esc(title)}`
+      + `<small>${esc([detail, date && `saved ${date}`].filter(Boolean).join(' · ')) || 'nothing saved here yet'}</small></div>`
+      + `<button class="secondary${armed('save') ? ' armed' : ''}" data-act="save" title="Keep the current game in slot ${slot}">`
+      + `${armed('save') ? 'Overwrite?' : '💾 Keep'}</button>`
+      + `<button class="secondary${armed('load') ? ' armed' : ''}" data-act="load" title="Go back to the game in slot ${slot}"`
+      + `${info && !info.error ? '' : ' disabled'}>${armed('load') ? 'Load?' : '📂 Load'}</button>`;
+    list.appendChild(li);
+  }
+}
+
+function armSlot(slot, act) {
+  armedSlot = { slot, act };
+  clearTimeout(armedTimer);
+  armedTimer = setTimeout(() => { armedSlot = null; renderSlots(); }, 4000);
+}
+
+function slotAction(slot, act) {
+  if (busy()) return;
+  const info = readSlot(readSlotText(slot));
+  const confirmed = armedSlot && armedSlot.slot === slot && armedSlot.act === act;
+  if (act === 'save') {
+    if (info && !confirmed) { armSlot(slot, act); fileStatus(`Slot ${slot} holds a game – press again to overwrite it.`, true); renderSlots(); return; }
+    try {
+      localStorage.setItem(slotKey(slot), slotRecord(state, GAME_VERSION));
+      fileStatus(`Kept in slot ${slot}: turn ${state.turn}`, true);
+    } catch {
+      fileStatus('Could not keep the game: the browser storage is full or turned off.', false);
+    }
+  } else if (act === 'load' && info && !info.error) {
+    if (!confirmed) {
+      armSlot(slot, act);
+      fileStatus(`Press again to load slot ${slot} – the game in progress is replaced (keep it in another slot first).`, true);
+      renderSlots();
+      return;
+    }
+    if (loadFromText(readSlotText(slot))) fileStatus(`Loaded slot ${slot}: turn ${state.turn}`, true);
+  }
+  armedSlot = null;
+  clearTimeout(armedTimer);
+  renderSlots();
+}
+
+$('slots').addEventListener('click', (ev) => {
+  const btn = ev.target.closest('button[data-act]');
+  if (!btn || btn.disabled) return;
+  slotAction(Number(btn.closest('li').dataset.slot), btn.dataset.act);
+});
+$('file-panel').addEventListener('toggle', () => { if ($('file-panel').open) renderSlots(); });
+renderSlots();
 
 // sound: unlock AudioContext on the first gesture, plus the header toggle
 window.addEventListener('pointerdown', () => sound.unlock(), { once: true });
