@@ -2112,6 +2112,27 @@ try {
   await page.keyboard.press('u');
   await page.keyboard.press('u');
   if ((await page.evaluate(() => window.__game.getState().gold[0])) !== startGold) throw new Error('restart turn: U did not restart the turn');
+
+  // earlier turns: the start of turn 1 is listed (newest first, the turn in progress is not); the first press
+  // on Back only arms, the second goes back to turn 1 and the list is empty again; after another turn it shows up
+  const historyRows = () => page.$$eval('#history li', (lis) => lis.map((li) => li.textContent));
+  const rows = await historyRows();
+  if (rows.length !== 1 || !rows[0].includes('Turn 1 · 1 turn ago') || await page.isHidden('#history-box')) {
+    throw new Error(`earlier turns: list ${JSON.stringify(rows)}`);
+  }
+  await page.click('#history button[data-act="rewind"]');
+  if ((await page.evaluate(() => window.__game.getState().turn)) !== 2) throw new Error('earlier turns: the first press already went back');
+  if ((await page.textContent('#history button[data-act="rewind"]')) !== 'Go back?') throw new Error('earlier turns: Back is not asking for confirmation');
+  await page.click('#history button[data-act="rewind"]');
+  const rewound = await page.evaluate(() => ({ turn: window.__game.getState().turn, status: document.getElementById('file-status').textContent,
+    hidden: document.getElementById('history-box').hidden }));
+  if (rewound.turn !== 1 || !rewound.status.includes('Back at the start of turn 1') || !rewound.hidden) {
+    throw new Error(`earlier turns: going back ${JSON.stringify(rewound)}`);
+  }
+  await page.evaluate(() => window.__game.endTurn());
+  await page.waitForFunction(() => !window.__game.isBusy(), null, { timeout: 15000 });
+  const laterRows = await historyRows();
+  if (laterRows.length !== 1 || !laterRows[0].includes("Turn 1 ·")) throw new Error(`earlier turns: after the next turn ${JSON.stringify(laterRows)}`);
   await page.evaluate(() => { window.__game.getState().gold[0] += 2; window.__game.refresh(); });
   await page.setViewportSize({ width: 390, height: 844 });
   await page.evaluate(() => document.getElementById('file-panel').scrollIntoView());

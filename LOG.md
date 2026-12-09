@@ -2,6 +2,16 @@
 
 Newest entry on top. Format: date – what was done – test status – questions for Vladimír.
 
+## 2026-12-09 – Earlier turns (v0.82.0)
+- **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.82.0) is ahead of `main` (v0.37.0) – please merge it.
+- Starting state green (195 logic tests + smoke).
+- Phase 35 (keeping games), third own improvement. Restart turn only goes back to the start of the turn in progress; a battle lost two turns ago, or a defeat, could only be undone with a slot kept beforehand.
+- `TURN_HISTORY` in `rules.js` (`count` 5). In `game.js`: `turnHistory(list, state, version, saved)` (pure; called whenever a turn checkpoint is taken – drops entries of another game, damaged ones and ones of this or a later turn, i.e. a branch the player went back from, adds the current turn as a slot record, keeps the last 5; nothing recorded on the AI's turn or after the game), `historyEntries` (newest first; while the game runs only earlier turns, after the game every kept turn), `rewindCheck` → `{ state }` (through `importGame`) or `{ reason }`, `historyText`. The same-game test of `restartCheck` is now a shared `sameGame` helper (no behaviour change).
+- UI (`main.js`): the list lives in localStorage (`game123-history`, a JSON array; a full storage drops the oldest entries first). "Earlier turns – how they began" in the Saves panel above the slots, hidden when empty: "Turn 5 · 3 turns ago / 4 cities, 7 units, 23 gold" and "⟲ Back"; first press arms ("Go back?", 4 s, status line explains), second replaces the game (shared `adoptState` with file/slot loading, which also takes a new checkpoint). Help text updated. The list is rebuilt only on panel open, turn start and a rewind (not on every redraw, so clicks aren't lost).
+- No state structure change (`state.version` stays 43), no rule or AI change.
+- Tests: +1 logic (rolling limit and order, purity, entries/texts, exact state on going back and a fresh copy, branch dropped after going back, AI turn, turn in progress, another game, damaged text, a new game on the same map starts fresh, junk dropped, after a defeat). Smoke test: after a turn the start of turn 1 is listed, the first press only arms, the second goes back and empties the list, the next turn lists it again (`artifacts/screenshot-file.png`).
+- Status: `npm run check` green (196 logic tests + smoke).
+
 ## 2026-12-09 – Restart turn (v0.81.0)
 - **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.81.0) is ahead of `main` (v0.37.0) – please merge it.
 - Starting state green (194 logic tests + smoke).

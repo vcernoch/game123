@@ -231,6 +231,10 @@ export const HAPPENINGS = {
 // the browser (each a full save, like a file) and go back to any of them later.
 export const SAVE_SLOTS = { count: 3 };
 
+// Turn history: the browser also keeps how this many of the player's last turns began (rolling), so the player can
+// go back further than the turn in progress – before a battle that went wrong, or after a defeat.
+export const TURN_HISTORY = { count: 5 };
+
 // Map sizes for the new game dialog.
 export const MAP_SIZES = {
   small:  { name: 'Small',  cols: 10, rows: 8,  neutralCities: 2, desc: 'quick game' },

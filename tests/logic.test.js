@@ -7,7 +7,7 @@ import {
   visibleTiles, exploredTiles, build, unitCost, rankOf, stepCost, getUnit,
   buildingCost, unitMove, factionOf, armyPower, riverBetween, riverDefense, flankers, flankBonus, highGroundBonus, chargeBonus, chargeReady, movesSpent,
   rollHappening, applyHappening, cityIncome, logFor, isUndoableMove, canFortify, fortify, activeUnits, territoryMap, territoryOwner, planRoute, setOrder, runOrders, cancelOrder, cityHeal, citySight, cityResources, unitSummary, zocTiles,
-  exportGame, importGame, saveFileName, saveSummary, slotRecord, readSlot, slotText, slotKey, turnCheckpoint, restartCheck, restartText, stateProblem, SAVE_FORMAT, threatTiles, parseSeed, restartOptions, MAX_SEED,
+  exportGame, importGame, saveFileName, saveSummary, slotRecord, readSlot, slotText, slotKey, turnCheckpoint, restartCheck, restartText, turnHistory, historyEntries, rewindCheck, historyText, stateProblem, SAVE_FORMAT, threatTiles, parseSeed, restartOptions, MAX_SEED,
   upgradeOptions, upgradeUnit, upgradeCost, canDisband, disbandRefund, disbandUnit,
   turnReport, reportText, reportIsBad, updateSightings, lastSeen, lastSeenAt, lastSeenText,
   armyOverview, unitStatus, unitWhere, ARMY_STATUS, ruinBelieved, ruinKind, exploreRuin,
@@ -9617,7 +9617,7 @@ test('AI evasion: an AI unit the player could destroy together steps back or for
   assert.equal(safeChoice(s, mine, [{ k: key(town.q, town.r), q: town.q, r: town.r }, safe], new Map([[key(town.q, town.r), 3]]), know(s, 1)).q, town.q);
 });
 
-import { SAVE_SLOTS } from '../src/rules.js';
+import { SAVE_SLOTS, TURN_HISTORY } from '../src/rules.js';
 
 test('save slots: summary from the player side, record loads like a file, damaged and empty slots', () => {
   const s = createGame({ seed: 21, size: 'large', difficulty: 'hard', faction: 'horde' });
@@ -9736,4 +9736,81 @@ test('restart turn: the checkpoint of how the turn began brings the board back; 
   // the U key
   assert.deepEqual(keyAction('u', false), { type: 'restart' });
   assert.deepEqual(keyAction('U', true), { type: 'restart' });
+});
+
+test('turn history: how the last turns began is kept per game, newest wins, and the player can go back to one', () => {
+  const s = createGame({ seed: 8 });
+  let list = [];
+  const states = {};
+  // record the start of each own turn, like the UI does when control returns to the player
+  for (let i = 0; i < TURN_HISTORY.count + 2 && s.winner === null; i++) {
+    drainEvents(s);
+    const before = JSON.stringify(list);
+    const copy = JSON.stringify(s);
+    list = turnHistory(JSON.parse(before), s, '1.2.3', `2026-12-0${(i % 9) + 1}T10:00:00.000Z`);
+    assert.equal(JSON.stringify(s), copy, 'turnHistory is pure (state)');
+    states[s.turn] = copy;
+    for (let half = 0; half < 2 && s.winner === null; half++) { runAITurn(s); endTurn(s); }
+  }
+  assert.equal(s.winner, null);
+  assert.equal(s.current, 0);
+  assert.equal(list.length, TURN_HISTORY.count, 'rolling: only the last turns are kept');
+  const turns = list.map((t) => JSON.parse(t).state.turn);
+  assert.deepEqual(turns, [...turns].sort((a, b) => a - b), 'oldest first');
+  assert.equal(turns.at(-1), s.turn - 1);
+  assert.equal(JSON.parse(list[0]).gameVersion, '1.2.3');
+
+  // entries: newest first, only earlier turns while the game runs
+  const entries = historyEntries(list, s);
+  assert.deepEqual(entries.map((e) => e.turn), [...turns].reverse());
+  assert.equal(entries[0].info.summary.turn, s.turn - 1);
+  assert.deepEqual(historyText(entries[0], s.turn).title, `Turn ${s.turn - 1} · 1 turn ago`);
+  assert.match(historyText(entries[1], s.turn).title, /^Turn \d+ · 2 turns ago$/);
+  assert.match(historyText(entries[0], s.turn).detail, /^\d+ (city|cities), \d+ units?, \d+ gold$/);
+  assert.equal(historyText({ turn: 4, info: { summary: { cities: 1, units: 1, gold: 0 } } }, 4).detail, '1 city, 1 unit, 0 gold');
+  assert.equal(historyText({ turn: 4, info: { summary: { cities: 1, units: 1, gold: 0 } } }, 4).title, 'Turn 4 · the final turn');
+
+  // going back: exactly the state that turn began with, a fresh copy
+  const target = entries[2];
+  const back = rewindCheck(list[target.index], s);
+  assert.ok(back.state, back.reason);
+  assert.equal(JSON.stringify({ ...back.state, events: [] }), JSON.stringify({ ...JSON.parse(states[target.turn]), events: [] }));
+  assert.notEqual(rewindCheck(list[target.index], s).state, back.state);
+  // recording the turn gone back to drops it and everything later (the abandoned branch), then adds it again
+  const after = turnHistory(list, back.state, '1.2.3');
+  assert.deepEqual(after.map((t) => JSON.parse(t).state.turn), turns.filter((t) => t <= target.turn));
+  assert.deepEqual(historyEntries(after, back.state).map((e) => e.turn), turns.filter((t) => t < target.turn).reverse());
+
+  // refused: the AI's turn, the turn in progress, another game, damaged text
+  const aiTurn = JSON.parse(JSON.stringify(s));
+  aiTurn.current = 1;
+  assert.deepEqual(rewindCheck(list[0], aiTurn), { reason: 'wait for your turn' });
+  assert.deepEqual(turnHistory(list, aiTurn), list, 'nothing is recorded on the AI turn');
+  const now = turnHistory(list, s);
+  assert.equal(JSON.parse(now.at(-1)).state.turn, s.turn);
+  assert.deepEqual(rewindCheck(now.at(-1), s), { reason: 'not an earlier turn' });
+  assert.ok(!historyEntries(now, s).some((e) => e.turn === s.turn), 'the turn in progress is the restart button\'s job');
+  const other = createGame({ seed: 9 });
+  other.turn = s.turn;
+  assert.deepEqual(rewindCheck(list[0], other), { reason: 'this turn belongs to another game' });
+  assert.deepEqual(historyEntries(list, other), []);
+  assert.deepEqual(rewindCheck('{"oops"', s), { reason: 'the kept turn is damaged' });
+  assert.deepEqual(rewindCheck(undefined, s), { reason: 'the kept turn is damaged' });
+  // a new game (even on the same map) starts a fresh history; junk in the list is dropped
+  const fresh = createGame({ seed: 8 });
+  const restarted = turnHistory([...list, 'junk', 42, '{"format":"hex-realm-save"}'], fresh);
+  assert.equal(restarted.length, 1);
+  assert.equal(JSON.parse(restarted[0]).state.turn, 1);
+  assert.deepEqual(turnHistory('nonsense', fresh).length, 1);
+  assert.deepEqual(historyEntries(null, s), []);
+
+  // after the game every kept turn can be gone back to, and nothing new is recorded
+  const over = JSON.parse(JSON.stringify(s));
+  over.winner = 1;
+  over.turn = turns.at(-1);
+  assert.deepEqual(turnHistory(list, over), list);
+  assert.deepEqual(historyEntries(list, over).map((e) => e.turn), [...turns].reverse());
+  const lastBack = rewindCheck(list.at(-1), over);
+  assert.ok(lastBack.state, lastBack.reason);
+  assert.equal(lastBack.state.winner, null);
 });

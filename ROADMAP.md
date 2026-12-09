@@ -194,6 +194,7 @@ Check off `[x]` when done. Add new ideas to the end of the relevant phase or to 
 ## Phase 35 – keeping games (own improvements)
 - [x] Save slots: the Saves panel keeps up to 3 games in the browser besides the automatic save – each slot shows turn, difficulty, map size, faction and the player's own cities, units and gold (won/lost for a finished game; nothing the fog hides) with the time it was kept; overwriting a full slot and loading (which replaces the game in progress) need a second press; loading is validated and migrated like a save file
 - [x] Restart turn (⟲ / U): the state at the start of the player's turn (or when a game is started or loaded) is kept in the browser; a button in the Saves panel – pressed twice – puts the board back to it so the whole turn can be played again; stale checkpoints (another game or turn), the AI's turn and a finished game are refused, the checkpoint survives a page reload
+- [x] Earlier turns: the browser keeps how the player's last 5 turns of the game in progress began (rolling, dropped for another game or a branch the player went back from); the Saves panel lists them newest first with cities, units and gold, and "⟲ Back" – pressed twice – goes back to one, also after a defeat
 
 ## Ideas (unordered)
 - Diplomacy with multiple AIs

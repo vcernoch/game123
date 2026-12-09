@@ -4,7 +4,7 @@ import { generateMap, hasRiverEdge } from './map.js';
 import {
   TERRAIN, UNIT_TYPES, PLAYERS, ECONOMY, VISION, DIFFICULTY, BUILDINGS, BUILDING_EFFECTS, RANKS, XP, ROAD_COST, RIVER, FLANK, HIGH_GROUND, CHARGE, SKIRMISH, PURSUIT, INSPIRE,
   FACTIONS, NO_FACTION, MAP_SIZES, HAPPENINGS, FORTIFY, TERRITORY, RESOURCES,
-  UPGRADES, UPGRADE, DISBAND, SIGHTINGS, RUINS, EXPLORE, PILLAGE, SACK, BOUNTY, REPAIR, ROADWORK, TIMBER, PLANTING, FARMS, SENTRY, VOLLEY, FORCED_MARCH, ANIM_SPEEDS, HEROES, MILESTONES, ADVISOR, COMBAT, GROWTH, TRADE, UNREST, FOCUS, LEVY, PERKS, SEASONS, LEDGER, OUTLOOK, EXPOSURE, HEAL_FORECAST, REST_SPOT, SIEGE, BREACH, STOCKADE, BEACON, OVERWATCH, COVER, STRIKES, SAVE_SLOTS,
+  UPGRADES, UPGRADE, DISBAND, SIGHTINGS, RUINS, EXPLORE, PILLAGE, SACK, BOUNTY, REPAIR, ROADWORK, TIMBER, PLANTING, FARMS, SENTRY, VOLLEY, FORCED_MARCH, ANIM_SPEEDS, HEROES, MILESTONES, ADVISOR, COMBAT, GROWTH, TRADE, UNREST, FOCUS, LEVY, PERKS, SEASONS, LEDGER, OUTLOOK, EXPOSURE, HEAL_FORECAST, REST_SPOT, SIEGE, BREACH, STOCKADE, BEACON, OVERWATCH, COVER, STRIKES, SAVE_SLOTS, TURN_HISTORY,
 } from './rules.js';
 import { createRng } from './rng.js';
 
@@ -5173,14 +5173,82 @@ export function restartCheck(text, state) {
   const { state: kept, error } = importGame(text);
   if (error) return { reason: 'the kept turn is damaged' };
   // the same game (map, difficulty, factions) at the same turn – a checkpoint of another game or turn is stale
-  const sameGame = kept.seed === state.seed && kept.difficulty === state.difficulty
-    && Object.keys(kept.tiles).length === Object.keys(state.tiles).length
-    && JSON.stringify(kept.factions) === JSON.stringify(state.factions);
-  if (!sameGame || kept.turn !== state.turn || kept.current !== 0 || kept.winner !== null) {
+  if (!sameGame(kept, state) || kept.turn !== state.turn || kept.current !== 0 || kept.winner !== null) {
     return { reason: 'nothing kept for this turn' };
   }
   if (exportGame(kept, '', '') === exportGame(state, '', '')) return { reason: 'nothing to take back yet' };
   return { state: kept };
+}
+
+// Two states of the same game: the same map (seed and size), difficulty and factions.
+function sameGame(a, b) {
+  return !!a && !!b && a.seed === b.seed && a.difficulty === b.difficulty
+    && !!a.tiles && !!b.tiles && Object.keys(a.tiles).length === Object.keys(b.tiles).length
+    && JSON.stringify(a.factions) === JSON.stringify(b.factions);
+}
+
+// ---------- turn history ----------
+// A rolling list of how the player's last turns began (slot records, oldest first), kept in the browser.
+// turnHistory is called whenever a turn checkpoint is taken; entries of another game, damaged ones and
+// ones from this or a later turn (a branch the player went back from) are dropped. Pure.
+function historyState(text) {
+  if (typeof text !== 'string') return null;
+  let data;
+  try { data = JSON.parse(text); } catch { return null; }
+  if (!data || data.format !== SAVE_FORMAT || !data.state || typeof data.state !== 'object' || !Number.isInteger(data.state.turn)) return null;
+  return data.state;
+}
+
+export function turnHistory(list, state, gameVersion = '', saved = new Date().toISOString()) {
+  const texts = Array.isArray(list) ? list.filter((t) => typeof t === 'string') : [];
+  if (!state || state.current !== 0 || state.winner !== null) return texts;
+  const kept = texts.filter((t) => {
+    const s = historyState(t);
+    return s && sameGame(s, state) && s.turn < state.turn;
+  });
+  kept.push(slotRecord(state, gameVersion, saved));
+  return kept.slice(-TURN_HISTORY.count);
+}
+
+// Entries the player can go back to, newest first: { index, turn, info } (info = readSlot). While the game
+// runs only earlier turns are offered (the turn in progress is the restart button's job); after the game
+// every kept turn is.
+export function historyEntries(list, state) {
+  if (!state || !Array.isArray(list)) return [];
+  const over = state.winner !== null;
+  const out = [];
+  list.forEach((text, index) => {
+    const s = historyState(text);
+    if (!s || !sameGame(s, state) || !(over ? s.turn <= state.turn : s.turn < state.turn)) return;
+    const info = readSlot(text);
+    if (info && !info.error) out.push({ index, turn: s.turn, info });
+  });
+  return out.sort((a, b) => b.turn - a.turn || b.index - a.index);
+}
+
+// Checks a history entry against the game in progress: { state } (a fresh copy) or { reason }; never throws.
+export function rewindCheck(text, state) {
+  if (!state) return { reason: 'no game' };
+  if (state.winner === null && state.current !== 0) return { reason: 'wait for your turn' };
+  const kept = historyState(text);
+  if (!kept) return { reason: 'the kept turn is damaged' };
+  if (!sameGame(kept, state)) return { reason: 'this turn belongs to another game' };
+  if (state.winner === null ? kept.turn >= state.turn : kept.turn > state.turn) return { reason: 'not an earlier turn' };
+  const { state: back, error } = importGame(text);
+  if (error) return { reason: 'the kept turn is damaged' };
+  return { state: back };
+}
+
+// Row label of a history entry: { title: 'Turn 5 · 3 turns ago', detail: '4 cities, 7 units, 23 gold' }.
+export function historyText(entry, currentTurn) {
+  const ago = currentTurn - entry.turn;
+  const when = ago <= 0 ? 'the final turn' : ago === 1 ? '1 turn ago' : `${ago} turns ago`;
+  const s = entry.info.summary;
+  const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+  return {
+    title: `Turn ${entry.turn} · ${when}`,
+    detail: `${count(s.cities, 'city', 'cities')}, ${count(s.units, 'unit', 'units')}, ${s.gold} gold`,
+  };
 }
 
 // Button label and tooltip for the restart (check = restartCheck result, armed = waiting for the second press).

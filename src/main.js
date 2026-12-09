@@ -3,7 +3,7 @@ import {
   createGame, reachable, attackTargets, moveUnit, attack, buyUnit, endTurn,
   unitAt, cityAt, getUnit, incomeOf, previewAttack, combatBreakdown, combatLines, tileAt, pathTo, nextActiveUnit, cityInfo,
   cloneState, drainEvents, migrateState, logFor, turnReport, reportText, reportIsBad, isUndoableMove, canFortify, fortify, canForceMarch, forceMarch, marchReach, canSentry, sentry, SENTRY_TEXT, animSpeedOf, nextAnimSpeed, activeUnits, territoryOwner, cityResources, unitSummary, planRoute, setOrder, runOrders, cancelOrder, visibleTiles, exploredTiles, build, unitCost, hasBuilding,
-  rankOf, rankMult, buildingCost, inspiredUnits, bountyFor, unitMove, factionOf, riverDefense, givesCover, flankers, zocTiles, threatTiles, enemyReach, reachText, strikePlan, strikeText, carryOutStrikes, carryOutText, exportGame, importGame, saveFileName, slotRecord, readSlot, slotText, slotKey, turnCheckpoint, restartCheck, restartText, parseSeed, restartOptions,
+  rankOf, rankMult, buildingCost, inspiredUnits, bountyFor, unitMove, factionOf, riverDefense, givesCover, flankers, zocTiles, threatTiles, enemyReach, reachText, strikePlan, strikeText, carryOutStrikes, carryOutText, exportGame, importGame, saveFileName, slotRecord, readSlot, slotText, slotKey, turnCheckpoint, restartCheck, restartText, turnHistory, historyEntries, rewindCheck, historyText, parseSeed, restartOptions,
   upgradeOptions, upgradeUnit, canDisband, disbandRefund, disbandUnit, chargeReady, movesAfterAttack, pursuesInto,
   updateSightings, lastSeen, lastSeenAt, lastSeenText, armyOverview, ARMY_STATUS, ruinBelieved,
   canExplore, setExplore, canPillage, pillageKind, pillage, isPillaged, pillageTurnsLeft, canRepair, repair,
@@ -28,6 +28,7 @@ import {
 const SAVE_KEY = 'game123-save';
 const PREFS_KEY = 'game123-prefs';
 const TURN_KEY = 'game123-turnstart'; // checkpoint of how the player's current turn began
+const HISTORY_KEY = 'game123-history'; // how the last few own turns began (turnHistory)
 const canvas = document.getElementById('board');
 const ctx = canvas.getContext('2d');
 const $ = (id) => document.getElementById(id);
@@ -1426,6 +1427,13 @@ function loadFromText(text) {
     fileStatus(error, false);
     return false;
   }
+  adoptState(loaded);
+  fileStatus(`Loaded: turn ${state.turn}`, true);
+  return true;
+}
+
+// Replaces the game in progress with a loaded one (file, slot or an earlier turn).
+function adoptState(loaded) {
   state = loaded;
   updateSightings(state, 0);
   keepTurnStart(); // a restart goes back to the moment the game was loaded
@@ -1438,8 +1446,6 @@ function loadFromText(text) {
   save();
   resize();
   draw();
-  fileStatus(`Loaded: turn ${state.turn}`, true);
-  return true;
 }
 
 $('save-file').addEventListener('click', saveToFile);
@@ -1522,7 +1528,12 @@ $('slots').addEventListener('click', (ev) => {
   if (!btn || btn.disabled) return;
   slotAction(Number(btn.closest('li').dataset.slot), btn.dataset.act);
 });
-$('file-panel').addEventListener('toggle', () => { if ($('file-panel').open) { renderSlots(); renderRestart(); } });
+$('file-panel').addEventListener('toggle', () => { if ($('file-panel').open) { renderSlots(); renderRestart(); renderHistory(); } });
+$('history').addEventListener('click', (ev) => {
+  const btn = ev.target.closest('button[data-act="rewind"]');
+  if (!btn || btn.disabled) return;
+  rewindTo(Number(btn.closest('li').dataset.index));
+});
 $('restart-turn').addEventListener('click', restartTurn);
 renderSlots();
 
@@ -1968,6 +1979,86 @@ function keepTurnStart() {
     if (turnStart) localStorage.setItem(TURN_KEY, turnStart);
     else localStorage.removeItem(TURN_KEY);
   } catch { /* no storage: the checkpoint lives in memory only */ }
+  keepHistory();
+  renderHistory();
+}
+
+// ---------- earlier turns ----------
+// The browser keeps how the last few own turns began (turnHistory); the Saves panel lists them and a second
+// press on "Back" goes back to one. A full storage drops the oldest entries first.
+let historyArmed = null; // index of the entry waiting for the confirming press
+let historyTimer = null;
+
+let historyList = null; // in-memory copy of the stored list
+let historyShown = null; // { list, key, entries } – the panel is redrawn often, the entries only change with the game
+
+function readHistory() {
+  if (historyList) return historyList;
+  try {
+    const list = JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]');
+    historyList = Array.isArray(list) ? list : [];
+  } catch { historyList = []; }
+  return historyList;
+}
+
+function keepHistory() {
+  let list = turnHistory(readHistory(), state, GAME_VERSION);
+  historyList = list;
+  while (list.length) {
+    try { localStorage.setItem(HISTORY_KEY, JSON.stringify(list)); return; } catch { list = list.slice(1); historyList = list; }
+  }
+  try { localStorage.removeItem(HISTORY_KEY); } catch { /* no storage */ }
+}
+
+function currentHistory() {
+  const list = readHistory();
+  const key = `${state.seed}|${state.turn}|${state.winner}|${state.current}|${state.difficulty}`;
+  if (!historyShown || historyShown.list !== list || historyShown.key !== key) {
+    historyShown = { list, key, entries: historyEntries(list, state) };
+  }
+  return historyShown.entries;
+}
+
+function renderHistory() {
+  if (!$('file-panel').open) return;
+  const entries = currentHistory();
+  $('history-box').hidden = !entries.length;
+  const list = $('history');
+  list.innerHTML = '';
+  for (const e of entries) {
+    const { title, detail } = historyText(e, state.turn);
+    const armed = historyArmed === e.index;
+    const li = document.createElement('li');
+    li.dataset.index = e.index;
+    li.innerHTML = `<div class="slot-text">${esc(title)}<small>${esc(detail)}</small></div>`
+      + `<button class="secondary${armed ? ' armed' : ''}" data-act="rewind" title="Go back to how turn ${e.turn} began – everything after it is taken back"`
+      + `>${armed ? 'Go back?' : '⟲ Back'}</button>`;
+    list.appendChild(li);
+  }
+}
+
+function rewindTo(index) {
+  if (busy()) return;
+  const text = readHistory()[index];
+  const check = rewindCheck(text, state);
+  if (!check.state) { historyArmed = null; fileStatus(`Can't go back: ${check.reason}`, false); renderHistory(); return; }
+  if (historyArmed !== index) {
+    historyArmed = index;
+    clearTimeout(historyTimer);
+    historyTimer = setTimeout(() => { historyArmed = null; renderHistory(); }, 4000);
+    fileStatus(`Press again to go back to turn ${check.state.turn} – everything after it is taken back (keep the game in a slot first).`, true);
+    sound.play('click');
+    renderHistory();
+    return;
+  }
+  historyArmed = null;
+  clearTimeout(historyTimer);
+  disarmEndTurn();
+  adoptState(check.state);
+  sound.play('click');
+  fileStatus(`Back at the start of turn ${state.turn}.`, true);
+  renderHistory();
+  renderRestart();
 }
 
 function disarmRestart() {
