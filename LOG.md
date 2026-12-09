@@ -2,6 +2,17 @@
 
 Newest entry on top. Format: date – what was done – test status – questions for Vladimír.
 
+## 2026-12-09 – Restart turn (v0.81.0)
+- **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.81.0) is ahead of `main` (v0.37.0) – please merge it.
+- Starting state green (194 logic tests + smoke).
+- Phase 35 (keeping games), second own improvement. Undo (Z) only takes back a single move that revealed nothing; a turn that went wrong (a bad attack order, a wasted recruit) could only be fixed by keeping a slot before every turn. The game has no dice and the enemy's turn has already happened, so going back to the start of one's own turn only takes back the player's own decisions.
+- In `game.js`: `turnCheckpoint(state, version)` (a save file of the state, null on the AI's turn or after the game), `restartCheck(text, state)` → `{ state }` (a fresh copy, loaded through `importGame`) or `{ reason }` – game over, not your turn, nothing kept, damaged, a checkpoint of another game (seed, difficulty, map size, factions) or turn, or nothing changed yet; `restartText` for the button.
+- UI (`main.js`): the checkpoint is taken when control returns to the player after the AI's turn and move orders, when a game starts and when a game or slot is loaded (then a restart goes back to the loading moment); it is mirrored in localStorage (`game123-turnstart`), so it survives a reload – on page load a stale one is replaced by the current state. "⟲ Restart turn N" at the top of the Saves panel (disabled with the reason as tooltip), first press arms ("Restart? Press again", 4 s), second restores, clears undo and selection and says so in the status line. Key U (opens the Saves panel on the first press). Help text and `?` overlay updated. The button state is only worked out while the panel is open (~2 ms on a large map).
+- No state structure change (`state.version` stays 43), no rule or AI change.
+- Test adjusted (not weakened): the shortcut test used `u` as its example of an unbound key; U is now bound (every letter has a job now), so the example is `;` and `u` joins the "claimed exactly once" list.
+- Tests: +1 logic (checkpoint is pure and carries the version; unchanged turn refused; after a move and spending the restored state is exactly the turn start, a fresh copy each time; no/empty/damaged checkpoint, another turn, another map, another difficulty, the AI's turn, game over; texts; U key). Smoke test: disabled before any change, first press arms without restoring, second restores with status line, U twice restores (`artifacts/screenshot-file.png`).
+- Status: `npm run check` green (195 logic tests + smoke).
+
 ## 2026-12-08 – Save slots (v0.80.0)
 - **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.80.0) is ahead of `main` (v0.37.0) – please merge it.
 - Starting state green (193 logic tests + smoke).

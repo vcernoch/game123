@@ -2089,6 +2089,30 @@ try {
   if (!(await page.textContent('#slots li[data-slot="1"]')).includes('Turn 9 ·')) throw new Error('save slots: not overwritten on the second press');
   await page.evaluate((t) => { window.__game.getState().turn = t; }, before.turn);
   await page.click(slotBtn(2, 'save'));
+
+  // restart turn: after the AI's turn the checkpoint is kept; nothing done → disabled; after a change the
+  // first press only arms, the second brings the board back; U does the same from the keyboard
+  await page.evaluate(() => { window.__game.newGame(60, { fog: false }); window.__game.endTurn(); });
+  await page.waitForFunction(() => !window.__game.isBusy(), null, { timeout: 15000 });
+  await page.evaluate(() => { document.getElementById('file-panel').open = false; document.getElementById('file-panel').open = true; });
+  const startGold = await page.evaluate(() => window.__game.getState().gold[0]);
+  if (!(await page.isDisabled('#restart-turn'))) throw new Error('restart turn: enabled before anything was done');
+  await page.evaluate(() => { window.__game.getState().gold[0] += 7; window.__game.refresh(); });
+  if (await page.isDisabled('#restart-turn')) throw new Error('restart turn: disabled after a change');
+  await page.click('#restart-turn');
+  const armedRestart = await page.evaluate(() => ({ gold: window.__game.getState().gold[0], label: document.getElementById('restart-turn').textContent }));
+  if (armedRestart.gold !== startGold + 7 || !armedRestart.label.includes('Press again')) throw new Error(`restart turn: first press ${JSON.stringify(armedRestart)}`);
+  await page.click('#restart-turn');
+  const restarted = await page.evaluate(() => ({ gold: window.__game.getState().gold[0], status: document.getElementById('file-status').textContent,
+    disabled: document.getElementById('restart-turn').disabled }));
+  if (restarted.gold !== startGold || !restarted.status.includes('restarted') || !restarted.disabled) {
+    throw new Error(`restart turn: second press ${JSON.stringify(restarted)}`);
+  }
+  await page.evaluate(() => { window.__game.getState().gold[0] += 3; window.__game.refresh(); });
+  await page.keyboard.press('u');
+  await page.keyboard.press('u');
+  if ((await page.evaluate(() => window.__game.getState().gold[0])) !== startGold) throw new Error('restart turn: U did not restart the turn');
+  await page.evaluate(() => { window.__game.getState().gold[0] += 2; window.__game.refresh(); });
   await page.setViewportSize({ width: 390, height: 844 });
   await page.evaluate(() => document.getElementById('file-panel').scrollIntoView());
   if (await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)) {

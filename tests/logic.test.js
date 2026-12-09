@@ -7,7 +7,7 @@ import {
   visibleTiles, exploredTiles, build, unitCost, rankOf, stepCost, getUnit,
   buildingCost, unitMove, factionOf, armyPower, riverBetween, riverDefense, flankers, flankBonus, highGroundBonus, chargeBonus, chargeReady, movesSpent,
   rollHappening, applyHappening, cityIncome, logFor, isUndoableMove, canFortify, fortify, activeUnits, territoryMap, territoryOwner, planRoute, setOrder, runOrders, cancelOrder, cityHeal, citySight, cityResources, unitSummary, zocTiles,
-  exportGame, importGame, saveFileName, saveSummary, slotRecord, readSlot, slotText, slotKey, stateProblem, SAVE_FORMAT, threatTiles, parseSeed, restartOptions, MAX_SEED,
+  exportGame, importGame, saveFileName, saveSummary, slotRecord, readSlot, slotText, slotKey, turnCheckpoint, restartCheck, restartText, stateProblem, SAVE_FORMAT, threatTiles, parseSeed, restartOptions, MAX_SEED,
   upgradeOptions, upgradeUnit, upgradeCost, canDisband, disbandRefund, disbandUnit,
   turnReport, reportText, reportIsBad, updateSightings, lastSeen, lastSeenAt, lastSeenText,
   armyOverview, unitStatus, unitWhere, ARMY_STATUS, ruinBelieved, ruinKind, exploreRuin,
@@ -1357,10 +1357,10 @@ test('keyboard shortcuts: one table for keys and the overlay', () => {
   });
   assert.equal(keyAction(String(types.length + 1)), null);
   assert.equal(keyAction('q').type, 'strikePlan');
-  assert.equal(keyAction('u'), null);
+  assert.equal(keyAction(';'), null); // was 'u' – U now restarts the turn, and every letter has a job
   // every entry has overlay text, and no key is claimed by two entries
   for (const sc of SHORTCUTS) assert.ok(sc.keys && sc.text);
-  for (const [k, shift] of [['Tab', false], ['Enter', false], ['Enter', true], ['f', false], ['x', false], ['g', false], ['w', false], ['a', false], ['1', false], ['?', true]]) {
+  for (const [k, shift] of [['Tab', false], ['Enter', false], ['Enter', true], ['f', false], ['x', false], ['g', false], ['w', false], ['a', false], ['u', false], ['1', false], ['?', true]]) {
     assert.equal(SHORTCUTS.filter((sc) => sc.match(k, shift)).length, 1, `${k}${shift ? '+shift' : ''}`);
   }
 });
@@ -9670,4 +9670,70 @@ test('save slots: summary from the player side, record loads like a file, damage
   assert.equal(slotKey(1), 'game123-slot-1');
   assert.equal(slotKey(SAVE_SLOTS.count), `game123-slot-${SAVE_SLOTS.count}`);
   for (const bad of [0, SAVE_SLOTS.count + 1, 1.5, '1']) assert.equal(slotKey(bad), null);
+});
+
+test('restart turn: the checkpoint of how the turn began brings the board back; stale, damaged and AI-turn checkpoints are refused', () => {
+  const s = createGame({ seed: 8 });
+  // play a few full rounds so the checkpoint is not just a fresh game
+  for (let i = 0; i < 6 && s.winner === null; i++) { runAITurn(s); endTurn(s); }
+  assert.equal(s.current, 0);
+  drainEvents(s);
+  const before = JSON.stringify(s);
+  const kept = turnCheckpoint(s, '1.2.3');
+  assert.equal(JSON.stringify(s), before, 'turnCheckpoint is pure');
+  assert.equal(JSON.parse(kept).gameVersion, '1.2.3');
+  // nothing done yet → nothing to take back
+  assert.deepEqual(restartCheck(kept, s), { reason: 'nothing to take back yet' });
+
+  // the player acts: moves a unit, recruits, ends nothing
+  const unit = s.units.find((u) => u.owner === 0 && u.movesLeft > 0);
+  const dest = [...reachable(s, unit).keys()].map((k) => k.split(',').map(Number)).find(([q, r]) => !(q === unit.q && r === unit.r));
+  assert.ok(dest, 'the unit can move somewhere');
+  const startTile = { q: unit.q, r: unit.r };
+  assert.ok(moveUnit(s, unit.id, dest[0], dest[1]));
+  s.gold[0] -= 5;
+  const check = restartCheck(kept, s);
+  assert.ok(check.state, check.reason);
+  const back = check.state;
+  const u2 = back.units.find((u) => u.id === unit.id);
+  assert.deepEqual({ q: u2.q, r: u2.r }, startTile, 'the unit stands where the turn began');
+  assert.equal(back.gold[0], s.gold[0] + 5);
+  assert.deepEqual(back.events, []);
+  assert.equal(JSON.stringify({ ...back, events: [] }), JSON.stringify({ ...JSON.parse(before), events: [] }), 'exactly the state the turn began with');
+  assert.notEqual(back, s);
+  // the returned state is a fresh copy every time
+  assert.notEqual(restartCheck(kept, s).state, back);
+
+  // refused: no checkpoint, damaged, another turn, another game, the AI's turn, a finished game
+  assert.deepEqual(restartCheck(null, s), { reason: 'nothing kept for this turn' });
+  assert.deepEqual(restartCheck('', s), { reason: 'nothing kept for this turn' });
+  assert.deepEqual(restartCheck('{"oops"', s), { reason: 'the kept turn is damaged' });
+  const later = JSON.parse(JSON.stringify(s));
+  later.turn += 1;
+  assert.deepEqual(restartCheck(kept, later), { reason: 'nothing kept for this turn' });
+  const other = createGame({ seed: 9 });
+  other.turn = s.turn;
+  assert.deepEqual(restartCheck(kept, other), { reason: 'nothing kept for this turn' });
+  const harder = JSON.parse(JSON.stringify(s));
+  harder.difficulty = harder.difficulty === 'hard' ? 'easy' : 'hard';
+  assert.deepEqual(restartCheck(kept, harder), { reason: 'nothing kept for this turn' });
+  const aiTurn = JSON.parse(JSON.stringify(s));
+  aiTurn.current = 1;
+  assert.deepEqual(restartCheck(kept, aiTurn), { reason: 'wait for your turn' });
+  assert.equal(turnCheckpoint(aiTurn), null, 'no checkpoint on the AI turn');
+  const over = JSON.parse(JSON.stringify(s));
+  over.winner = 1;
+  assert.deepEqual(restartCheck(kept, over), { reason: 'the game is over' });
+  assert.equal(turnCheckpoint(over), null, 'no checkpoint after the game');
+
+  // texts
+  assert.deepEqual(restartText(check, 7), { label: '⟲ Restart turn 7', title: 'Put the board back to how turn 7 began and play it again (U)' });
+  assert.equal(restartText(check, 7, true).label, '⟲ Restart? Press again');
+  assert.match(restartText(check, 7, true).title, /taken back.*press again/);
+  assert.equal(restartText({ reason: 'wait for your turn' }, 7).title, "Can't restart: wait for your turn");
+  assert.equal(restartText({ reason: 'wait for your turn' }, 7, true).label, '⟲ Restart turn 7', 'never armed without a checkpoint');
+
+  // the U key
+  assert.deepEqual(keyAction('u', false), { type: 'restart' });
+  assert.deepEqual(keyAction('U', true), { type: 'restart' });
 });

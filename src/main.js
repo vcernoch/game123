@@ -3,7 +3,7 @@ import {
   createGame, reachable, attackTargets, moveUnit, attack, buyUnit, endTurn,
   unitAt, cityAt, getUnit, incomeOf, previewAttack, combatBreakdown, combatLines, tileAt, pathTo, nextActiveUnit, cityInfo,
   cloneState, drainEvents, migrateState, logFor, turnReport, reportText, reportIsBad, isUndoableMove, canFortify, fortify, canForceMarch, forceMarch, marchReach, canSentry, sentry, SENTRY_TEXT, animSpeedOf, nextAnimSpeed, activeUnits, territoryOwner, cityResources, unitSummary, planRoute, setOrder, runOrders, cancelOrder, visibleTiles, exploredTiles, build, unitCost, hasBuilding,
-  rankOf, rankMult, buildingCost, inspiredUnits, bountyFor, unitMove, factionOf, riverDefense, givesCover, flankers, zocTiles, threatTiles, enemyReach, reachText, strikePlan, strikeText, carryOutStrikes, carryOutText, exportGame, importGame, saveFileName, slotRecord, readSlot, slotText, slotKey, parseSeed, restartOptions,
+  rankOf, rankMult, buildingCost, inspiredUnits, bountyFor, unitMove, factionOf, riverDefense, givesCover, flankers, zocTiles, threatTiles, enemyReach, reachText, strikePlan, strikeText, carryOutStrikes, carryOutText, exportGame, importGame, saveFileName, slotRecord, readSlot, slotText, slotKey, turnCheckpoint, restartCheck, restartText, parseSeed, restartOptions,
   upgradeOptions, upgradeUnit, canDisband, disbandRefund, disbandUnit, chargeReady, movesAfterAttack, pursuesInto,
   updateSightings, lastSeen, lastSeenAt, lastSeenText, armyOverview, ARMY_STATUS, ruinBelieved,
   canExplore, setExplore, canPillage, pillageKind, pillage, isPillaged, pillageTurnsLeft, canRepair, repair,
@@ -27,6 +27,7 @@ import {
 
 const SAVE_KEY = 'game123-save';
 const PREFS_KEY = 'game123-prefs';
+const TURN_KEY = 'game123-turnstart'; // checkpoint of how the player's current turn began
 const canvas = document.getElementById('board');
 const ctx = canvas.getContext('2d');
 const $ = (id) => document.getElementById(id);
@@ -46,6 +47,9 @@ let endArmTimer = null;
 let disbandArmed = null;   // id of the unit whose Disband button was pressed once (asks for a second press)
 let disbandArmTimer = null;
 let undoStack = [];        // states before undoable moves this turn (memory only)
+let turnStart = null;      // checkpoint text of how this turn began (mirrored in localStorage under TURN_KEY)
+let restartArmed = false;  // "Restart turn" was pressed once and waits for the confirming press
+let restartTimer = null;
 let lossMarks = [];        // tiles where the player lost units/cities in the last enemy turn (memory only)
 let enemyReplay = null;    // the last enemy turn to watch again: { before, events, seen } (memory only, until the turn ends)
 let replaying = false;
@@ -196,6 +200,7 @@ function selectedUnit() {
 function draw() {
   drawBoard();
   updateHud();
+  renderRestart();
 }
 
 // What route to draw: a move this turn (solid), a multi-turn order to the hovered tile (dashed,
@@ -1257,6 +1262,7 @@ function doEndTurn(force = false) {
     save();
     if (walked.length) await anim.play(beforeOrders, walked);
     aiRunning = false;
+    keepTurnStart();
     const stopped = orders.filter((o) => ['interrupted', 'blocked', 'done', 'alert', 'beacon', 'healed'].includes(o.result))
       .map((o) => orderText(getUnit(state, o.unitId), o.result, o));
     const alarms = state.winner === null && state.current === 0 ? beaconAlarms(state, 0).map((a) => alarmText(state, a)) : [];
@@ -1357,6 +1363,7 @@ function newGame({ firstVisit = false } = {}) {
 function startNewGame(options) {
   state = createGame({ ...options, seed: options.seed ?? randomSeed() });
   updateSightings(state, 0);
+  keepTurnStart();
   undoStack = [];
   enemyReplay = null;
   showNotice([]);
@@ -1421,6 +1428,7 @@ function loadFromText(text) {
   }
   state = loaded;
   updateSightings(state, 0);
+  keepTurnStart(); // a restart goes back to the moment the game was loaded
   undoStack = [];
   selectedId = null;
   selectedCityId = null;
@@ -1514,7 +1522,8 @@ $('slots').addEventListener('click', (ev) => {
   if (!btn || btn.disabled) return;
   slotAction(Number(btn.closest('li').dataset.slot), btn.dataset.act);
 });
-$('file-panel').addEventListener('toggle', () => { if ($('file-panel').open) renderSlots(); });
+$('file-panel').addEventListener('toggle', () => { if ($('file-panel').open) { renderSlots(); renderRestart(); } });
+$('restart-turn').addEventListener('click', restartTurn);
 renderSlots();
 
 // sound: unlock AudioContext on the first gesture, plus the header toggle
@@ -1646,6 +1655,7 @@ window.addEventListener('keydown', (ev) => {
   if (act.type === 'endTurn') doEndTurn(act.force);
   else if (act.type === 'nextUnit') selectNextUnit();
   else if (act.type === 'undo') undoMove();
+  else if (act.type === 'restart') restartTurn();
   else if (act.type === 'fortify') fortifySelected();
   else if (act.type === 'march') marchSelected();
   else if (act.type === 'explore') exploreSelected();
@@ -1949,6 +1959,65 @@ function disbandSelected() {
 }
 
 // Undoes the last undoable move (Z key / panel button); the unit stays selected.
+// ---------- restart turn ----------
+// The checkpoint is kept when the player's turn begins, a game starts or a game is loaded.
+function keepTurnStart() {
+  turnStart = turnCheckpoint(state, GAME_VERSION);
+  disarmRestart();
+  try {
+    if (turnStart) localStorage.setItem(TURN_KEY, turnStart);
+    else localStorage.removeItem(TURN_KEY);
+  } catch { /* no storage: the checkpoint lives in memory only */ }
+}
+
+function disarmRestart() {
+  restartArmed = false;
+  clearTimeout(restartTimer);
+}
+
+// First press arms, the second (within 4 s) puts the board back to how the turn began.
+function restartTurn() {
+  if (busy()) return;
+  const check = restartCheck(turnStart, state);
+  if (!check.state) { disarmRestart(); renderRestart(); return; }
+  if (!restartArmed) {
+    restartArmed = true;
+    clearTimeout(restartTimer);
+    restartTimer = setTimeout(() => { restartArmed = false; renderRestart(); }, 4000);
+    $('file-panel').open = true;
+    sound.play('click');
+    renderRestart();
+    return;
+  }
+  disarmRestart();
+  disarmEndTurn();
+  state = check.state;
+  undoStack = [];
+  selectedId = null;
+  selectedCityId = null;
+  pending = null;
+  rallyPick = null;
+  swapPick = null;
+  $('tooltip').hidden = true;
+  sound.play('click');
+  save();
+  resize();
+  draw();
+  fileStatus(`Turn ${state.turn} restarted – the board is as it was when the turn began.`, true);
+}
+
+// The restart button in the Saves panel (worked out only while the panel is open).
+function renderRestart() {
+  const btn = $('restart-turn');
+  if (!$('file-panel').open) return;
+  const check = restartCheck(turnStart, state);
+  const { label, title } = restartText(check, state.turn, restartArmed && !!check.state);
+  btn.textContent = label;
+  btn.title = title;
+  btn.disabled = !check.state || busy();
+  btn.classList.toggle('armed', restartArmed && !!check.state);
+}
+
 function undoMove() {
   if (busy() || !undoStack.length) return;
   const movedId = selectedId;
@@ -1969,6 +2038,9 @@ window.__game = {
   endTurn: () => doEndTurn(true),
   pressEndTurn: () => doEndTurn(),
   undo: undoMove,
+  restartTurn,
+  canRestart: () => !!restartCheck(turnStart, state).state,
+  keepTurnStart,
   canUndo: () => undoStack.length > 0,
   nextUnit: selectNextUnit,
   selectedId: () => selectedId,
@@ -1979,7 +2051,7 @@ window.__game = {
   setAnimSpeed: (x) => { anim.speed = x; },
   animSpeed: () => ({ id: animSpeed.id, speed: anim.speed }),
   refresh: () => { resize(); draw(); },
-  newGame: (seed, options = {}) => { state = createGame({ seed, ...options }); updateSightings(state, 0); undoStack = []; enemyReplay = null; showNotice([]); resize(); draw(); },
+  newGame: (seed, options = {}) => { state = createGame({ seed, ...options }); updateSightings(state, 0); keepTurnStart(); undoStack = []; enemyReplay = null; showNotice([]); resize(); draw(); },
   showNotice: (events) => { showNotice(events); draw(); },
   // shows the enemy-turn banner for events made on top of the state `before`
   showReport: (before, events) => { showNotice([], [], turnReport(before, events, 0)); draw(); },
@@ -2003,6 +2075,13 @@ $('size-options').innerHTML = Object.entries(MAP_SIZES).map(([id, m]) => `
 // Faction options in the dialog are generated from rules.js so new factions show up automatically.
 $('faction-options').innerHTML = Object.entries(FACTIONS).map(([id, f], i) => `
   <label><input type="radio" name="faction" value="${id}" ${i === 0 ? 'checked' : ''}> <b>${f.name}</b> <small>${f.desc}</small></label>`).join('');
+
+// A checkpoint kept before the page was closed still counts; otherwise this turn's checkpoint is taken now.
+try { turnStart = localStorage.getItem(TURN_KEY); } catch { turnStart = null; }
+{
+  const check = restartCheck(turnStart, state);
+  if (!check.state && check.reason !== 'nothing to take back yet') keepTurnStart();
+}
 
 $('version').textContent = `v${GAME_VERSION}`;
 $('version').title = `Version ${GAME_VERSION} from ${GAME_DATE}`;

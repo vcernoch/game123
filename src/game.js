@@ -5153,6 +5153,46 @@ export function importGame(text) {
   return { state };
 }
 
+// ---------- turn checkpoint ----------
+// When the player's turn begins (or a game is started or loaded) the UI keeps a copy of the state; "Restart
+// turn" puts the board back to it, so the player can rethink the whole turn. The game has no dice – the
+// enemy's turn already happened – so a restart only takes back the player's own decisions.
+
+// The checkpoint text for the state (a save file), or null when it isn't the player's turn.
+export function turnCheckpoint(state, gameVersion = '') {
+  if (!state || state.current !== 0 || state.winner !== null) return null;
+  return exportGame(state, gameVersion, '');
+}
+
+// Checks a kept checkpoint against the game in progress. Returns { state } (a fresh copy to continue
+// from) or { reason } – why the turn can't be restarted now; never throws.
+export function restartCheck(text, state) {
+  if (!state || state.winner !== null) return { reason: 'the game is over' };
+  if (state.current !== 0) return { reason: 'wait for your turn' };
+  if (!text) return { reason: 'nothing kept for this turn' };
+  const { state: kept, error } = importGame(text);
+  if (error) return { reason: 'the kept turn is damaged' };
+  // the same game (map, difficulty, factions) at the same turn – a checkpoint of another game or turn is stale
+  const sameGame = kept.seed === state.seed && kept.difficulty === state.difficulty
+    && Object.keys(kept.tiles).length === Object.keys(state.tiles).length
+    && JSON.stringify(kept.factions) === JSON.stringify(state.factions);
+  if (!sameGame || kept.turn !== state.turn || kept.current !== 0 || kept.winner !== null) {
+    return { reason: 'nothing kept for this turn' };
+  }
+  if (exportGame(kept, '', '') === exportGame(state, '', '')) return { reason: 'nothing to take back yet' };
+  return { state: kept };
+}
+
+// Button label and tooltip for the restart (check = restartCheck result, armed = waiting for the second press).
+export function restartText(check, turn, armed = false) {
+  if (check.state) {
+    return armed
+      ? { label: '⟲ Restart? Press again', title: `Everything you did in turn ${turn} is taken back – press again to confirm (U)` }
+      : { label: `⟲ Restart turn ${turn}`, title: `Put the board back to how turn ${turn} began and play it again (U)` };
+  }
+  return { label: `⟲ Restart turn ${turn}`, title: `Can't restart: ${check.reason}` };
+}
+
 // Basic sanity check of a state's shape; returns a short description of the first problem or null.
 export function stateProblem(s) {
   const isInt = (x) => Number.isInteger(x);
