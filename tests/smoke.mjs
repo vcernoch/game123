@@ -888,6 +888,54 @@ try {
   if (mmAfter.left < mmAfter.max - 2 || mmAfter.max <= 0 || mmAfter.wide) throw new Error(`minimap tap did not scroll: ${JSON.stringify({ mm, mmAfter })}`);
   await phone.screenshot({ path: 'artifacts/screenshot-minimap.png' });
   await phone.touchscreen.tap(mm.x + 3, mm.y + 3);
+  // map pins: 📌 turns pin mode on, a tap on the unit's tile pins it (no selection, no move), another kind
+  // changes it, the same kind takes it away; Done leaves pin mode and the pin stays on the map and minimap
+  const pinTile = plan.to;
+  await phone.evaluate(async ([q, r]) => {
+    const rnd = await import('./src/render.js');
+    const wrap = document.querySelector('.board-wrap');
+    const c = rnd.tileCenter(q, r);
+    const k = document.getElementById('board').clientWidth / rnd.canvasSize(window.__game.getState()).w;
+    wrap.scrollTo({ left: c.x * k - wrap.clientWidth / 2, top: c.y * k - wrap.clientHeight / 2 });
+    wrap.scrollIntoView({ block: 'nearest' });
+  }, [pinTile.q, pinTile.r]);
+  await phone.tap('#pins');
+  if ((await phone.evaluate(() => window.__game.pinMode())) !== 'attack') throw new Error('pins: pin mode did not start');
+  if (!(await phone.textContent('#info')).includes('Map pins')) throw new Error('pins: panel missing');
+  const selBefore = await phone.evaluate(() => window.__game.selectedId());
+  pt = await tilePoint(pinTile.q, pinTile.r);
+  await phone.touchscreen.tap(pt.x, pt.y);
+  let pins = await phone.evaluate(() => window.__game.getState().pins[0]);
+  if (pins.length !== 1 || pins[0].q !== pinTile.q || pins[0].r !== pinTile.r || pins[0].kind !== 'attack') throw new Error(`pins: not placed ${JSON.stringify(pins)}`);
+  if ((await phone.evaluate(() => window.__game.selectedId())) !== selBefore) throw new Error('pins: a pin tap changed the selection');
+  const stand = await phone.evaluate((id) => window.__game.getState().units.find((u) => u.id === id), plan.id);
+  if (stand.q !== pinTile.q || stand.r !== pinTile.r) throw new Error('pins: a pin tap moved the unit');
+  await phone.tap('#info button[data-pin-kind="note"]');
+  await phone.evaluate(() => document.querySelector('.board-wrap').scrollIntoView({ block: 'nearest' })); // the panel is below the map
+  pt = await tilePoint(pinTile.q, pinTile.r);
+  await phone.touchscreen.tap(pt.x, pt.y);
+  pins = await phone.evaluate(() => window.__game.getState().pins[0]);
+  if (pins.length !== 1 || pins[0].kind !== 'note') throw new Error(`pins: kind not changed ${JSON.stringify(pins)}`);
+  const pinInfo = await phone.textContent('#info');
+  if (!pinInfo.includes('★ Note pin now marks the tile') || !pinInfo.includes('1 of 6')) throw new Error(`pins: panel text ${pinInfo}`);
+  if (await phone.isHidden('#pin-bar') || !(await phone.textContent('#pin-bar')).includes('Note pin')) throw new Error('pins: the bar above the map is missing');
+  await phone.evaluate(() => window.scrollTo(0, 0));
+  await phone.screenshot({ path: 'artifacts/screenshot-pins.png' });
+  pt = await tilePoint(pinTile.q, pinTile.r);
+  await phone.touchscreen.tap(pt.x, pt.y);
+  if ((await phone.evaluate(() => window.__game.getState().pins[0].length)) !== 0) throw new Error('pins: second tap did not take it away');
+  await phone.touchscreen.tap(pt.x, pt.y);
+  await phone.tap('#info button[data-pin-done]');
+  if ((await phone.evaluate(() => window.__game.pinMode())) !== null || !(await phone.isHidden('#pin-bar'))) throw new Error('pins: Done did not leave pin mode');
+  if ((await phone.evaluate(() => window.__game.getState().pins[0].length)) !== 1) throw new Error('pins: the pin did not stay');
+  // back to how the touch tests below expect the page: no pins, map and page scrolled to the top-left
+  await phone.evaluate(() => {
+    window.__game.getState().pins[0] = [];
+    window.__game.refresh();
+    document.querySelector('.board-wrap').scrollTo(0, 0);
+    window.scrollTo(0, 0);
+  });
+  if (await phone.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)) throw new Error('pins: page scrolls sideways');
   // touch attack: the first tap on an enemy shows the estimate with the combat breakdown under it
   const duelPlan = await phone.evaluate(async (id) => {
     const g = await import('./src/game.js');

@@ -11,6 +11,7 @@ import {
   perkAttackMult, perkOptions, perkChoices, perkText, learnPerk, seasonInfo, seasonStarted, riverCrossCost, frostBound, frostLoss, harvestGold, winterCamp, campSaves, incomeLedger, lostText, sackRisk,
   attackOutlook, attackOutlooks, outlookText, moveExposure, exposureText, healForecast, healText, healAt, restSpot, restText,
   canAim, aimProblem, takeAim, aimTiles, aimWarning, minimapInfo, minimapText, minimapTarget,
+  placePin, pinsOf, pinAt, clearPins, carryPins, pinText, pinTipText, pinLabel,
 } from './game.js';
 import { createAnimator } from './anim.js';
 import { decideTap } from './input.js';
@@ -22,7 +23,7 @@ import { SHORTCUTS, keyAction, recruitKey } from './keys.js';
 import { render, renderMinimap, canvasSize, pickHex, tileCenter } from './render.js';
 import { key, neighbors } from './hex.js';
 import {
-  UNIT_TYPES, TERRAIN, PLAYERS, DIFFICULTY, BUILDINGS, RANKS, FACTIONS, MAP_SIZES, MINIMAP, RIVER, HAPPENINGS, FORTIFY, FORCED_MARCH, TERRITORY, ECONOMY, RESOURCES, HIGH_GROUND, CHARGE, INSPIRE, RUINS, PILLAGE, REPAIR, ROADWORK, TIMBER, PLANTING, FARMS, STOCKADE, BEACON, SENTRY, FOCUS, LEVY, PERKS, SEASONS, LEDGER, OUTLOOK, BREACH, OVERWATCH, COVER, SAVE_SLOTS,
+  UNIT_TYPES, TERRAIN, PLAYERS, DIFFICULTY, BUILDINGS, RANKS, FACTIONS, MAP_SIZES, MINIMAP, RIVER, HAPPENINGS, FORTIFY, FORCED_MARCH, TERRITORY, ECONOMY, RESOURCES, HIGH_GROUND, CHARGE, INSPIRE, RUINS, PILLAGE, REPAIR, ROADWORK, TIMBER, PLANTING, FARMS, STOCKADE, BEACON, SENTRY, FOCUS, LEVY, PERKS, SEASONS, LEDGER, OUTLOOK, BREACH, OVERWATCH, COVER, SAVE_SLOTS, PINS,
 } from './rules.js';
 
 const SAVE_KEY = 'game123-save';
@@ -42,6 +43,9 @@ let aiRunning = false;
 let pending = null;        // touch: target awaiting confirmation by a second tap
 let rallyPick = null;      // id of the city whose rally point the player is picking on the map
 let swapPick = null;       // id of the unit that is picking a neighbour to swap places with
+let pinMode = null;        // pin mode: the pin kind a tap places (null = off)
+let pinChoice = 'attack';  // the pin kind chosen last, for the next time pin mode is turned on
+let pinStatus = '';        // what the last pin tap did (shown in the pin panel)
 let lastPointer = 'mouse'; // type of the last pointer (mouse / touch / pen)
 let endArmed = false;      // end-turn reminder: the first press only asks for confirmation
 let endArmTimer = null;
@@ -412,6 +416,13 @@ function pingTile(q, r) {
   requestAnimationFrame(frame);
 }
 
+// Pin mode with a mouse: a faint pin where a click would place one (an empty, explored tile).
+function pinHoverView() {
+  if (!pinMode || !hover || lastPointer !== 'mouse' || pinAt(state, 0, hover.q, hover.r)) return null;
+  if (!exploredTiles(state, 0).has(key(hover.q, hover.r))) return null;
+  return { q: hover.q, r: hover.r, kind: pinMode };
+}
+
 function drawBoard() {
   const u = selectedUnit();
   const mine = u && u.owner === state.current && !busy();
@@ -443,6 +454,8 @@ function drawBoard() {
     restSpot: mine ? restView(u) : null,
     aimZones: busy() ? null : aimView(u, mine),
     siegeSpots: siegeView(),
+    pins: pinsOf(shown, 0),
+    pinHover: pinHoverView(),
     ...rallyView(),
   });
 }
@@ -756,7 +769,9 @@ function updateHud() {
       <p class="hint">Map ${state.seed} · Difficulty: ${diff.name}${state.fog ? '' : ' · no fog'}${state.happenings ? '' : ' · no random events'}${state.seasons ? '' : ' · no seasons'}</p>
       ${state.factions && state.factions[0] ? `<p class="hint">You: ${factionOf(state, 0).name} · AI: ${factionOf(state, 1).name}</p>` : ''}`;
   }
-  if (undoStack.length && !busy() && state.winner === null) {
+  if (pinMode) html = pinPanel();
+  updatePinButton();
+  if (undoStack.length && !busy() && state.winner === null && !pinMode) {
     html += '<button data-undo class="secondary undo-btn" title="Undo last move (Z)">↶ Undo move</button>';
   }
   info.innerHTML = html;
@@ -789,6 +804,49 @@ function updateHud() {
   updateArmy();
   updateAdvisor();
   updateTreasury();
+}
+
+// ---------- map pins ----------
+// Pin mode (📌 / .): every tap on the map places the chosen pin, changes a pin of another kind or takes
+// a pin of the same kind away. The info panel turns into the pin panel: the kinds, the list (⌖ shows
+// where a pin is), "Take all away" and "Done".
+function pinPanel() {
+  const pins = pinsOf(state, 0);
+  const kinds = Object.entries(PINS.kinds).map(([id, k]) => `<button data-pin-kind="${id}" class="secondary pin-kind" aria-pressed="${pinMode === id}" title="${k.name} pin – ${k.desc}" style="--pin:${k.color}">${k.icon} ${k.name}</button>`).join('');
+  const list = pins.map((p) => `<li><button data-pin-go="${p.q},${p.r}" class="link-btn" title="Show where it is">⌖ ${esc(pinLabel(state, 0, p))}</button></li>`).join('');
+  return `<h3>📌 Map pins <small>${pins.length} of ${PINS.max}</small></h3>
+    <p class="hint">Tap a tile you know to place the chosen pin; tap it again to take it away, or with another pin chosen to change it. Only you see your pins.</p>
+    <div class="pin-kinds">${kinds}</div>
+    ${pinStatus ? `<p class="confirm">${esc(pinStatus)}</p>` : ''}
+    ${list ? `<ul class="pin-list">${list}</ul>` : '<p class="hint">No pins yet.</p>'}
+    <div class="pin-actions">${pins.length ? '<button data-pin-clear class="secondary">Take all away</button>' : ''}<button data-pin-done class="secondary">✖ Done</button></div>`;
+}
+
+// The 📌 header button and the slim bar above the map (on a phone the pin panel is far below the map).
+function updatePinButton() {
+  $('pins').setAttribute('aria-pressed', String(!!pinMode));
+  $('pin-bar').hidden = !pinMode;
+  if (!pinMode) return;
+  const kind = PINS.kinds[pinMode];
+  $('pin-bar-text').textContent = pinStatus || `📌 Tap a tile you know to place a ${kind.icon} ${kind.name} pin (${pinsOf(state, 0).length} of ${PINS.max}) – the pin panel has the other kinds.`;
+}
+
+function togglePins() {
+  pinMode = pinMode ? null : pinChoice;
+  pinStatus = '';
+  rallyPick = null;
+  swapPick = null;
+  pending = null;
+  updatePinButton();
+  sound.play('click');
+  draw();
+}
+
+function pinTap(q, r, kind) {
+  const result = placePin(state, 0, q, r, kind);
+  pinStatus = pinText(result, state, 0);
+  if (result.done) { sound.play(result.done === 'removed' ? 'click' : 'fortify'); save(); }
+  draw();
 }
 
 // Rally point part of the own city panel.
@@ -1071,9 +1129,10 @@ function onClick(ev) {
   const p = canvasPoint(ev);
   const hex = pickHex(p.x, p.y);
   const touch = lastPointer === 'touch' || lastPointer === 'pen';
-  const act = decideTap(state, { selectedId, pending, viewer: 0, confirm: touch, rallyCityId: rallyPick, swapUnitId: swapPick }, hex.q, hex.r);
+  const act = decideTap(state, { selectedId, pending, viewer: 0, confirm: touch, rallyCityId: rallyPick, swapUnitId: swapPick, pinKind: pinMode }, hex.q, hex.r);
   pending = null;
   if (act.type === 'none') return;
+  if (act.type === 'pin') { pinTap(act.q, act.r, act.kind); return; }
   if (act.type === 'swap' || act.type === 'swapCancel') {
     swapPick = null;
     if (touch) hover = null;
@@ -1188,6 +1247,13 @@ function showTooltip(ev, hex) {
     placeTip(tip, ev);
   } else {
     tip.hidden = true;
+  }
+  // a pinned tile says so (below anything else the tooltip shows)
+  const pin = hex && !busy() && pinAt(state, 0, hex.q, hex.r);
+  if (pin) {
+    if (tip.hidden) tip.textContent = pinTipText(pin);
+    else tip.append(`\n${pinTipText(pin)}`);
+    placeTip(tip, ev);
   }
 }
 
@@ -1664,6 +1730,18 @@ $('army').addEventListener('click', (ev) => {
 });
 $('info').addEventListener('click', (ev) => {
   if (ev.target.closest('button[data-undo]')) { undoMove(); return; }
+  const pk = ev.target.closest('button[data-pin-kind]');
+  if (pk) { pinMode = pk.dataset.pinKind; pinChoice = pinMode; pinStatus = ''; sound.play('click'); draw(); return; }
+  const pg = ev.target.closest('button[data-pin-go]');
+  if (pg) { const [q, r] = pg.dataset.pinGo.split(',').map(Number); pingTile(q, r); return; }
+  if (ev.target.closest('button[data-pin-clear]')) {
+    const n = clearPins(state, 0);
+    pinStatus = n ? `All ${n} pin${n === 1 ? '' : 's'} taken away.` : '';
+    if (n) { sound.play('click'); save(); }
+    draw();
+    return;
+  }
+  if (ev.target.closest('button[data-pin-done]')) { togglePins(); return; }
   if (ev.target.closest('button[data-rally]')) { startRallyPick(); return; }
   if (ev.target.closest('button[data-rally-cancel]')) { rallyPick = null; draw(); return; }
   if (ev.target.closest('button[data-rally-clear]')) {
@@ -1753,8 +1831,10 @@ window.addEventListener('keydown', (ev) => {
   else if (act.type === 'focus') focusSelected();
   else if (act.type === 'levy') levySelected();
   else if (act.type === 'swap') startSwapPick();
+  else if (act.type === 'pins') togglePins();
   else if (act.type === 'escape') {
     if (busy()) { anim.skip(); return; }
+    if (pinMode) { togglePins(); return; }
     if (swapPick !== null) { swapPick = null; draw(); return; }
     if (rallyPick !== null) { rallyPick = null; draw(); return; }
     selectedId = null; selectedCityId = null; pending = null; draw();
@@ -1799,6 +1879,8 @@ function updateThreatButton() {
   $('threats').setAttribute('aria-pressed', String(showThreats));
 }
 $('threats').addEventListener('click', toggleThreats);
+$('pins').addEventListener('click', togglePins);
+$('pin-bar-done').addEventListener('click', togglePins);
 showThreats = loadPrefs().threats === true;
 updateThreatButton();
 $('advisor-panel').open = loadPrefs().advisor !== false; // the advisor can be collapsed for good
@@ -2115,7 +2197,7 @@ function rewindTo(index) {
   historyArmed = null;
   clearTimeout(historyTimer);
   disarmEndTurn();
-  adoptState(check.state);
+  adoptState(carryPins(state, check.state, 0)); // pins stay when going back
   sound.play('click');
   fileStatus(`Back at the start of turn ${state.turn}.`, true);
   renderHistory();
@@ -2143,7 +2225,7 @@ function restartTurn() {
   }
   disarmRestart();
   disarmEndTurn();
-  state = check.state;
+  state = carryPins(state, check.state, 0); // pins placed this turn stay
   undoStack = [];
   selectedId = null;
   selectedCityId = null;
@@ -2173,7 +2255,7 @@ function renderRestart() {
 function undoMove() {
   if (busy() || !undoStack.length) return;
   const movedId = selectedId;
-  state = undoStack.pop();
+  state = carryPins(state, undoStack.pop(), 0); // pins are notes, not moves – they stay
   pending = null;
   selectedId = getUnit(state, movedId) ? movedId : null;
   const u = selectedUnit();
@@ -2198,6 +2280,8 @@ window.__game = {
   selectedId: () => selectedId,
   rallyPicking: () => rallyPick,
   swapPicking: () => swapPick,
+  pinMode: () => pinMode,
+  togglePins,
   isBusy: busy,
   version: GAME_VERSION,
   setAnimSpeed: (x) => { anim.speed = x; },

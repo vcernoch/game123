@@ -12,6 +12,8 @@ import {
 // swapUnitId: the player is picking a unit to swap places with – a tap on a neighbour that can swap
 // does it ({ type: 'swap', unitId, otherId }), any other tap leaves the picking ({ type: 'swapCancel' }).
 // Picking is an explicit mode, so the swap needs no touch confirmation.
+// pinKind: pin mode is on with that pin kind chosen – every tap is { type: 'pin', q, r, kind } (placing,
+// changing or taking away a pin needs no confirmation: it is only a note and another tap undoes it).
 // Returns one of these actions:
 //   { type: 'move', unitId, q, r } | { type: 'attack', unitId, targetId }
 //   { type: 'goto', unitId, q, r } – a multi-turn move order to a known tile out of reach this turn
@@ -19,7 +21,8 @@ import {
 //   { type: 'select', unitId|null, cityId|null } | { type: 'none' }
 export function decideTap(state, ctx, q, r) {
   if (!state.tiles[key(q, r)] || state.winner !== null) return { type: 'none' };
-  const { selectedId, pending, viewer = 0, confirm = false, rallyCityId = null, swapUnitId = null } = ctx;
+  const { selectedId, pending, viewer = 0, confirm = false, rallyCityId = null, swapUnitId = null, pinKind = null } = ctx;
+  if (pinKind !== null) return { type: 'pin', q, r, kind: pinKind };
   if (rallyCityId !== null) {
     const rc = state.cities.find((c) => c.id === rallyCityId);
     return canRally(state, rc, q, r) ? { type: 'rally', cityId: rallyCityId, q, r } : { type: 'rallyCancel' };

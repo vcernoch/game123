@@ -238,6 +238,18 @@ export const TURN_HISTORY = { count: 5 };
 // Minimap (phone, zoomed map): width in CSS pixels and how much a tile in the fog is darkened (0–1).
 export const MINIMAP = { width: 150, fogDim: 0.45 };
 
+// Map pins: the player's own marks on known land (notes only – no rule or AI reads them).
+// glyph = what the canvas draws on the pin (drawn shapes, no font needed); icon = the button label.
+export const PINS = {
+  max: 6,
+  kinds: {
+    attack: { name: 'Attack', icon: '⚔', glyph: 'cross', color: '#d9483b', desc: 'strike here' },
+    hold: { name: 'Hold', icon: '🛡', glyph: 'shield', color: '#3f86d9', desc: 'hold this place' },
+    note: { name: 'Note', icon: '★', glyph: 'star', color: '#d9a62e', desc: 'remember this place' },
+    danger: { name: 'Danger', icon: '⚠', glyph: 'bang', color: '#e07a1f', desc: 'keep away' },
+  },
+};
+
 // Map sizes for the new game dialog.
 export const MAP_SIZES = {
   small:  { name: 'Small',  cols: 10, rows: 8,  neutralCities: 2, desc: 'quick game' },

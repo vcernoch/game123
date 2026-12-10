@@ -279,3 +279,17 @@ svg.chart .mark { stroke: #1d2128; stroke-width: 0.8; }
 .ledger-note { margin: 6px 0 0; color: var(--muted); }
 .ledger-note.lost { color: #ffb4a3; }
 .ledger-note.sack { color: #ffd59a; }
+
+/* map pins panel */
+.pin-kinds { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+.pin-kind { flex: 1 1 calc(50% - 6px); min-height: 36px; border-left: 4px solid var(--pin); }
+.pin-kind[aria-pressed="true"] { outline: 2px solid var(--pin); background: #4a5260; color: var(--text); }
+.pin-list { list-style: none; padding: 0; margin: 6px 0; }
+.pin-list li { margin: 2px 0; }
+.link-btn { background: none; border: none; color: var(--text); padding: 4px 0; text-align: left; cursor: pointer; font: inherit; }
+.link-btn:hover { text-decoration: underline; }
+.pin-actions { display: flex; gap: 6px; margin-top: 8px; }
+.pin-actions button { flex: 1; min-height: 36px; }
+.pin-bar { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; justify-content: space-between; margin: 0 0 6px; padding: 6px 10px; border-radius: 6px; background: #3a3424; color: var(--accent); font-size: 13px; }
+.pin-bar[hidden] { display: none; }
+.pin-bar button { flex: none; }

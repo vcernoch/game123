@@ -9875,3 +9875,90 @@ test('minimap: shows only what the big map shows, explored share, tap target', (
   assert.deepEqual(minimapTarget(75, 50, { w: 150, h: 100 }, { w: 900, h: 600 }), { x: 450, y: 300 });
   assert.deepEqual(minimapTarget(-5, 120, { w: 150, h: 100 }, { w: 900, h: 600 }), { x: 0, y: 600 });
 });
+
+test('map pins: placed only on explored land, changed and taken away by tapping, carried through going back, validated in saves', async () => {
+  const { placePin, pinsOf, pinAt, clearPins, carryPins, pinText, pinTipText, pinLabel } = await import('../src/game.js');
+  const { PINS } = await import('../src/rules.js');
+  const s = createGame({ seed: 31 });
+  assert.deepEqual(s.pins, [[], []]);
+  assert.equal(s.version, STATE_VERSION);
+  const own = s.units.find((u) => u.owner === 0);
+  const mine = s.cities.find((c) => c.owner === 0);
+  const theirs = s.cities.find((c) => c.owner === 1);
+  // unexplored land, off the map, an unknown kind: refused, nothing changes
+  assert.equal(exploredTiles(s, 0).has(key(theirs.q, theirs.r)), false);
+  assert.match(placePin(s, 0, theirs.q, theirs.r, 'attack').reason, /explored/);
+  assert.equal(placePin(s, 0, 999, 999, 'attack').reason, 'off the map');
+  assert.equal(placePin(s, 0, own.q, own.r, 'party').reason, 'unknown pin');
+  assert.deepEqual(s.pins, [[], []]);
+  // place → change kind → same kind takes it away
+  const r1 = placePin(s, 0, own.q, own.r, 'attack');
+  assert.equal(r1.done, 'placed');
+  assert.deepEqual(pinAt(s, 0, own.q, own.r), { q: own.q, r: own.r, kind: 'attack' });
+  assert.equal(pinAt(s, 1, own.q, own.r), null, 'pins are per player');
+  assert.equal(pinText(r1, s, 0), `⚔ Attack pin placed – strike here (1 of ${PINS.max}).`);
+  const r2 = placePin(s, 0, own.q, own.r, 'hold');
+  assert.equal(r2.done, 'changed');
+  assert.equal(pinsOf(s, 0).length, 1);
+  assert.equal(pinText(r2, s, 0), `🛡 Hold pin now marks the tile – hold this place (1 of ${PINS.max}).`);
+  assert.equal(pinTipText(pinAt(s, 0, own.q, own.r)), '📌 Your pin: Hold – hold this place');
+  const r3 = placePin(s, 0, own.q, own.r, 'hold');
+  assert.equal(r3.done, 'removed');
+  assert.equal(pinText(r3, s, 0), `Hold pin taken away (0 of ${PINS.max}).`);
+  assert.equal(pinAt(s, 0, own.q, own.r), null);
+  assert.equal(pinText({ reason: 'pins go only on land you have explored' }), "Can't place a pin: pins go only on land you have explored.");
+  // the limit: max pins on explored tiles, the next one is refused, an existing one can still change
+  const known = [...exploredTiles(s, 0)].map((k) => s.tiles[k]);
+  for (const t of known.slice(0, PINS.max)) assert.equal(placePin(s, 0, t.q, t.r, 'note').done, 'placed');
+  const extra = known[PINS.max];
+  assert.match(placePin(s, 0, extra.q, extra.r, 'note').reason, /all 6 pins are placed/);
+  assert.equal(placePin(s, 0, known[0].q, known[0].r, 'danger').done, 'changed');
+  assert.equal(pinsOf(s, 0).length, PINS.max);
+  // labels name the nearest known city, never one in the fog
+  assert.equal(pinLabel(s, 0, { q: mine.q, r: mine.r, kind: 'note' }), `★ Note · on ${mine.name}`);
+  const near = known.find((t) => distance(t, mine) === 2);
+  assert.equal(pinLabel(s, 0, { q: near.q, r: near.r, kind: 'danger' }), `⚠ Danger · 2 tiles from ${mine.name}`);
+  assert.ok(!pinLabel(s, 0, { q: theirs.q, r: theirs.r, kind: 'attack' }).includes(theirs.name), 'the unexplored enemy capital is not named');
+  // minimap shows the pins on explored tiles
+  const info = minimapInfo(s, 0);
+  assert.equal(info.cells.filter((c) => c.pin).length, PINS.max);
+  assert.equal(info.cells.find((c) => c.q === known[0].q && c.r === known[0].r).pin, 'danger');
+  assert.equal(minimapInfo(s, 1).cells.filter((c) => c.pin).length, 0, 'the other side sees none');
+  // a save keeps them; damaged pins are refused
+  const loaded = importGame(exportGame(s, 'x')).state;
+  assert.deepEqual(loaded.pins, s.pins);
+  for (const bad of [{ pins: 'x' }, { pins: [[]] }, { pins: [[{ q: 999, r: 0, kind: 'note' }], []] }, { pins: [[{ q: own.q, r: own.r, kind: 'party' }], []] },
+    { pins: [[{ q: own.q, r: own.r, kind: 'note' }, { q: own.q, r: own.r, kind: 'hold' }], []] },
+    { pins: [Array.from({ length: PINS.max + 1 }, (_, i) => ({ q: known[i].q, r: known[i].r, kind: 'note' })), []] }]) {
+    assert.match(importGame(JSON.stringify({ ...cloneState(s), ...bad })).error, /bad map pins/);
+  }
+  // an old save (version 43) gets empty pins
+  const old = cloneState(s);
+  old.version = 43;
+  delete old.pins;
+  assert.deepEqual(migrateState(old).pins, [[], []]);
+  assert.equal(stateProblem(migrateState(cloneState(old))), null);
+  // going back keeps the pins placed since: carried from the newer state into the older one
+  const earlier = createGame({ seed: 31 });
+  carryPins(s, earlier, 0);
+  assert.deepEqual(earlier.pins[0], s.pins[0]);
+  assert.notEqual(earlier.pins[0][0], s.pins[0][0], 'a copy, not shared');
+  assert.deepEqual(earlier.pins[1], []);
+  // clearing
+  assert.equal(clearPins(s, 0), PINS.max);
+  assert.deepEqual(pinsOf(s, 0), []);
+  assert.equal(clearPins(s, 0), 0);
+  // a turn where only pins changed has nothing to take back
+  const t = createGame({ seed: 31 });
+  const cp = turnCheckpoint(t, 'v');
+  placePin(t, 0, own.q, own.r, 'attack');
+  assert.equal(restartCheck(cp, t).reason, 'nothing to take back yet');
+  // no fog: every tile is known
+  const open = createGame({ seed: 31, fog: false });
+  assert.equal(placePin(open, 0, theirs.q, theirs.r, 'attack').done, 'placed');
+  // pin mode taps: always a pin action, no touch confirmation, even on a unit
+  assert.deepEqual(decideTap(s, { selectedId: own.id, pinKind: 'hold', confirm: true }, own.q, own.r), { type: 'pin', q: own.q, r: own.r, kind: 'hold' });
+  assert.notEqual(decideTap(s, { selectedId: own.id }, own.q, own.r).type, 'pin');
+  // the . key toggles pin mode
+  assert.deepEqual(keyAction('.'), { type: 'pins' });
+});

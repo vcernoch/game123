@@ -4,7 +4,7 @@ import { generateMap, hasRiverEdge } from './map.js';
 import {
   TERRAIN, UNIT_TYPES, PLAYERS, ECONOMY, VISION, DIFFICULTY, BUILDINGS, BUILDING_EFFECTS, RANKS, XP, ROAD_COST, RIVER, FLANK, HIGH_GROUND, CHARGE, SKIRMISH, PURSUIT, INSPIRE,
   FACTIONS, NO_FACTION, MAP_SIZES, HAPPENINGS, FORTIFY, TERRITORY, RESOURCES,
-  UPGRADES, UPGRADE, DISBAND, SIGHTINGS, RUINS, EXPLORE, PILLAGE, SACK, BOUNTY, REPAIR, ROADWORK, TIMBER, PLANTING, FARMS, SENTRY, VOLLEY, FORCED_MARCH, ANIM_SPEEDS, HEROES, MILESTONES, ADVISOR, COMBAT, GROWTH, TRADE, UNREST, FOCUS, LEVY, PERKS, SEASONS, LEDGER, OUTLOOK, EXPOSURE, HEAL_FORECAST, REST_SPOT, SIEGE, BREACH, STOCKADE, BEACON, OVERWATCH, COVER, STRIKES, SAVE_SLOTS, TURN_HISTORY,
+  UPGRADES, UPGRADE, DISBAND, SIGHTINGS, RUINS, EXPLORE, PILLAGE, SACK, BOUNTY, REPAIR, ROADWORK, TIMBER, PLANTING, FARMS, SENTRY, VOLLEY, FORCED_MARCH, ANIM_SPEEDS, HEROES, MILESTONES, ADVISOR, COMBAT, GROWTH, TRADE, UNREST, FOCUS, LEVY, PERKS, SEASONS, LEDGER, OUTLOOK, EXPOSURE, HEAL_FORECAST, REST_SPOT, SIEGE, BREACH, STOCKADE, BEACON, OVERWATCH, COVER, STRIKES, SAVE_SLOTS, TURN_HISTORY, PINS,
 } from './rules.js';
 import { createRng } from './rng.js';
 
@@ -49,6 +49,7 @@ export function createGame({
     sightings: PLAYERS.map(() => []),
     fallen: [],
     milestones: [],
+    pins: PLAYERS.map(() => []),
   };
   starts.forEach((s, owner) => {
     spawnUnit(state, 'warrior', owner, s.q, s.r);
@@ -132,7 +133,7 @@ function countStat(state, name, player) {
   state.stats[name][player]++;
 }
 
-export const STATE_VERSION = 43;
+export const STATE_VERSION = 44;
 
 // Converts a saved state of an older version to the current one; returns null for an unknown format.
 export function migrateState(s) {
@@ -313,6 +314,10 @@ export function migrateState(s) {
     // taking aim arrived in version 43 – a missing `unit.overwatch` means the unit isn't aiming
     s.version = 43;
   }
+  if (s.version === 43) {
+    s.pins = PLAYERS.map(() => []); // map pins arrived in version 44 – nobody has placed one yet
+    s.version = 44;
+  }
   return s.version === STATE_VERSION ? s : null;
 }
 
@@ -417,6 +422,7 @@ export function minimapInfo(state, viewer) {
     if (u.owner === viewer || visible.has(k)) unitAtKey.set(k, u.owner);
   }
   const ghosts = new Set(lastSeen(state, viewer).map((g) => key(g.q, g.r)));
+  const pins = new Map(pinsOf(state, viewer).map((p) => [key(p.q, p.r), p.kind]));
   const cells = [];
   let known = 0;
   for (const t of Object.values(state.tiles)) {
@@ -431,6 +437,7 @@ export function minimapInfo(state, viewer) {
     if (cityAtKey.has(k)) cell.city = cityAtKey.get(k);
     if (unitAtKey.has(k)) cell.unit = unitAtKey.get(k);
     else if (ghosts.has(k)) cell.ghost = true;
+    if (pins.has(k)) cell.pin = pins.get(k);
     cells.push(cell);
   }
   return { cells, explored: cells.length ? known / cells.length : 0 };
@@ -450,6 +457,90 @@ export function minimapTarget(x, y, mini, big) {
     x: Math.min(big.w, Math.max(0, x * k)),
     y: Math.min(big.h, Math.max(0, y * (big.h / mini.h))),
   };
+}
+
+// ---------- map pins ----------
+// state.pins[player] = [{ q, r, kind }]: the player's own marks on the map – where to strike, what to hold,
+// a note, a danger. They are notes only: no rule reads them and the AI never looks. A pin goes only on land
+// the player has explored (so it tells nothing new), at most PINS.max of them, one per tile.
+
+export function pinsOf(state, player) {
+  return (state.pins && state.pins[player]) || [];
+}
+
+export function pinAt(state, player, q, r) {
+  return pinsOf(state, player).find((p) => p.q === q && p.r === r) || null;
+}
+
+// Tapping a tile with a pin kind chosen: an empty tile gets the pin, a pin of another kind changes to it,
+// a pin of the same kind is taken away. Returns { done: 'placed' | 'changed' | 'removed', pin } or { reason }.
+export function placePin(state, player, q, r, kind) {
+  if (!Object.hasOwn(PINS.kinds, kind)) return { reason: 'unknown pin' };
+  const k = key(q, r);
+  if (!state.tiles[k]) return { reason: 'off the map' };
+  if (state.fog && !(state.explored && (state.explored[player] || []).includes(k))) {
+    return { reason: 'pins go only on land you have explored' };
+  }
+  if (!state.pins) state.pins = PLAYERS.map(() => []);
+  const list = state.pins[player];
+  const i = list.findIndex((p) => p.q === q && p.r === r);
+  if (i >= 0) {
+    const pin = list[i];
+    if (pin.kind === kind) { list.splice(i, 1); return { done: 'removed', pin }; }
+    pin.kind = kind;
+    return { done: 'changed', pin };
+  }
+  if (list.length >= PINS.max) return { reason: `all ${PINS.max} pins are placed – tap one to take it away first` };
+  const pin = { q, r, kind };
+  list.push(pin);
+  return { done: 'placed', pin };
+}
+
+// Takes away all the player's pins; returns how many there were.
+export function clearPins(state, player) {
+  const n = pinsOf(state, player).length;
+  if (n) state.pins[player] = [];
+  return n;
+}
+
+// Pins are the player's notes, not moves: going back (undo, restart, an earlier turn) keeps the ones placed
+// since. Copies the player's pins of `from` into `to` (only those on tiles of `to`'s map).
+export function carryPins(from, to, player) {
+  if (!to.pins) to.pins = PLAYERS.map(() => []);
+  to.pins[player] = pinsOf(from, player).filter((p) => to.tiles[key(p.q, p.r)]).map((p) => ({ ...p }));
+  return to;
+}
+
+// What the pin tap did: "⚔ Attack pin placed (2 of 6)." / "Pin taken away." / the reason.
+export function pinText(result, state, player) {
+  if (!result) return '';
+  if (result.reason) return `Can't place a pin: ${result.reason}.`;
+  const count = ` (${pinsOf(state, player).length} of ${PINS.max})`;
+  const kind = PINS.kinds[result.pin.kind];
+  if (result.done === 'removed') return `${kind.name} pin taken away${count}.`;
+  return `${kind.icon} ${kind.name} pin ${result.done === 'changed' ? 'now marks the tile' : 'placed'} – ${kind.desc}${count}.`;
+}
+
+// A row of the pin list: "⚔ Attack · 2 tiles from Ravenhold" (the nearest city on explored land, so the
+// list tells nothing new; "on Ravenhold" when the pin is on the city, just the kind when no city is known).
+export function pinLabel(state, player, pin) {
+  const kind = PINS.kinds[pin.kind];
+  const explored = exploredTiles(state, player);
+  let best = null;
+  let bestD = Infinity;
+  for (const c of state.cities) {
+    if (!explored.has(key(c.q, c.r))) continue;
+    const d = distance(c, pin);
+    if (d < bestD || (d === bestD && c.id < best.id)) { best = c; bestD = d; }
+  }
+  const where = !best ? '' : bestD === 0 ? ` · on ${best.name}` : ` · ${bestD} tile${bestD === 1 ? '' : 's'} from ${best.name}`;
+  return `${kind.icon} ${kind.name}${where}`;
+}
+
+// Hover line for a pinned tile: "📌 Your pin: Attack – strike here".
+export function pinTipText(pin) {
+  const kind = PINS.kinds[pin.kind];
+  return `📌 Your pin: ${kind.name} – ${kind.desc}`;
 }
 
 // ---------- last-seen markers ----------
@@ -5229,7 +5320,8 @@ export function restartCheck(text, state) {
   if (!sameGame(kept, state) || kept.turn !== state.turn || kept.current !== 0 || kept.winner !== null) {
     return { reason: 'nothing kept for this turn' };
   }
-  if (exportGame(kept, '', '') === exportGame(state, '', '')) return { reason: 'nothing to take back yet' };
+  // pins are notes, not moves: a turn where only pins changed has nothing to take back
+  if (exportGame({ ...kept, pins: undefined }, '', '') === exportGame({ ...state, pins: undefined }, '', '')) return { reason: 'nothing to take back yet' };
   return { state: kept };
 }
 
@@ -5380,6 +5472,17 @@ export function stateProblem(s) {
     for (const e of s.log) {
       if (!e || !isInt(e.turn) || typeof e.msg !== 'string') return 'bad chronicle';
       if ((e.q !== undefined || e.r !== undefined) && !s.tiles[key(e.q, e.r)]) return 'bad chronicle place';
+    }
+  }
+  if (s.pins !== undefined) {
+    if (!Array.isArray(s.pins) || s.pins.length !== PLAYERS.length) return 'bad map pins';
+    for (const list of s.pins) {
+      if (!Array.isArray(list) || list.length > PINS.max) return 'bad map pins';
+      const at = new Set();
+      for (const p of list) {
+        if (!p || !s.tiles[key(p.q, p.r)] || !Object.hasOwn(PINS.kinds, p.kind) || at.has(key(p.q, p.r))) return 'bad map pins';
+        at.add(key(p.q, p.r));
+      }
     }
   }
   if (s.seasons !== undefined && typeof s.seasons !== 'boolean') return 'bad seasons';

@@ -1,6 +1,6 @@
 // Canvas rendering. No game logic, only drawing the state.
 import { hexToPixel, hexCorners, pixelToHex, key, neighbors, DIRS } from './hex.js';
-import { TERRAIN, UNIT_TYPES, PLAYERS, NEUTRAL_COLOR, RANKS, GROWTH, OUTLOOK, EXPOSURE, MINIMAP } from './rules.js';
+import { TERRAIN, UNIT_TYPES, PLAYERS, NEUTRAL_COLOR, RANKS, GROWTH, OUTLOOK, EXPOSURE, MINIMAP, PINS } from './rules.js';
 import { territoryMap, ruinBelieved, isPillaged, citySize, cityUnrest, focusOf, seasonAt, cityEncircled } from './game.js';
 
 export const HEX_SIZE = 32;
@@ -77,6 +77,12 @@ export function renderMinimap(ctx, state, info, w, h, frame) {
       ctx.lineWidth = 1;
       ctx.stroke();
     }
+  }
+  // the player's map pins on top, so they are easy to find and tap
+  for (const c of info.cells) {
+    if (!c.pin) continue;
+    const p = tileCenter(c.q, c.r);
+    drawPin(ctx, c.pin, p.x * k, p.y * kh + Math.max(2, size * 0.4), Math.max(0.42, size / 14));
   }
   if (frame) {
     ctx.strokeStyle = '#fff';
@@ -226,6 +232,16 @@ export function render(ctx, state, view = {}) {
     if (view.inspired && view.inspired.has(u.id)) drawInspireBadge(ctx, c.x, c.y);
   }
 
+  // the player's map pins in the top-left corner of their tiles (a faint one where a pin would go in pin mode)
+  for (const p of view.pins || []) {
+    const c = tileCenter(p.q, p.r);
+    drawPin(ctx, p.kind, c.x - HEX_SIZE * 0.42, c.y - HEX_SIZE * 0.22, 1);
+  }
+  if (view.pinHover) {
+    const c = tileCenter(view.pinHover.q, view.pinHover.r);
+    drawPin(ctx, view.pinHover.kind, c.x - HEX_SIZE * 0.42, c.y - HEX_SIZE * 0.22, 1, 0.5);
+  }
+
   // own beacons that see an enemy right now: a red ring around the tile and a "!" by the fire
   for (const a of view.alarms || []) drawAlarm(ctx, tileCenter(a.q, a.r));
 
@@ -288,6 +304,62 @@ export function render(ctx, state, view = {}) {
   }
 
   for (const f of view.floaters || []) drawFloater(ctx, f);
+}
+
+// A map pin: a coloured drop with its tip at (x, y) and a white sign in the head – a cross (attack),
+// a shield (hold), a star (note) or "!" (danger). Drawn with shapes, so no font is needed.
+export function drawPin(ctx, kind, x, y, scale = 1, alpha = 1) {
+  const pin = PINS.kinds[kind];
+  if (!pin) return;
+  const r = 7.5 * scale;
+  const cy = y - r * 1.9;
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.beginPath();
+  ctx.moveTo(x, y);
+  ctx.bezierCurveTo(x - r * 0.35, y - r * 0.6, x - r, cy + r * 0.55, x - r, cy);
+  ctx.arc(x, cy, r, Math.PI, 0);
+  ctx.bezierCurveTo(x + r, cy + r * 0.55, x + r * 0.35, y - r * 0.6, x, y);
+  ctx.closePath();
+  ctx.fillStyle = pin.color;
+  ctx.fill();
+  ctx.lineWidth = Math.max(0.8, 1.4 * scale);
+  ctx.strokeStyle = 'rgba(20,16,12,0.85)';
+  ctx.stroke();
+  ctx.fillStyle = '#fff';
+  ctx.strokeStyle = '#fff';
+  ctx.lineWidth = Math.max(0.8, 1.6 * scale);
+  ctx.lineCap = 'round';
+  const g = r * 0.5;
+  ctx.beginPath();
+  if (pin.glyph === 'cross') {
+    ctx.moveTo(x - g, cy - g); ctx.lineTo(x + g, cy + g);
+    ctx.moveTo(x + g, cy - g); ctx.lineTo(x - g, cy + g);
+    ctx.stroke();
+  } else if (pin.glyph === 'shield') {
+    ctx.moveTo(x - g, cy - g * 0.9);
+    ctx.lineTo(x + g, cy - g * 0.9);
+    ctx.lineTo(x + g, cy);
+    ctx.quadraticCurveTo(x + g * 0.8, cy + g * 0.8, x, cy + g * 1.15);
+    ctx.quadraticCurveTo(x - g * 0.8, cy + g * 0.8, x - g, cy);
+    ctx.closePath();
+    ctx.fill();
+  } else if (pin.glyph === 'star') {
+    for (let i = 0; i < 10; i++) {
+      const a = -Math.PI / 2 + (i * Math.PI) / 5;
+      const rr = i % 2 ? g * 0.45 : g * 1.1;
+      ctx.lineTo(x + Math.cos(a) * rr, cy + Math.sin(a) * rr);
+    }
+    ctx.closePath();
+    ctx.fill();
+  } else {
+    ctx.moveTo(x, cy - g * 1.05); ctx.lineTo(x, cy + g * 0.25);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(x, cy + g * 0.8, Math.max(0.6, 1.1 * scale), 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
 }
 
 // Faded, dashed copy of an enemy unit where it was last seen, with a small "?" badge.

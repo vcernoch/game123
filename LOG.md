@@ -2,6 +2,16 @@
 
 Newest entry on top. Format: date – what was done – test status – questions for Vladimír.
 
+## 2026-12-10 – Map pins (v0.84.0)
+- **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.84.0) is ahead of `main` (v0.37.0) – please merge it.
+- Starting state green (197 logic tests + smoke).
+- Phase 36 (finding your way), second own improvement. The player had no way to mark a plan on the map – where to strike next, a ford to hold, a dangerous pass – and on a large zoomed phone map such places were easy to lose.
+- `PINS` in `rules.js` (`max` 6, kinds attack / hold / note / danger with name, icon, canvas glyph, colour). In `game.js`: `state.pins[player]` (`STATE_VERSION` 44, migration gives old games empty lists, `stateProblem` checks shape, map tiles, kinds, one pin per tile, the limit), `placePin` (explored tiles only → placed / changed / removed, or a reason), `pinsOf`, `pinAt`, `clearPins`, `carryPins` (going back keeps the player's notes), `pinText`, `pinTipText`, `pinLabel` ("★ Note · 2 tiles from Your Capital" – only cities on explored land are named). `minimapInfo` cells carry `pin`. `restartCheck` ignores pins when deciding whether the turn changed. No rule or AI reads pins.
+- `input.js`: with `pinKind` set every tap is `{ type: 'pin' }` – no touch confirmation (another tap undoes it).
+- UI: 📌 header button and key `.` toggle pin mode; a slim bar above the map says what a tap does (the panel is far below the map on a phone) with ✖ Done; the info panel becomes the pin panel (kind buttons, list with ⌖ that scrolls to and pulses the tile, "Take all away", Done); Esc leaves the mode. Pins are drawn as coloured drops with a drawn sign (no font) in the tile's top-left corner, a faint one under the mouse in pin mode, and on the minimap; the hover tooltip adds "📌 Your pin: …". Undo, restart turn and earlier turns carry the current pins over. Help text and `?` overlay updated.
+- Tests: +1 logic (unexplored / off-map / unknown kind refused, place → change → remove with exact texts, per player, the limit, labels never name a city in the fog, minimap, save round trip, 6 kinds of damaged pins refused, migration from 43, carry is a copy, clear, a pin-only change has nothing to restart, no-fog game, pin taps in `decideTap`, `.` key). Smoke test: on the touch phone 📌 starts pin mode, a tap pins the unit's tile without selecting or moving, Note changes it, a tap takes it away, Done leaves the mode and the pin stays (`artifacts/screenshot-pins.png`).
+- Status: `npm run check` green (198 logic tests + smoke).
+
 ## 2026-12-10 – Minimap (v0.83.0)
 - **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.83.0) is ahead of `main` (v0.37.0) – please merge it.
 - Starting state green (196 logic tests + smoke).
