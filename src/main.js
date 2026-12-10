@@ -10,7 +10,7 @@ import {
   rallyPath, setRally, clearRally, swapPartners, swapUnits, canBuildRoad, buildRoad, canFell, fellForest, canPlant, plantForest, saplingRoundsLeft, canFarm, buildFarm, farmCities, canStockade, buildStockade, canBeacon, lightBeacon, beaconReveals, beaconSight, beaconAlarms, alarmText, timelineFor, adviseTurn, suggestRecruit, growthText, tradeText, tradeRoute, unrestText, breachText, siegeText, siegePlan, siegePlanText, focusOf, focusText, setFocus, levy, levyProblem, setRecruitOrder, clearRecruitOrder, recruitOrderText, enemyTurnReplay,
   perkAttackMult, perkOptions, perkChoices, perkText, learnPerk, seasonInfo, seasonStarted, riverCrossCost, frostBound, frostLoss, harvestGold, winterCamp, campSaves, incomeLedger, lostText, sackRisk,
   attackOutlook, attackOutlooks, outlookText, moveExposure, exposureText, healForecast, healText, healAt, restSpot, restText,
-  canAim, aimProblem, takeAim, aimTiles, aimWarning,
+  canAim, aimProblem, takeAim, aimTiles, aimWarning, minimapInfo, minimapText, minimapTarget,
 } from './game.js';
 import { createAnimator } from './anim.js';
 import { decideTap } from './input.js';
@@ -19,10 +19,10 @@ import { chartSvg, summaryRows, hallOfFameHtml, timelineHtml } from './stats.js'
 import { GAME_VERSION, GAME_DATE } from './version.js';
 import { runAITurn } from './ai.js';
 import { SHORTCUTS, keyAction, recruitKey } from './keys.js';
-import { render, canvasSize, pickHex, tileCenter } from './render.js';
+import { render, renderMinimap, canvasSize, pickHex, tileCenter } from './render.js';
 import { key, neighbors } from './hex.js';
 import {
-  UNIT_TYPES, TERRAIN, PLAYERS, DIFFICULTY, BUILDINGS, RANKS, FACTIONS, MAP_SIZES, RIVER, HAPPENINGS, FORTIFY, FORCED_MARCH, TERRITORY, ECONOMY, RESOURCES, HIGH_GROUND, CHARGE, INSPIRE, RUINS, PILLAGE, REPAIR, ROADWORK, TIMBER, PLANTING, FARMS, STOCKADE, BEACON, SENTRY, FOCUS, LEVY, PERKS, SEASONS, LEDGER, OUTLOOK, BREACH, OVERWATCH, COVER, SAVE_SLOTS,
+  UNIT_TYPES, TERRAIN, PLAYERS, DIFFICULTY, BUILDINGS, RANKS, FACTIONS, MAP_SIZES, MINIMAP, RIVER, HAPPENINGS, FORTIFY, FORCED_MARCH, TERRITORY, ECONOMY, RESOURCES, HIGH_GROUND, CHARGE, INSPIRE, RUINS, PILLAGE, REPAIR, ROADWORK, TIMBER, PLANTING, FARMS, STOCKADE, BEACON, SENTRY, FOCUS, LEVY, PERKS, SEASONS, LEDGER, OUTLOOK, BREACH, OVERWATCH, COVER, SAVE_SLOTS,
 } from './rules.js';
 
 const SAVE_KEY = 'game123-save';
@@ -202,6 +202,59 @@ function draw() {
   drawBoard();
   updateHud();
   renderRestart();
+  drawMinimap(true);
+}
+
+// ---------- minimap (phone, zoomed map) ----------
+// The overview is shown only while the map is zoomed. The tile picture is rebuilt on every redraw
+// (fresh = true from draw()); scrolling the map only moves the frame.
+let minimapCache = null;
+
+function minimapShown() {
+  return canvas.parentElement.classList.contains('zoomed') && getComputedStyle($('zoom')).display !== 'none';
+}
+
+// The part of the big map in view, in big-map pixels.
+function minimapFrame() {
+  const wrap = canvas.parentElement;
+  const k = canvasSize(state).w / canvas.clientWidth;
+  return { x: wrap.scrollLeft * k, y: wrap.scrollTop * k, w: wrap.clientWidth * k, h: wrap.clientHeight * k };
+}
+
+function drawMinimap(fresh) {
+  const box = $('minimap-box');
+  const show = minimapShown();
+  box.hidden = !show;
+  if (!show) return;
+  const mini = $('minimap');
+  const big = canvasSize(state);
+  const w = MINIMAP.width;
+  const h = Math.round((w * big.h) / big.w);
+  const dpr = window.devicePixelRatio || 1;
+  if (mini.width !== Math.round(w * dpr) || mini.height !== Math.round(h * dpr)) {
+    mini.width = Math.round(w * dpr);
+    mini.height = Math.round(h * dpr);
+    mini.style.height = `${h}px`;
+  }
+  // a few hundred tiles – cheap enough to rebuild on every redraw while shown (the phone has no hover redraws)
+  if (fresh || !minimapCache) minimapCache = minimapInfo(state, 0);
+  if (!minimapCache) return;
+  const mctx = mini.getContext('2d');
+  mctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  renderMinimap(mctx, state, minimapCache, w, h, minimapFrame());
+  $('minimap-text').textContent = state.fog ? minimapText(minimapCache) : '';
+}
+
+// Tapping or dragging on the minimap centres the zoomed map there.
+function minimapJump(ev) {
+  const mini = $('minimap');
+  const rect = mini.getBoundingClientRect();
+  const big = canvasSize(state);
+  const p = minimapTarget(ev.clientX - rect.left, ev.clientY - rect.top, { w: rect.width, h: rect.height }, big);
+  const wrap = canvas.parentElement;
+  const k = canvas.clientWidth / big.w;
+  wrap.scrollTo({ left: p.x * k - wrap.clientWidth / 2, top: p.y * k - wrap.clientHeight / 2 });
+  drawMinimap(false);
 }
 
 // What route to draw: a move this turn (solid), a multi-turn order to the hovered tile (dashed,
@@ -1561,7 +1614,15 @@ $('zoom').addEventListener('click', () => {
   wrap.classList.toggle('zoomed');
   $('zoom').textContent = wrap.classList.contains('zoomed') ? 'Zoom out' : 'Zoom map';
   $('zoom').setAttribute('aria-pressed', wrap.classList.contains('zoomed'));
+  minimapCache = null;
+  drawMinimap(true);
 });
+canvas.parentElement.addEventListener('scroll', () => drawMinimap(false), { passive: true });
+window.addEventListener('resize', () => drawMinimap(true));
+let minimapDrag = false;
+$('minimap').addEventListener('pointerdown', (ev) => { minimapDrag = true; $('minimap').setPointerCapture?.(ev.pointerId); minimapJump(ev); });
+$('minimap').addEventListener('pointermove', (ev) => { if (minimapDrag) minimapJump(ev); });
+for (const type of ['pointerup', 'pointercancel']) $('minimap').addEventListener(type, () => { minimapDrag = false; });
 canvas.addEventListener('click', onClick);
 canvas.addEventListener('mousemove', onMove);
 canvas.addEventListener('mouseleave', () => { hover = null; $('tooltip').hidden = true; draw(); });

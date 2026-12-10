@@ -235,6 +235,9 @@ export const SAVE_SLOTS = { count: 3 };
 // go back further than the turn in progress – before a battle that went wrong, or after a defeat.
 export const TURN_HISTORY = { count: 5 };
 
+// Minimap (phone, zoomed map): width in CSS pixels and how much a tile in the fog is darkened (0–1).
+export const MINIMAP = { width: 150, fogDim: 0.45 };
+
 // Map sizes for the new game dialog.
 export const MAP_SIZES = {
   small:  { name: 'Small',  cols: 10, rows: 8,  neutralCities: 2, desc: 'quick game' },

@@ -399,6 +399,59 @@ export function exploredTiles(state, player) {
   return new Set(state.explored ? state.explored[player] : []);
 }
 
+// ---------- minimap ----------
+// What the viewer's minimap shows, tile by tile – only what the big map would show them:
+// { cells: [{ q, r, terrain, fog, land, city, unit, ghost }], explored: share of the map explored (0–1) }.
+// terrain is null on an unexplored tile (and nothing else is told there); fog = explored but not seen now;
+// land = owner of the territory (player index, null neutral, undefined none); city = owner of a city on the
+// tile (undefined when none); unit = owner of a unit the viewer can see there; ghost = a last-seen marker.
+export function minimapInfo(state, viewer) {
+  const visible = visibleTiles(state, viewer);
+  const explored = exploredTiles(state, viewer);
+  const land = territoryMap(state);
+  const cityOwner = new Map(state.cities.map((c) => [c.id, c.owner]));
+  const cityAtKey = new Map(state.cities.map((c) => [key(c.q, c.r), c.owner]));
+  const unitAtKey = new Map();
+  for (const u of state.units) {
+    const k = key(u.q, u.r);
+    if (u.owner === viewer || visible.has(k)) unitAtKey.set(k, u.owner);
+  }
+  const ghosts = new Set(lastSeen(state, viewer).map((g) => key(g.q, g.r)));
+  const cells = [];
+  let known = 0;
+  for (const t of Object.values(state.tiles)) {
+    const k = key(t.q, t.r);
+    if (!explored.has(k)) {
+      cells.push({ q: t.q, r: t.r, terrain: null, fog: true });
+      continue;
+    }
+    known++;
+    const cell = { q: t.q, r: t.r, terrain: t.terrain, fog: !visible.has(k) };
+    if (land.has(k)) cell.land = cityOwner.get(land.get(k));
+    if (cityAtKey.has(k)) cell.city = cityAtKey.get(k);
+    if (unitAtKey.has(k)) cell.unit = unitAtKey.get(k);
+    else if (ghosts.has(k)) cell.ghost = true;
+    cells.push(cell);
+  }
+  return { cells, explored: cells.length ? known / cells.length : 0 };
+}
+
+// "Explored 64 % of the map" – the minimap caption.
+export function minimapText(info) {
+  const pct = Math.round(info.explored * 100);
+  return pct >= 100 ? 'Whole map explored' : `Explored ${pct} % of the map`;
+}
+
+// The point of the big map (in its own pixels) to centre on after a tap at (x, y) on the minimap,
+// both measured from their top-left corners; clamped into the map.
+export function minimapTarget(x, y, mini, big) {
+  const k = big.w / mini.w;
+  return {
+    x: Math.min(big.w, Math.max(0, x * k)),
+    y: Math.min(big.h, Math.max(0, y * (big.h / mini.h))),
+  };
+}
+
 // ---------- last-seen markers ----------
 // state.sightings[viewer] = [{ unitId, type, owner, q, r, hp, turn, left? }]: enemy units the viewer has
 // seen but can't see now. `turn` is when it was last seen; `left` means it was seen walking out of

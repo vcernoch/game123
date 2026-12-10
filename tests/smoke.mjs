@@ -872,6 +872,22 @@ try {
   if (await phone.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)) {
     throw new Error('touch: zoomed map caused horizontal page scroll');
   }
+  // minimap: shown with the zoomed map, a tap on its right edge scrolls the map there
+  const mm = await phone.evaluate(() => {
+    const box = document.getElementById('minimap-box');
+    const r = document.getElementById('minimap').getBoundingClientRect();
+    return { hidden: box.hidden, text: document.getElementById('minimap-text').textContent, x: r.left, y: r.top, w: r.width, h: r.height,
+      left: document.querySelector('.board-wrap').scrollLeft };
+  });
+  if (mm.hidden || mm.w < 100 || mm.h < 40 || !/Explored \d+ % of the map/.test(mm.text)) throw new Error(`minimap: ${JSON.stringify(mm)}`);
+  await phone.touchscreen.tap(mm.x + mm.w - 3, mm.y + mm.h / 2);
+  const mmAfter = await phone.evaluate(() => {
+    const wrap = document.querySelector('.board-wrap');
+    return { left: wrap.scrollLeft, max: wrap.scrollWidth - wrap.clientWidth, wide: document.documentElement.scrollWidth > window.innerWidth + 1 };
+  });
+  if (mmAfter.left < mmAfter.max - 2 || mmAfter.max <= 0 || mmAfter.wide) throw new Error(`minimap tap did not scroll: ${JSON.stringify({ mm, mmAfter })}`);
+  await phone.screenshot({ path: 'artifacts/screenshot-minimap.png' });
+  await phone.touchscreen.tap(mm.x + 3, mm.y + 3);
   // touch attack: the first tap on an enemy shows the estimate with the combat breakdown under it
   const duelPlan = await phone.evaluate(async (id) => {
     const g = await import('./src/game.js');

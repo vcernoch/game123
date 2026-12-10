@@ -1,6 +1,6 @@
 // Canvas rendering. No game logic, only drawing the state.
 import { hexToPixel, hexCorners, pixelToHex, key, neighbors, DIRS } from './hex.js';
-import { TERRAIN, UNIT_TYPES, PLAYERS, NEUTRAL_COLOR, RANKS, GROWTH, OUTLOOK, EXPOSURE } from './rules.js';
+import { TERRAIN, UNIT_TYPES, PLAYERS, NEUTRAL_COLOR, RANKS, GROWTH, OUTLOOK, EXPOSURE, MINIMAP } from './rules.js';
 import { territoryMap, ruinBelieved, isPillaged, citySize, cityUnrest, focusOf, seasonAt, cityEncircled } from './game.js';
 
 export const HEX_SIZE = 32;
@@ -25,6 +25,64 @@ export function tileCenter(q, r) {
 export function pickHex(x, y) {
   const o = origin();
   return pixelToHex(x - o.x, y - o.y, HEX_SIZE);
+}
+
+// Minimap: the whole board shrunk to the ctx's width (w × h CSS pixels) – terrain, territory tint, cities,
+// seen units, last-seen markers – and a white frame around the part of the big map in view.
+// info = minimapInfo(); frame = { x, y, w, h } in big-map pixels (or null).
+export function renderMinimap(ctx, state, info, w, h, frame) {
+  const big = canvasSize(state);
+  const k = w / big.w;
+  const kh = h / big.h;
+  ctx.clearRect(0, 0, w, h);
+  ctx.fillStyle = '#1b1f27';
+  ctx.fillRect(0, 0, w, h);
+  const size = HEX_SIZE * k;
+  for (const c of info.cells) {
+    const p = tileCenter(c.q, c.r);
+    const x = p.x * k;
+    const y = p.y * kh;
+    hexPath(ctx, x, y, size + 0.3);
+    ctx.fillStyle = c.terrain ? TERRAIN[c.terrain].color : '#2a2f3a';
+    ctx.fill();
+    if (c.land !== undefined) {
+      ctx.fillStyle = c.land === null ? 'rgba(232,226,208,0.25)' : PLAYERS[c.land].color + '44';
+      ctx.fill();
+    }
+    if (c.terrain && c.fog) {
+      ctx.fillStyle = `rgba(12,14,22,${MINIMAP.fogDim})`;
+      ctx.fill();
+    }
+  }
+  for (const c of info.cells) {
+    if (c.city === undefined && c.unit === undefined && !c.ghost) continue;
+    const p = tileCenter(c.q, c.r);
+    const x = p.x * k;
+    const y = p.y * kh;
+    if (c.city !== undefined) {
+      const s = Math.max(4, size * 1.3);
+      ctx.fillStyle = c.city === null ? NEUTRAL_COLOR : PLAYERS[c.city].color;
+      ctx.fillRect(x - s / 2, y - s / 2, s, s);
+      ctx.strokeStyle = '#111';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(x - s / 2, y - s / 2, s, s);
+    }
+    if (c.unit !== undefined || c.ghost) {
+      const owner = c.unit !== undefined ? c.unit : null;
+      ctx.beginPath();
+      ctx.arc(x, y, Math.max(1.8, size * 0.5), 0, Math.PI * 2);
+      ctx.fillStyle = owner === null ? 'rgba(200,200,200,0.7)' : PLAYERS[owner].light;
+      ctx.fill();
+      ctx.strokeStyle = owner === null ? '#555' : PLAYERS[owner].color;
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
+  }
+  if (frame) {
+    ctx.strokeStyle = '#fff';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(frame.x * k + 0.75, frame.y * kh + 0.75, Math.max(4, frame.w * k - 1.5), Math.max(4, frame.h * kh - 1.5));
+  }
 }
 
 function hexPath(ctx, cx, cy, size) {

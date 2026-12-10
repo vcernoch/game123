@@ -51,6 +51,11 @@ main {
 }
 .board-wrap { min-width: 0; position: relative; }
 .zoom-btn { display: none; }
+.zoom-bar { display: none; }
+/* minimap next to the zoom button (phone, zoomed map only) */
+#minimap-box { margin: 0; flex: none; text-align: center; }
+#minimap { width: 150px; max-width: none; border-radius: 4px; border: 1px solid #3c434f; background: #1b1f27; touch-action: none; cursor: pointer; }
+#minimap-text { display: block; font-size: 11px; margin-top: 2px; }
 .confirm { color: var(--accent); font-weight: 600; }
 /* combat breakdown under an attack preview (tooltip and touch confirmation) */
 .breakdown { display: block; margin-top: 3px; font-size: 11px; line-height: 1.35; color: var(--muted); font-weight: normal; white-space: normal; }
@@ -143,7 +148,8 @@ fieldset .seed-row + small { margin-left: 0; }
   .actions { margin-left: 0; }
   .stats { gap: 4px 12px; }
   /* zoomed map: bigger hexes for fingers, scrolling inside the frame (the page itself doesn't scroll sideways) */
-  .zoom-btn { display: block; width: 100%; }
+  .zoom-bar { display: flex; gap: 10px; align-items: flex-start; }
+  .zoom-btn { display: block; width: 100%; flex: 1; }
   .board-wrap.zoomed { overflow: auto; max-height: 75vh; border-radius: 8px; -webkit-overflow-scrolling: touch; }
   .board-wrap.zoomed canvas { width: var(--zoom-w, 820px); max-width: none; }
 }

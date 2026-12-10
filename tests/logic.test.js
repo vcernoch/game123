@@ -7,6 +7,7 @@ import {
   visibleTiles, exploredTiles, build, unitCost, rankOf, stepCost, getUnit,
   buildingCost, unitMove, factionOf, armyPower, riverBetween, riverDefense, flankers, flankBonus, highGroundBonus, chargeBonus, chargeReady, movesSpent,
   rollHappening, applyHappening, cityIncome, logFor, isUndoableMove, canFortify, fortify, activeUnits, territoryMap, territoryOwner, planRoute, setOrder, runOrders, cancelOrder, cityHeal, citySight, cityResources, unitSummary, zocTiles,
+  minimapInfo, minimapText, minimapTarget,
   exportGame, importGame, saveFileName, saveSummary, slotRecord, readSlot, slotText, slotKey, turnCheckpoint, restartCheck, restartText, turnHistory, historyEntries, rewindCheck, historyText, stateProblem, SAVE_FORMAT, threatTiles, parseSeed, restartOptions, MAX_SEED,
   upgradeOptions, upgradeUnit, upgradeCost, canDisband, disbandRefund, disbandUnit,
   turnReport, reportText, reportIsBad, updateSightings, lastSeen, lastSeenAt, lastSeenText,
@@ -9813,4 +9814,64 @@ test('turn history: how the last turns began is kept per game, newest wins, and 
   const lastBack = rewindCheck(list.at(-1), over);
   assert.ok(lastBack.state, lastBack.reason);
   assert.equal(lastBack.state.winner, null);
+});
+
+test('minimap: shows only what the big map shows, explored share, tap target', () => {
+  const s = createGame({ seed: 31 });
+  const before = JSON.stringify(s);
+  const info = minimapInfo(s, 0);
+  assert.equal(JSON.stringify(s), before, 'pure');
+  assert.equal(info.cells.length, Object.keys(s.tiles).length);
+  const explored = exploredTiles(s, 0);
+  const visible = visibleTiles(s, 0);
+  assert.equal(info.explored, explored.size / info.cells.length);
+  assert.ok(info.explored > 0 && info.explored < 1);
+  const at = (q, r) => info.cells.find((c) => c.q === q && c.r === r);
+  for (const c of info.cells) {
+    const k = `${c.q},${c.r}`;
+    if (!explored.has(k)) {
+      assert.deepEqual(c, { q: c.q, r: c.r, terrain: null, fog: true }, 'nothing is told about unexplored land');
+    } else {
+      assert.equal(c.terrain, s.tiles[k].terrain);
+      assert.equal(c.fog, !visible.has(k));
+    }
+  }
+  // own units and city show, the enemy capital (unexplored at the start) doesn't
+  for (const u of s.units.filter((x) => x.owner === 0)) assert.equal(at(u.q, u.r).unit, 0);
+  const mine = s.cities.find((c) => c.owner === 0);
+  assert.equal(at(mine.q, mine.r).city, 0);
+  assert.equal(at(mine.q, mine.r).land, 0);
+  const theirs = s.cities.find((c) => c.owner === 1);
+  assert.equal(at(theirs.q, theirs.r).city, undefined);
+  assert.equal(s.units.filter((x) => x.owner === 1).some((u) => at(u.q, u.r).unit === 1), false, 'enemy units in the fog stay hidden');
+  // an enemy unit next to an own one is seen; the viewer's own view only
+  const own = s.units.find((x) => x.owner === 0);
+  const spot = Object.values(s.tiles).find((t) => isPassable(s, t.q, t.r) && !unitAt(s, t.q, t.r) && !cityAt(s, t.q, t.r)
+    && Math.abs(t.q - own.q) + Math.abs(t.r - own.r) + Math.abs(t.q + t.r - own.q - own.r) === 2);
+  spawnUnit(s, 'warrior', 1, spot.q, spot.r);
+  assert.equal(minimapInfo(s, 0).cells.find((c) => c.q === spot.q && c.r === spot.r).unit, 1);
+  // a last-seen marker shows as a ghost once the unit is out of sight
+  s.sightings = [[{ unitId: 999, type: 'warrior', owner: 1, q: theirs.q, r: theirs.r, hp: 10, turn: s.turn }], []];
+  const withGhost = minimapInfo(s, 0).cells.find((c) => c.q === theirs.q && c.r === theirs.r);
+  assert.equal(withGhost.unit, undefined);
+  assert.equal(withGhost.terrain, null, 'a marker on unexplored land is not drawn');
+  assert.equal(withGhost.ghost, undefined);
+  s.explored[0] = [...s.explored[0], `${theirs.q},${theirs.r}`].sort();
+  const remembered = minimapInfo(s, 0).cells.find((c) => c.q === theirs.q && c.r === theirs.r);
+  assert.equal(remembered.ghost, true, 'explored land out of sight shows the marker');
+  assert.equal(remembered.fog, true);
+  assert.equal(remembered.unit, undefined, 'the enemy capital garrison stays hidden');
+  // texts
+  assert.equal(minimapText({ explored: 0.643 }), 'Explored 64 % of the map');
+  assert.equal(minimapText({ explored: 1 }), 'Whole map explored');
+  // without fog everything is known
+  const open = createGame({ seed: 31, fog: false });
+  const all = minimapInfo(open, 0);
+  assert.equal(all.explored, 1);
+  assert.equal(all.cells.filter((c) => c.city !== undefined).length, open.cities.length);
+  assert.ok(open.units.every((u) => all.cells.find((c) => c.q === u.q && c.r === u.r).unit === u.owner));
+  assert.ok(all.cells.every((c) => !c.fog));
+  // tap target: scaled to the big map and clamped inside it
+  assert.deepEqual(minimapTarget(75, 50, { w: 150, h: 100 }, { w: 900, h: 600 }), { x: 450, y: 300 });
+  assert.deepEqual(minimapTarget(-5, 120, { w: 150, h: 100 }, { w: 900, h: 600 }), { x: 0, y: 600 });
 });

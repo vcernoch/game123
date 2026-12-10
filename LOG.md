@@ -2,6 +2,17 @@
 
 Newest entry on top. Format: date – what was done – test status – questions for Vladimír.
 
+## 2026-12-10 – Minimap (v0.83.0)
+- **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.83.0) is ahead of `main` (v0.37.0) – please merge it.
+- Starting state green (196 logic tests + smoke).
+- Phase 35 was done, so a new Phase 36 (finding your way), own improvement. On a phone the zoomed map shows only a corner of a large map at a time; finding a unit, the front or an unexplored edge meant scrolling around blind.
+- `MINIMAP` in `rules.js` (`width` 150 CSS px, `fogDim` 0.45). In `game.js`: `minimapInfo(state, viewer)` (pure) → `{ cells, explored }` – per tile its terrain (null and nothing else on unexplored land), fog, territory owner, city owner, the owner of a unit the viewer sees there, a last-seen marker; `minimapText` ("Explored 64 % of the map" / "Whole map explored"), `minimapTarget` (minimap tap → big-map point, clamped). Cities on explored land show their owner exactly like the big map does (no new leak).
+- `renderMinimap` in `render.js`: small hexes, territory tint, cities as squares, units as dots, grey dots for markers, a white frame around the part of the big map in view.
+- UI: the zoom button and the minimap share a row (`.zoom-bar`); the minimap only shows while the map is zoomed on a narrow screen. It is rebuilt on every redraw (a few hundred tiles), scrolling the map only moves the frame; a tap or drag on it centres the map there. Help text updated.
+- No state structure change (`state.version` stays 43), no rule or AI change.
+- Tests: +1 logic (pure, a cell per tile, nothing told about unexplored land, fog flag, own units/city/territory, enemy capital and units in the fog hidden, a visible enemy shown, last-seen marker only on explored land, explored share, texts, no-fog game shows all, tap target scaling and clamping). Smoke test: on the touch phone the minimap appears with the zoomed map with its caption, a tap on its right edge scrolls the map fully right without page side-scroll (`artifacts/screenshot-minimap.png`).
+- Status: `npm run check` green (197 logic tests + smoke).
+
 ## 2026-12-09 – Earlier turns (v0.82.0)
 - **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.82.0) is ahead of `main` (v0.37.0) – please merge it.
 - Starting state green (195 logic tests + smoke).

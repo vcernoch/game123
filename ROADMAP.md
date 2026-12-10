@@ -196,5 +196,8 @@ Check off `[x]` when done. Add new ideas to the end of the relevant phase or to 
 - [x] Restart turn (⟲ / U): the state at the start of the player's turn (or when a game is started or loaded) is kept in the browser; a button in the Saves panel – pressed twice – puts the board back to it so the whole turn can be played again; stale checkpoints (another game or turn), the AI's turn and a finished game are refused, the checkpoint survives a page reload
 - [x] Earlier turns: the browser keeps how the player's last 5 turns of the game in progress began (rolling, dropped for another game or a branch the player went back from); the Saves panel lists them newest first with cities, units and gold, and "⟲ Back" – pressed twice – goes back to one, also after a defeat
 
+## Phase 36 – finding your way (own improvements)
+- [x] Minimap: with the zoomed map on a phone, a small overview next to the zoom button shows the whole land as the player knows it – terrain, territory tint, cities, the units they see, last-seen markers, the fog dimmed, unexplored land dark – with a frame around the part in view and "Explored N % of the map"; a tap or drag on it scrolls the map there
+
 ## Ideas (unordered)
 - Diplomacy with multiple AIs
