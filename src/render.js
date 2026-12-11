@@ -1779,3 +1779,67 @@ function drawUnit(ctx, u, x, y, selected, active) {
   }
   ctx.restore();
 }
+
+// Map key (🗺 panel): one sample tile of a kind of map thing (MAP_KEY in rules.js), drawn with the same
+// pictures as the big map, scaled into a size × size canvas (CSS pixels; the ctx already carries the pixel ratio).
+export function drawKeySample(ctx, id, size) {
+  const c = { x: HEX_SIZE, y: HEX_SIZE };
+  ctx.save();
+  ctx.clearRect(0, 0, size, size);
+  ctx.scale(size / (HEX_SIZE * 2), size / (HEX_SIZE * 2));
+  const terrain = TERRAIN[id] ? id : 'plains';
+  hexPath(ctx, c.x, c.y, HEX_SIZE - 1);
+  ctx.fillStyle = TERRAIN[terrain].color;
+  ctx.fill();
+  drawTerrainDetail(ctx, terrain, c.x, c.y);
+  const corners = hexCorners(c.x, c.y, HEX_SIZE - 1);
+  const road = () => {
+    ctx.save();
+    ctx.lineCap = 'round';
+    for (const [color, width] of [['#6b4f2a', 6], ['#c9a66b', 3]]) {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = width;
+      ctx.beginPath();
+      ctx.moveTo(c.x - HEX_SIZE * 0.86, c.y);
+      ctx.lineTo(c.x + HEX_SIZE * 0.86, c.y);
+      ctx.stroke();
+    }
+    ctx.restore();
+  };
+  const river = () => {
+    // the right-hand edge of the hex (between the corners at −30° and 30°)
+    const [p1, p2] = [corners[0], corners[1]];
+    ctx.save();
+    ctx.lineCap = 'round';
+    for (const [color, width] of [['#1f4f86', 6], ['#5fa8e8', 3.5]]) {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = width;
+      ctx.beginPath();
+      ctx.moveTo(p1.x, p1.y);
+      ctx.lineTo(p2.x, p2.y);
+      ctx.stroke();
+    }
+    ctx.restore();
+    return [p1, p2];
+  };
+  switch (id) {
+    case 'river': river(); break;
+    case 'bridge': { road(); const [p1, p2] = river(); drawBridge(ctx, p1, p2); break; }
+    case 'road': road(); break;
+    case 'gold': case 'horses': drawResource(ctx, id, c.x, c.y); break;
+    case 'pillaged': drawResource(ctx, 'gold', c.x, c.y); drawPillaged(ctx, c.x, c.y); break;
+    case 'ruin': drawRuin(ctx, c.x, c.y); break;
+    case 'farm': drawFarm(ctx, c.x, c.y); break;
+    case 'sapling': drawSaplings(ctx, c.x, c.y); break;
+    case 'stumps': drawStumps(ctx, c.x, c.y); break;
+    case 'stockade': drawStockade(ctx, c.x, c.y); break;
+    case 'beacon': drawBeacon(ctx, c.x, c.y); break;
+    case 'sighting': drawGhost(ctx, { type: 'warrior', owner: 1 }, c.x, c.y - 2); break;
+    default: break;
+  }
+  hexPath(ctx, c.x, c.y, HEX_SIZE - 1);
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = 'rgba(0,0,0,0.25)';
+  ctx.stroke();
+  ctx.restore();
+}

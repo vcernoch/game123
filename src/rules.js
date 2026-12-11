@@ -243,6 +243,20 @@ export const MINIMAP = { width: 150, fogDim: 0.45 };
 // threatened when a visible enemy stands within `dangerRange` tiles (the advisor's distance).
 export const CITY_LIST = { reachTries: 3, dangerRange: 3 };
 
+// Map key (🗺): the kinds of things the map can show, in the order the panel lists them. Each row's meaning is
+// worked out from the rules (mapKeyText in game.js), its picture is drawn by render.js (drawKeySample).
+export const MAP_KEY = {
+  order: ['plains', 'forest', 'hills', 'mountain', 'water', 'river', 'bridge', 'road', 'gold', 'horses', 'pillaged',
+    'ruin', 'farm', 'sapling', 'stumps', 'stockade', 'beacon', 'sighting'],
+  kinds: {
+    plains: { name: 'Plains' }, forest: { name: 'Forest' }, hills: { name: 'Hills' }, mountain: { name: 'Mountains' },
+    water: { name: 'Water' }, river: { name: 'River' }, bridge: { name: 'Bridge' }, road: { name: 'Road' },
+    gold: { name: 'Gold mine' }, horses: { name: 'Horses' }, pillaged: { name: 'Pillaged resource' },
+    ruin: { name: 'Ancient ruin' }, farm: { name: 'Farm' }, sapling: { name: 'Saplings' }, stumps: { name: 'Stumps' },
+    stockade: { name: 'Stockade' }, beacon: { name: 'Beacon' }, sighting: { name: 'Last seen' },
+  },
+};
+
 // Map pins: the player's own marks on known land (notes only – no rule or AI reads them).
 // glyph = what the canvas draws on the pin (drawn shapes, no font needed); icon = the button label.
 export const PINS = {

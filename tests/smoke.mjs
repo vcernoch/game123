@@ -1214,6 +1214,58 @@ try {
   await page.evaluate(() => document.getElementById('cities-panel').scrollIntoView());
   await page.screenshot({ path: 'artifacts/screenshot-cities.png' });
   await page.click('#cities-open'); // closes it again
+  // map key: hidden until the 🗺 header button brings it up; it lists the kinds of signs on the known map with a
+  // drawn sample each; ⌖ shows the nearest place of a kind (to the selected city) with a pulsing ring, a second
+  // press the next one; no sideways scroll; , puts it away again
+  if (!(await page.evaluate(() => document.getElementById('key-panel').hidden))) throw new Error('map key: shown before asked for');
+  await page.click('#key-open');
+  await page.waitForSelector('#map-key .key-row');
+  const mapKeyUi = await page.evaluate(async () => {
+    const g = await import('./src/game.js');
+    const st = window.__game.getState();
+    const c = st.cities.find((x) => x.id === window.__game.selectedCityId());
+    const rows = g.mapKey(st, 0, { q: c.q, r: c.r });
+    const lis = [...document.querySelectorAll('#map-key .key-row')];
+    const drawn = lis.map((li) => {
+      const cv = li.querySelector('canvas');
+      const d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data;
+      let n = 0;
+      for (let i = 3; i < d.length; i += 4) if (d[i] > 0) n++;
+      return n > cv.width * cv.height * 0.3;
+    });
+    return { ids: lis.map((li) => li.dataset.keyId), want: rows.map((r) => r.id), drawn: drawn.every(Boolean),
+      count: document.getElementById('key-count').textContent, text: document.getElementById('map-key').textContent,
+      pressed: document.getElementById('key-open').getAttribute('aria-pressed') };
+  });
+  if (mapKeyUi.ids.join() !== mapKeyUi.want.join() || !mapKeyUi.drawn || !mapKeyUi.ids.includes('plains') || mapKeyUi.pressed !== 'true'
+    || !mapKeyUi.count.endsWith('kinds on your map') || !mapKeyUi.text.includes('costs 1 move to enter')) {
+    throw new Error(`map key: ${JSON.stringify(mapKeyUi)}`);
+  }
+  const keyPick = mapKeyUi.want.find((id) => id !== 'plains') || 'plains';
+  const keyShown = [];
+  for (let i = 0; i < 2; i++) {
+    await page.click(`#map-key [data-key-go="${keyPick}"]`);
+    keyShown.push(await page.evaluate(async (id) => {
+      const g = await import('./src/game.js');
+      const st = window.__game.getState();
+      const c = st.cities.find((x) => x.id === window.__game.selectedCityId());
+      const row = g.mapKey(st, 0, { q: c.q, r: c.r }).find((r) => r.id === id);
+      return { ping: window.__game.ping(), spots: row.spots.slice(0, 2), count: row.count,
+        label: document.querySelector(`#map-key [data-key-go="${id}"]`).textContent.trim(),
+        wide: document.documentElement.scrollWidth > window.innerWidth + 1 };
+    }, keyPick));
+  }
+  for (const [i, k] of keyShown.entries()) {
+    const want = k.spots[Math.min(i, k.count - 1)];
+    const at = k.count > 1 ? i + 1 : 1;
+    if (!k.ping || k.ping.q !== want.q || k.ping.r !== want.r || k.label !== `⌖ ${at}/${k.count}` || k.wide) {
+      throw new Error(`map key ⌖ press ${i + 1}: ${JSON.stringify(k)}`);
+    }
+  }
+  await page.evaluate(() => document.getElementById('key-panel').scrollIntoView());
+  await page.screenshot({ path: 'artifacts/screenshot-mapkey.png' });
+  await page.keyboard.press(','); // the shortcut puts it away again
+  if (!(await page.evaluate(() => document.getElementById('key-panel').hidden))) throw new Error('map key: , did not put the panel away');
   await page.click('#army-panel summary');
   await page.click('#zoom');
   await page.keyboard.press('Escape'); // the next sections start without a selection

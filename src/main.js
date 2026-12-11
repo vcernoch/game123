@@ -10,7 +10,7 @@ import {
   rallyPath, setRally, clearRally, swapPartners, swapUnits, canBuildRoad, buildRoad, canFell, fellForest, canPlant, plantForest, saplingRoundsLeft, canFarm, buildFarm, farmCities, canStockade, buildStockade, canBeacon, lightBeacon, beaconReveals, beaconSight, beaconAlarms, alarmText, timelineFor, adviseTurn, suggestRecruit, growthText, tradeText, tradeRoute, unrestText, breachText, siegeText, siegePlan, siegePlanText, focusOf, focusText, setFocus, levy, levyProblem, setRecruitOrder, clearRecruitOrder, recruitOrderText, enemyTurnReplay,
   perkAttackMult, perkOptions, perkChoices, perkText, learnPerk, seasonInfo, seasonStarted, riverCrossCost, frostBound, frostLoss, harvestGold, winterCamp, campSaves, incomeLedger, lostText, sackRisk,
   attackOutlook, attackOutlooks, outlookText, moveExposure, exposureText, healForecast, healText, healAt, restSpot, restText,
-  canAim, aimProblem, takeAim, aimTiles, aimWarning, minimapInfo, minimapText, minimapTarget, cityList, cityRowText, cityListText,
+  canAim, aimProblem, takeAim, aimTiles, aimWarning, minimapInfo, minimapText, minimapTarget, mapKey, mapKeySummary, cityList, cityRowText, cityListText,
   placePin, pinsOf, pinAt, clearPins, carryPins, pinText, pinTipText, pinLabel,
 } from './game.js';
 import { createAnimator } from './anim.js';
@@ -20,7 +20,7 @@ import { chartSvg, summaryRows, hallOfFameHtml, timelineHtml } from './stats.js'
 import { GAME_VERSION, GAME_DATE } from './version.js';
 import { runAITurn } from './ai.js';
 import { SHORTCUTS, keyAction, recruitKey } from './keys.js';
-import { render, renderMinimap, canvasSize, pickHex, tileCenter } from './render.js';
+import { render, renderMinimap, canvasSize, pickHex, tileCenter, drawKeySample } from './render.js';
 import { key, neighbors } from './hex.js';
 import {
   UNIT_TYPES, TERRAIN, PLAYERS, DIFFICULTY, BUILDINGS, RANKS, FACTIONS, MAP_SIZES, MINIMAP, RIVER, HAPPENINGS, FORTIFY, FORCED_MARCH, TERRITORY, ECONOMY, RESOURCES, HIGH_GROUND, CHARGE, INSPIRE, RUINS, PILLAGE, REPAIR, ROADWORK, TIMBER, PLANTING, FARMS, STOCKADE, BEACON, SENTRY, FOCUS, LEVY, PERKS, SEASONS, LEDGER, OUTLOOK, BREACH, OVERWATCH, COVER, SAVE_SLOTS, PINS,
@@ -805,6 +805,7 @@ function updateHud() {
   updateCities();
   updateAdvisor();
   updateTreasury();
+  updateMapKey();
 }
 
 // ---------- map pins ----------
@@ -1019,6 +1020,80 @@ function toggleCities() {
   citiesKey = '';
   updateCities(); // fill it now – the toggle event comes later
   if (p.open) p.scrollIntoView({ block: 'nearest' });
+}
+
+// ---------- map key ----------
+// 🗺 panel: every kind of thing on the player's map with a sample picture and what it means now; ⌖ scrolls the
+// map to the nearest one (to the selected unit or city, else the capital) and pulses it, again for the next.
+let mapKeyCache = '';
+let keyCursor = null; // { id, i }: the kind last shown and which of its places
+
+function keyOrigin() {
+  const u = selectedId !== null ? getUnit(state, selectedId) : null;
+  const c = selectedCityId !== null ? state.cities.find((x) => x.id === selectedCityId) : null;
+  const home = state.cities.find((x) => x.owner === 0 && x.capital) || state.cities.find((x) => x.owner === 0);
+  const o = u || c || home;
+  return o ? { q: o.q, r: o.r } : null;
+}
+
+function mapKeyRows() {
+  return mapKey(state, 0, keyOrigin());
+}
+
+function updateMapKey() {
+  const open = $('key-panel').open;
+  const rows = open ? mapKeyRows() : null;
+  const k = `${open}:${busy()}:${JSON.stringify(keyCursor)}:${JSON.stringify(rows)}`;
+  if (k === mapKeyCache) return;
+  mapKeyCache = k;
+  if (!open) { $('key-count').textContent = ''; $('map-key').innerHTML = ''; return; }
+  $('key-count').textContent = mapKeySummary(rows);
+  if (!rows.length) { $('map-key').innerHTML = '<li class="hint">You know nothing of the land yet.</li>'; return; }
+  $('map-key').innerHTML = rows.map((r) => {
+    const at = keyCursor && keyCursor.id === r.id && keyCursor.i < r.count ? `${keyCursor.i + 1}/${r.count}` : `×${r.count}`;
+    return `<li class="key-row${keyCursor && keyCursor.id === r.id ? ' sel' : ''}" data-key-id="${r.id}">
+      <canvas width="72" height="72" aria-hidden="true"></canvas>
+      <span class="nm">${esc(r.name)}<small>${esc(r.text)}</small></span>
+      <button type="button" class="secondary go" data-key-go="${r.id}" title="Show where on the map" ${busy() ? 'disabled' : ''}>⌖ ${at}</button></li>`;
+  }).join('');
+  const dpr = window.devicePixelRatio || 1;
+  for (const li of $('map-key').querySelectorAll('li[data-key-id]')) {
+    const cv = li.querySelector('canvas');
+    cv.width = Math.round(36 * dpr);
+    cv.height = Math.round(36 * dpr);
+    const c2 = cv.getContext('2d');
+    c2.scale(dpr, dpr);
+    drawKeySample(c2, li.dataset.keyId, 36);
+  }
+}
+
+// ⌖ on a key row: the nearest place of that kind, then the next one on each further press.
+function showKeySpot(id) {
+  if (busy()) return;
+  const row = mapKeyRows().find((r) => r.id === id);
+  if (!row) return;
+  keyCursor = { id, i: keyCursor && keyCursor.id === id ? (keyCursor.i + 1) % row.count : 0 };
+  const spot = row.spots[keyCursor.i];
+  sound.play('click');
+  updateMapKey();
+  pingTile(spot.q, spot.r);
+}
+
+// The panel lives out of the way (hidden) until the 🗺 button or , brings it up; folding it puts it away again.
+function toggleMapKey() {
+  const p = $('key-panel');
+  setMapKeyShown(p.hidden);
+  if (!p.hidden) p.scrollIntoView({ block: 'nearest' });
+}
+
+function setMapKeyShown(on) {
+  const p = $('key-panel');
+  p.hidden = !on;
+  p.open = on;
+  $('key-open').setAttribute('aria-pressed', String(on));
+  keyCursor = null;
+  mapKeyCache = '';
+  updateMapKey();
 }
 
 let treasuryKey = '';
@@ -1771,6 +1846,12 @@ $('treasury').addEventListener('click', (ev) => {
   bringIntoView(city.q, city.r);
 });
 $('cities-panel').addEventListener('toggle', () => { citiesKey = ''; updateCities(); });
+$('key-panel').addEventListener('toggle', () => { if (!$('key-panel').open && !$('key-panel').hidden) setMapKeyShown(false); });
+$('key-open').addEventListener('click', toggleMapKey);
+$('map-key').addEventListener('click', (ev) => {
+  const go = ev.target.closest('button[data-key-go]');
+  if (go) showKeySpot(go.dataset.keyGo);
+});
 $('cities-open').addEventListener('click', toggleCities);
 $('city-list').addEventListener('click', (ev) => {
   const row = ev.target.closest('button[data-city-row]');
@@ -1877,6 +1958,7 @@ window.addEventListener('keydown', (ev) => {
   else if (act.type === 'help') $('keys-dialog').showModal();
   else if (act.type === 'threats') toggleThreats();
   else if (act.type === 'treasury') toggleTreasury();
+  else if (act.type === 'mapKey') toggleMapKey();
   else if (act.type === 'replay') replayEnemyTurn();
   else if (act.type === 'animSpeed') cycleAnimSpeed();
   else if (act.type === 'rally') startRallyPick();

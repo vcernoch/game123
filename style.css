@@ -303,3 +303,13 @@ svg.chart .mark { stroke: #1d2128; stroke-width: 0.8; }
 .pin-bar { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; justify-content: space-between; margin: 0 0 6px; padding: 6px 10px; border-radius: 6px; background: #3a3424; color: var(--accent); font-size: 13px; }
 .pin-bar[hidden] { display: none; }
 .pin-bar button { flex: none; }
+
+/* map key (🗺) */
+#map-key { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; max-height: 340px; overflow-y: auto; }
+.key-row { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 4px 6px;
+  background: #2b3039; border-radius: 6px; border: 1px solid transparent; }
+.key-row.sel { border-color: var(--accent); }
+.key-row canvas { width: 36px; height: 36px; display: block; background: none; border-radius: 0; }
+.key-row .nm { overflow: hidden; font-size: 13px; }
+.key-row .nm small { display: block; color: var(--muted); font-size: 11px; line-height: 1.35; overflow-wrap: anywhere; }
+.key-row .go { min-width: 44px; padding: 4px 6px; font-size: 12px; white-space: nowrap; }

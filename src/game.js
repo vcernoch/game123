@@ -1,10 +1,10 @@
 // Pure game logic without DOM. The state is a plain JSON object (can be saved).
-import { key, neighbors, distance } from './hex.js';
+import { key, neighbors, distance, DIRS } from './hex.js';
 import { generateMap, hasRiverEdge } from './map.js';
 import {
   TERRAIN, UNIT_TYPES, PLAYERS, ECONOMY, VISION, DIFFICULTY, BUILDINGS, BUILDING_EFFECTS, RANKS, XP, ROAD_COST, RIVER, FLANK, HIGH_GROUND, CHARGE, SKIRMISH, PURSUIT, INSPIRE,
   FACTIONS, NO_FACTION, MAP_SIZES, HAPPENINGS, FORTIFY, TERRITORY, RESOURCES,
-  UPGRADES, UPGRADE, DISBAND, SIGHTINGS, RUINS, EXPLORE, PILLAGE, SACK, BOUNTY, REPAIR, ROADWORK, TIMBER, PLANTING, FARMS, SENTRY, VOLLEY, FORCED_MARCH, ANIM_SPEEDS, HEROES, MILESTONES, ADVISOR, COMBAT, GROWTH, TRADE, UNREST, FOCUS, LEVY, PERKS, SEASONS, LEDGER, OUTLOOK, EXPOSURE, HEAL_FORECAST, REST_SPOT, SIEGE, BREACH, STOCKADE, BEACON, OVERWATCH, COVER, STRIKES, SAVE_SLOTS, TURN_HISTORY, PINS, CITY_LIST,
+  UPGRADES, UPGRADE, DISBAND, SIGHTINGS, RUINS, EXPLORE, PILLAGE, SACK, BOUNTY, REPAIR, ROADWORK, TIMBER, PLANTING, FARMS, SENTRY, VOLLEY, FORCED_MARCH, ANIM_SPEEDS, HEROES, MILESTONES, ADVISOR, COMBAT, GROWTH, TRADE, UNREST, FOCUS, LEVY, PERKS, SEASONS, LEDGER, OUTLOOK, EXPOSURE, HEAL_FORECAST, REST_SPOT, SIEGE, BREACH, STOCKADE, BEACON, OVERWATCH, COVER, STRIKES, SAVE_SLOTS, TURN_HISTORY, PINS, CITY_LIST, MAP_KEY,
 } from './rules.js';
 import { createRng } from './rng.js';
 
@@ -510,6 +510,91 @@ export function cityListText(counts) {
   if (counts.enemy) parts.push(`${counts.enemy} enemy`);
   if (counts.neutral) parts.push(`${counts.neutral} neutral`);
   return parts.length ? parts.join(' · ') : 'none known';
+}
+
+// ---------- map key ----------
+// The 🗺 map key: every kind of thing the viewer's map shows them right now – terrain, rivers, bridges, roads,
+// resources, ruins, field works, last-seen markers – with what it means under the current rules (the viewer's
+// faction and the season counted) and where it is. Only explored land, and only what the big map draws there
+// (a ruin the viewer believes in, a pillaged mine as last known). origin = { q, r } to sort places by (the
+// selected unit or city, else the own capital); null → map order.
+// → [{ id, name, text, count, spots: [{ q, r }] }] in MAP_KEY.order, kinds not on the map left out; spots are
+// nearest to origin first (ties by tile key), count = spots.length.
+export function mapKey(state, viewer, origin = null) {
+  const explored = exploredTiles(state, viewer);
+  const spots = new Map(MAP_KEY.order.map((id) => [id, []]));
+  const add = (id, t) => spots.get(id).push({ q: t.q, r: t.r });
+  for (const t of Object.values(state.tiles)) {
+    const k = key(t.q, t.r);
+    const ns = (t.rivers || []).map((d) => ({ q: t.q + DIRS[d][0], r: t.r + DIRS[d][1] }));
+    if (!explored.has(k)) continue;
+    add(t.terrain, t);
+    if (ns.length) add('river', t);
+    if (t.road && ns.some((n) => { const nt = tileAt(state, n.q, n.r); return nt && nt.road; })) add('bridge', t);
+    if (t.road) add('road', t);
+    if (t.resource) add(t.resource, t);
+    if (t.resource && isPillaged(state, t)) add('pillaged', t);
+    if (ruinBelieved(state, t.q, t.r, viewer)) add('ruin', t);
+    if (t.farm) add('farm', t);
+    if (t.sapling !== undefined) add('sapling', t);
+    if (t.felled && t.terrain !== 'forest') add('stumps', t);
+    if (t.stockade) add('stockade', t);
+    if (t.beacon) add('beacon', t);
+  }
+  for (const g of lastSeen(state, viewer)) if (explored.has(key(g.q, g.r))) add('sighting', g);
+  const rows = [];
+  for (const id of MAP_KEY.order) {
+    const list = spots.get(id);
+    if (!list.length) continue;
+    if (origin) list.sort((a, b) => distance(a, origin) - distance(b, origin) || (key(a.q, a.r) < key(b.q, b.r) ? -1 : 1));
+    rows.push({ id, name: MAP_KEY.kinds[id].name, text: mapKeyText(state, viewer, id), count: list.length, spots: list });
+  }
+  return rows;
+}
+
+const keyPct = (x) => `${Math.round(x * 100)} %`;
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+// What a kind of map thing means, from the rules in force (viewer's faction, season).
+export function mapKeyText(state, viewer, id) {
+  const season = seasonKind(state);
+  const fac = factionOf(state, viewer);
+  if (TERRAIN[id]) {
+    const t = TERRAIN[id];
+    if (!t.passable) return id === 'water' ? 'impassable; rivers run into it' : 'impassable';
+    const cost = id === 'forest' && fac.forestCost ? fac.forestCost : t.cost;
+    const parts = [`costs ${plural(cost, 'move')} to enter`];
+    const def = t.defBonus + (id === 'forest' && fac.forestDefense ? fac.forestDefense : 0);
+    if (def) parts.push(`defense +${keyPct(def)}`);
+    if (COVER.terrain.includes(id)) parts.push(`+${keyPct(COVER.defBonus)} more against archers and catapults`);
+    if (CHARGE.blockedBy.includes(id)) parts.push('no cavalry charge into it');
+    if (HIGH_GROUND.terrain.includes(id)) parts.push(`+${keyPct(HIGH_GROUND.atkBonus)} attack on units below`);
+    return parts.join(' · ');
+  }
+  switch (id) {
+    case 'river':
+      return season.frozen
+        ? 'frozen now (winter): free to cross and no defense bonus'
+        : `crossing costs +${plural(riverCrossCost(state), 'move')}${season.riverExtra ? ' (spring thaw)' : ''} · defense +${keyPct(RIVER.defBonus)} against melee across it · frozen in winter`;
+    case 'bridge': return 'a road on both banks: crossing costs no extra move';
+    case 'road': return `a step from road to road costs ${ROAD_COST === 0.5 ? '½' : ROAD_COST} move; roads link cities into trade routes`;
+    case 'gold': return RESOURCES.gold.desc;
+    case 'horses': return `horsemen recruited in the city whose territory it lies in are ${RESOURCES.horses.discount.horseman} gold cheaper`;
+    case 'pillaged': return `plundered: gives its owner nothing for ${plural(PILLAGE.turns, 'turn')} unless repaired`;
+    case 'ruin': return 'the first unit to stop here finds treasure, experience, an old map or recruits';
+    case 'farm': return `+1 growth a turn for the city next to it (up to ${FARMS.perCity} per city); an enemy on it tramples it`;
+    case 'sapling': return `grows into a forest ${plural(PLANTING.rounds, 'round')} after planting`;
+    case 'stumps': return 'a felled forest – now plains';
+    case 'stockade': return `units of whoever holds the land defend +${keyPct(STOCKADE.defBonus)} and are safe from charges`;
+    case 'beacon': return `whoever holds the land sees ${BEACON.sight} tiles around it (${BEACON.sight + VISION.hillsBonus} on hills)`;
+    case 'sighting': return `an enemy unit last seen here; forgotten after ${plural(SIGHTINGS.maxAge, 'turn')} or when you see the tile`;
+    default: return '';
+  }
+}
+
+// "14 kinds on your map" – the panel summary.
+export function mapKeySummary(rows) {
+  return rows.length ? `${rows.length} kind${rows.length === 1 ? '' : 's'} on your map` : 'nothing known';
 }
 
 // ---------- minimap ----------

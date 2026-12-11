@@ -2,6 +2,18 @@
 
 Newest entry on top. Format: date – what was done – test status – questions for Vladimír.
 
+## 2026-12-11 – Map key (v0.86.0)
+- **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.86.0) is ahead of `main` (v0.37.0) – please merge it.
+- Starting state green (199 logic tests + smoke).
+- Phase 36 (finding your way), fourth own improvement. The map has gathered many drawn signs over the phases (stakes, beacons, sprouts, stumps, bridges, burning mines, ruins, "?" markers…) and their meaning was only in the long help text; nothing said what a sign does *now* (spring thaw, winter ice, the Forest Folk's cheaper forest).
+- `MAP_KEY` in `rules.js` (order and names of 18 kinds). In `game.js`: `mapKey(state, viewer, origin)` (pure) → rows `{ id, name, text, count, spots }` – only explored land and only what the big map draws there (a ruin the viewer believes in, a pillaged resource, a last-seen marker), spots nearest to `origin` first; `mapKeyText` builds each meaning from the rule constants (terrain cost and defense with the viewer's faction, cover, charge, high ground, river cost by season or frozen, road, resources, pillage, farm, saplings, stockade, beacon, sightings); `mapKeySummary`.
+- `render.js`: `drawKeySample(ctx, id, size)` draws one sample tile with the same painters as the map (terrain detail, road, river edge, bridge, resource, flames, ruin, farm, sprouts, stumps, stakes, beacon, ghost marker).
+- UI: 🗺 header button and key `,` bring up the "Map key" panel (between Statistics and the Chronicle; hidden until asked for, folding it puts it away); each row has a 36 px drawn sample, name, meaning and "⌖ ×N"; ⌖ scrolls the map to the nearest one and pulses it, further presses step to the next ("⌖ 2/30"). Help text and `?` overlay updated.
+- First tried as an always-present collapsed panel: the longer page let Playwright's button clicks scroll it, and several smoke steps that click precomputed map points missed. Keeping the panel hidden until asked for leaves the page as it was, so no existing smoke step needed changing.
+- No state structure change (`state.version` stays 44), no rule or AI change.
+- Tests: +1 logic (pure, order, only known land, exact terrain counts, a farm in unexplored land left out, field works, a last-seen marker, nearest first, exact meanings, spring/winter river, Forest Folk forest, pillaged resource, believed ruins per viewer, bridges, summary, `,` key). Smoke test: on the phone the panel is hidden until the header button, the rows match `mapKey` with drawn samples, ⌖ twice pings the 1st and 2nd nearest place with "⌖ 1/N", "⌖ 2/N", no sideways scroll, `,` puts it away (`artifacts/screenshot-mapkey.png`).
+- Status: `npm run check` green (200 logic tests + smoke).
+
 ## 2026-12-11 – Cities panel (v0.85.0)
 - **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.85.0) is ahead of `main` (v0.37.0) – please merge it.
 - Starting state green (198 logic tests + smoke).

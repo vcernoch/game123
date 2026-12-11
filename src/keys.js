@@ -58,6 +58,8 @@ export const SHORTCUTS = [
   { keys: 'U', text: 'restart the turn: the board goes back to how your turn began (press twice)', action: () => ({ type: 'restart' }), match: (k) => k === 'u' || k === 'U' },
   { keys: '.', text: 'map pins: turn pin mode on or off – then a tap places a pin (attack, hold, note, danger) on a tile you know, a second tap takes it away',
     action: () => ({ type: 'pins' }), match: (k) => k === '.' },
+  { keys: ',', text: 'open or close the map key: what the signs on your map mean, and where the nearest of each is',
+    action: () => ({ type: 'mapKey' }), match: (k) => k === ',' },
   { keys: `1–${RECRUIT_TYPES.length}`, text: `recruit in the selected city (${RECRUIT_TYPES.map((t, i) => `${i + 1} ${UNIT_TYPES[t].name}`).join(', ')}); without gold or room it orders the unit for the start of a later turn`,
     action: (k) => ({ type: 'recruit', unitType: RECRUIT_TYPES[Number(k) - 1] }),
     match: (k) => /^[1-9]$/.test(k) && Number(k) <= RECRUIT_TYPES.length },

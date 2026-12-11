@@ -7,7 +7,7 @@ import {
   visibleTiles, exploredTiles, build, unitCost, rankOf, stepCost, getUnit,
   buildingCost, unitMove, factionOf, armyPower, riverBetween, riverDefense, flankers, flankBonus, highGroundBonus, chargeBonus, chargeReady, movesSpent,
   rollHappening, applyHappening, cityIncome, logFor, isUndoableMove, canFortify, fortify, activeUnits, territoryMap, territoryOwner, planRoute, setOrder, runOrders, cancelOrder, cityHeal, citySight, cityResources, unitSummary, zocTiles,
-  minimapInfo, minimapText, minimapTarget, cityList, cityReach, cityRowText, cityListText,
+  minimapInfo, minimapText, minimapTarget, mapKey, mapKeyText, mapKeySummary, cityList, cityReach, cityRowText, cityListText,
   exportGame, importGame, saveFileName, saveSummary, slotRecord, readSlot, slotText, slotKey, turnCheckpoint, restartCheck, restartText, turnHistory, historyEntries, rewindCheck, historyText, stateProblem, SAVE_FORMAT, threatTiles, parseSeed, restartOptions, MAX_SEED,
   upgradeOptions, upgradeUnit, upgradeCost, canDisband, disbandRefund, disbandUnit,
   turnReport, reportText, reportIsBad, updateSightings, lastSeen, lastSeenAt, lastSeenText,
@@ -38,13 +38,13 @@ import { SHORTCUTS, keyAction, recruitKey } from '../src/keys.js';
 import { chartSvg, summaryRows, hallOfFameHtml, timelineHtml } from '../src/stats.js';
 import { soundFor, createLimiter, createSound, SOUND_NAMES } from '../src/sound.js';
 import { readFileSync } from 'node:fs';
-import { TIMBER as TIMBER_RULES, PLANTING as PLANTING_RULES, FARMS as FARM_RULES } from '../src/rules.js';
+import { TIMBER as TIMBER_RULES, PLANTING as PLANTING_RULES, FARMS as FARM_RULES, MAP_KEY } from '../src/rules.js';
 import { GAME_VERSION, GAME_DATE } from '../src/version.js';
 import { pathExists, generateMap, dirTo } from '../src/map.js';
 import { seasonAt, seasonKind, seasonInfo, seasonStarted, riverCrossCost, frostLoss, frostBound, harvestGold, outsideHome, winterNear, winterCamp, campSaves } from '../src/game.js';
 import { frostGoals, makeCamp } from '../src/ai.js';
 import { SEASONS, ROAD_COST } from '../src/rules.js';
-import { distance, key, neighbors } from '../src/hex.js';
+import { distance, key, neighbors, DIRS } from '../src/hex.js';
 import { encirclers, cityEncircled, siegeGaps, siegeTurns, starveIn, siegeText, starveCities, siegePlan, siegePlanText, gateSpots as gateSpotsG, turnHeal as turnHealS, healForecast as healForecastS, healText as healTextS } from '../src/game.js';
 import { SIEGE } from '../src/rules.js';
 import { sortieBonus } from '../src/game.js';
@@ -10035,4 +10035,94 @@ test('cities panel: known cities only, own first, garrisons in sight, who gets t
     reach: { unitId: 1, title: 'Aldric (Warrior)', turns: 4 } }),
   { title: 'Mill', detail: 'Neutral · 1 tile from Oakford · Archer inside · your Aldric (Warrior) gets there in 4 turns' });
   assert.equal(cityListText({ mine: 0, enemy: 0, neutral: 0 }), 'none known');
+});
+
+test('map key: every kind of sign on known land, its meaning by the rules in force, nearest places first', () => {
+  const s = createGame({ seed: 31, seasons: true, faction: 'kingdom' });
+  s.turn = 4; // summer: rivers neither swollen nor frozen
+  const visible = visibleTiles(s, 0);
+  // a far tile explored earlier but out of sight now
+  const fogTile = Object.values(s.tiles).filter((t) => !visible.has(`${t.q},${t.r}`) && TERRAIN[t.terrain].passable)
+    .sort((a, b) => a.q - b.q || a.r - b.r)[0];
+  s.explored[0] = [...s.explored[0], `${fogTile.q},${fogTile.r}`].sort();
+  const explored = exploredTiles(s, 0);
+  const known = Object.values(s.tiles).filter((t) => explored.has(`${t.q},${t.r}`));
+  const hidden = Object.values(s.tiles).filter((t) => !explored.has(`${t.q},${t.r}`) && t.terrain === 'plains');
+  const cap = s.cities.find((c) => c.owner === 0 && c.capital);
+  const plains = known.filter((t) => t.terrain === 'plains' && !t.road && !t.resource && !cityAt(s, t.q, t.r))
+    .sort((a, b) => distance(a, cap) - distance(b, cap));
+  assert.ok(plains.length >= 4 && hidden.length >= 1);
+  // field works on known land, and a farm in the unexplored fog that must not show
+  plains[0].farm = true;
+  plains[1].stockade = true;
+  plains[2].beacon = true;
+  plains[3].felled = true;
+  plains[3].sapling = s.turn;
+  hidden[0].farm = true;
+  // a last-seen marker on the known tile out of sight
+  if (!s.sightings) s.sightings = [[], []];
+  s.sightings[0] = [{ q: fogTile.q, r: fogTile.r, type: 'horseman', owner: 1, hp: 10, turn: s.turn, left: false }];
+  const before = JSON.stringify(s);
+  const rows = mapKey(s, 0, { q: cap.q, r: cap.r });
+  assert.equal(JSON.stringify(s), before, 'pure');
+  const byId = Object.fromEntries(rows.map((r) => [r.id, r]));
+  // order follows MAP_KEY, nothing that isn't on the map
+  assert.deepEqual(rows.map((r) => r.id), MAP_KEY.order.filter((id) => byId[id]));
+  for (const r of rows) {
+    assert.equal(r.count, r.spots.length);
+    assert.equal(r.name, MAP_KEY.kinds[r.id].name);
+    assert.ok(r.spots.every((p) => explored.has(`${p.q},${p.r}`)), `${r.id}: only known land`);
+    for (let i = 1; i < r.spots.length; i++) assert.ok(distance(r.spots[i - 1], cap) <= distance(r.spots[i], cap), `${r.id}: nearest first`);
+  }
+  // terrain counts are exactly the known tiles of each kind
+  for (const t of Object.keys(TERRAIN)) {
+    const n = known.filter((x) => x.terrain === t).length;
+    assert.equal(byId[t] ? byId[t].count : 0, n, t);
+  }
+  assert.deepEqual(byId.farm.spots, [{ q: plains[0].q, r: plains[0].r }], 'the farm in the fog of the unknown is not listed');
+  assert.equal(byId.stockade.count, 1);
+  assert.equal(byId.beacon.count, 1);
+  assert.equal(byId.sapling.count, 1);
+  assert.equal(byId.stumps.count, 1);
+  assert.deepEqual(byId.sighting.spots, [{ q: fogTile.q, r: fogTile.r }]);
+  assert.equal(byId.pillaged, undefined);
+  // exact meanings from the rules
+  assert.equal(byId.plains.text, 'costs 1 move to enter');
+  assert.equal(mapKeyText(s, 0, 'forest'), 'costs 2 moves to enter · defense +25 % · +25 % more against archers and catapults · no cavalry charge into it');
+  assert.equal(mapKeyText(s, 0, 'hills'), 'costs 2 moves to enter · defense +50 % · +20 % attack on units below');
+  assert.equal(mapKeyText(s, 0, 'mountain'), 'impassable');
+  assert.equal(mapKeyText(s, 0, 'river'), 'crossing costs +1 move · defense +25 % against melee across it · frozen in winter');
+  assert.equal(mapKeyText(s, 0, 'stockade'), 'units of whoever holds the land defend +25 % and are safe from charges');
+  assert.equal(mapKeyText(s, 0, 'beacon'), 'whoever holds the land sees 3 tiles around it (4 on hills)');
+  assert.equal(mapKeyText(s, 0, 'horses'), 'horsemen recruited in the city whose territory it lies in are 4 gold cheaper');
+  // the season and the faction change the meaning
+  s.turn = 1;
+  assert.equal(mapKeyText(s, 0, 'river'), 'crossing costs +2 moves (spring thaw) · defense +25 % against melee across it · frozen in winter');
+  s.turn = 10;
+  assert.equal(mapKeyText(s, 0, 'river'), 'frozen now (winter): free to cross and no defense bonus');
+  const folk = createGame({ seed: 31, faction: 'forest' });
+  assert.equal(mapKeyText(folk, 0, 'forest'), 'costs 1 move to enter · defense +50 % · +25 % more against archers and catapults · no cavalry charge into it');
+  // a pillaged resource shows while it burns; a ruin only while the viewer believes in it
+  const open = createGame({ seed: 31, fog: false });
+  const res = Object.values(open.tiles).find((t) => t.resource);
+  res.pillagedUntil = open.turn + 2;
+  const ruin = Object.values(open.tiles).find((t) => t.ruin);
+  const all = mapKey(open, 0);
+  assert.deepEqual(all.find((r) => r.id === 'pillaged').spots, [{ q: res.q, r: res.r }]);
+  const ruins = Object.values(open.tiles).filter((t) => t.ruin).length;
+  assert.equal(all.find((r) => r.id === 'ruin').count, ruins);
+  delete ruin.ruin;
+  ruin.ruinGone = [1];
+  assert.equal(mapKey(open, 0).find((r) => r.id === 'ruin').count, ruins, 'looted in the fog by the AI: still believed');
+  assert.equal(mapKey(open, 1).find((r) => r.id === 'ruin')?.count ?? 0, ruins - 1, 'the AI knows it looted it');
+  // a bridge is a road tile with a road across a river edge
+  const bridges = Object.values(open.tiles).filter((t) => t.road && (t.rivers || []).some((d) => {
+    const n = open.tiles[`${t.q + DIRS[d][0]},${t.r + DIRS[d][1]}`];
+    return n && n.road;
+  }));
+  assert.equal(all.find((r) => r.id === 'bridge')?.count ?? 0, bridges.length);
+  // without an origin: map order; summary texts
+  assert.equal(mapKeySummary(all), `${all.length} kinds on your map`);
+  assert.equal(mapKeySummary([]), 'nothing known');
+  assert.deepEqual(keyAction(','), { type: 'mapKey' });
 });
