@@ -2,6 +2,17 @@
 
 Newest entry on top. Format: date – what was done – test status – questions for Vladimír.
 
+## 2026-12-11 – Cities panel (v0.85.0)
+- **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.85.0) is ahead of `main` (v0.37.0) – please merge it.
+- Starting state green (198 logic tests + smoke).
+- Phase 36 (finding your way), third own improvement. The army list helps find units, but there was no overview of cities: on a large map the player had to scroll around to find a neutral city worth grabbing, the enemy capital, or which own city is in trouble – and which unit is closest to any of them.
+- `CITY_LIST` in `rules.js` (`reachTries` 3, `dangerRange` 3). In `game.js`: `cityList(state, viewer)` (pure) → `{ rows, counts }` – only cities on explored land (the same ones and owners the big map shows); own cities with income, garrison, visible enemies within 3, encirclement, unrest turns; others with owner, distance from the nearest own city, the garrison only while the tile is in sight (`undefined` = not known), and `cityReach` – an own unit standing in/next to the city (0) or, of the 3 own units nearest by tiles, the one whose known route reaches a gate tile in the fewest turns. `cityRowText`, `cityListText`. `planRoute`'s search is now a shared `routeSearch(state, unit, isGoal, …)` (no behaviour change; the multi-turn order tests still pass).
+- UI: "🏰 Cities" panel between Army and Advisor (summary "1 yours · 1 enemy · 4 neutral"), the header's "Cities N / M" is now a button that opens it; own rows turn red when encircled or threatened; a click selects the city (and an own unit inside), scrolls the zoomed map there and pulses a ring. Worked out only when the game changes (~1–9 ms on a large map without fog). Help text updated.
+- No state structure change (`state.version` stays 44), no rule or AI change.
+- Test adjusted (not weakened): the take-aim smoke step clicked the archer again at coordinates computed before pressing the panel's Take aim button; with the new panel the side column is longer, the button press scrolled the page and the click missed. It now scrolls back to the top and finds the archer again before clicking (same checks).
+- Tests: +1 logic (pure, only explored cities, own capital first with exact income/garrison, a threat, an explored-but-unseen enemy capital with unknown garrison and exact text, no-fog game: counts, order, every reach is a real route of that many turns to a gate, at the gates, no units → no way, exact texts). Smoke test: on the phone the header button opens the panel, every city is listed with the capital first and a route, a click on the farthest city selects it, the zoomed map shows it with a ring, no sideways scroll (`artifacts/screenshot-cities.png`).
+- Status: `npm run check` green (199 logic tests + smoke).
+
 ## 2026-12-10 – Map pins (v0.84.0)
 - **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.84.0) is ahead of `main` (v0.37.0) – please merge it.
 - Starting state green (197 logic tests + smoke).

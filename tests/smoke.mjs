@@ -1175,6 +1175,46 @@ try {
     || armyPhone.y < 0 || armyPhone.y > armyPhone.h) throw new Error(`army panel on phone: ${JSON.stringify(armyPhone)}`);
   await page.evaluate(() => document.getElementById('army-panel').scrollIntoView());
   await page.screenshot({ path: 'artifacts/screenshot-army-mobile.png' });
+  // cities panel: Cities in the header opens it – own capital first, the others with how to get there; a click on
+  // the farthest city selects it, the zoomed map scrolls to it and a ring pulses there; no sideways scroll
+  await page.click('#army-panel summary');
+  await page.click('#cities-open');
+  await page.waitForSelector('#city-list .city-row');
+  const towns = await page.evaluate(() => {
+    const st = window.__game.getState();
+    const rows = [...document.querySelectorAll('#city-list .city-row')];
+    return { total: st.cities.length, rows: rows.length, ids: rows.map((b) => Number(b.dataset.cityRow)),
+      first: rows[0].className + ' ' + rows[0].textContent, text: document.getElementById('city-list').textContent,
+      count: document.getElementById('cities-count').textContent, open: document.getElementById('cities-panel').open };
+  });
+  if (!towns.open || towns.rows !== towns.total || !towns.first.includes('mine') || !towns.first.includes('★')
+    || !towns.text.includes('AI capital') || !/gets there (this turn|next turn|in \d+ turns)/.test(towns.text)
+    || !/1 yours · 1 enemy · \d+ neutral/.test(towns.count)) {
+    throw new Error(`cities panel: ${JSON.stringify(towns)}`);
+  }
+  const lastTown = towns.ids[towns.ids.length - 1];
+  await page.click(`#city-list [data-city-row="${lastTown}"]`);
+  const townSel = await page.evaluate(async (id) => {
+    const rnd = await import('./src/render.js');
+    const st = window.__game.getState();
+    const c = st.cities.find((x) => x.id === id);
+    const wrap = document.querySelector('.board-wrap');
+    const canvas = document.getElementById('board');
+    const p = rnd.tileCenter(c.q, c.r);
+    const k = canvas.clientWidth / rnd.canvasSize(st).w;
+    return { sel: window.__game.selectedCityId(), ping: window.__game.ping(), q: c.q, r: c.r,
+      x: p.x * k - wrap.scrollLeft, y: p.y * k - wrap.scrollTop, w: wrap.clientWidth, h: wrap.clientHeight,
+      row: document.querySelector('#city-list .city-row.sel')?.dataset.cityRow,
+      wide: document.documentElement.scrollWidth > window.innerWidth + 1 };
+  }, lastTown);
+  if (townSel.sel !== lastTown || Number(townSel.row) !== lastTown || !townSel.ping || townSel.ping.q !== townSel.q
+    || townSel.ping.r !== townSel.r || townSel.wide || townSel.x < 0 || townSel.x > townSel.w || townSel.y < 0 || townSel.y > townSel.h) {
+    throw new Error(`cities panel: click did not show the city ${JSON.stringify(townSel)}`);
+  }
+  await page.evaluate(() => document.getElementById('cities-panel').scrollIntoView());
+  await page.screenshot({ path: 'artifacts/screenshot-cities.png' });
+  await page.click('#cities-open'); // closes it again
+  await page.click('#army-panel summary');
   await page.click('#zoom');
   await page.keyboard.press('Escape'); // the next sections start without a selection
   await page.click('#army-panel summary');
@@ -1967,6 +2007,17 @@ try {
     return { overwatch: g.getUnit(st, id).overwatch, saved: JSON.parse(localStorage.getItem('game123-save') || '{}').units?.find((u) => u.id === id)?.overwatch };
   }, aimSet.archer);
   if (aimed.overwatch !== true || aimed.saved !== true) throw new Error(`take aim: ${JSON.stringify(aimed)}`);
+  // pressing the panel button may have scrolled the page (the side panels are long): back to the top, find the archer again
+  aimSet.a = await page.evaluate(async (id) => {
+    window.scrollTo(0, 0);
+    const rnd = await import('./src/render.js');
+    const st = window.__game.getState();
+    const u = st.units.find((x) => x.id === id);
+    const rect = document.getElementById('board').getBoundingClientRect();
+    const k = rect.width / rnd.canvasSize(st).w;
+    const c = rnd.tileCenter(u.q, u.r);
+    return { x: rect.left + c.x * k, y: rect.top + c.y * k };
+  }, aimSet.archer);
   await page.mouse.click(aimSet.a.x, aimSet.a.y);
   const aimInfo = await page.textContent('#info');
   if (!aimInfo.includes('🎯 Taking aim: shoots the first enemy')) throw new Error(`take aim: the panel does not say so (${aimInfo})`);

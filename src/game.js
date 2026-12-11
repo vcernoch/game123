@@ -4,7 +4,7 @@ import { generateMap, hasRiverEdge } from './map.js';
 import {
   TERRAIN, UNIT_TYPES, PLAYERS, ECONOMY, VISION, DIFFICULTY, BUILDINGS, BUILDING_EFFECTS, RANKS, XP, ROAD_COST, RIVER, FLANK, HIGH_GROUND, CHARGE, SKIRMISH, PURSUIT, INSPIRE,
   FACTIONS, NO_FACTION, MAP_SIZES, HAPPENINGS, FORTIFY, TERRITORY, RESOURCES,
-  UPGRADES, UPGRADE, DISBAND, SIGHTINGS, RUINS, EXPLORE, PILLAGE, SACK, BOUNTY, REPAIR, ROADWORK, TIMBER, PLANTING, FARMS, SENTRY, VOLLEY, FORCED_MARCH, ANIM_SPEEDS, HEROES, MILESTONES, ADVISOR, COMBAT, GROWTH, TRADE, UNREST, FOCUS, LEVY, PERKS, SEASONS, LEDGER, OUTLOOK, EXPOSURE, HEAL_FORECAST, REST_SPOT, SIEGE, BREACH, STOCKADE, BEACON, OVERWATCH, COVER, STRIKES, SAVE_SLOTS, TURN_HISTORY, PINS,
+  UPGRADES, UPGRADE, DISBAND, SIGHTINGS, RUINS, EXPLORE, PILLAGE, SACK, BOUNTY, REPAIR, ROADWORK, TIMBER, PLANTING, FARMS, SENTRY, VOLLEY, FORCED_MARCH, ANIM_SPEEDS, HEROES, MILESTONES, ADVISOR, COMBAT, GROWTH, TRADE, UNREST, FOCUS, LEVY, PERKS, SEASONS, LEDGER, OUTLOOK, EXPOSURE, HEAL_FORECAST, REST_SPOT, SIEGE, BREACH, STOCKADE, BEACON, OVERWATCH, COVER, STRIKES, SAVE_SLOTS, TURN_HISTORY, PINS, CITY_LIST,
 } from './rules.js';
 import { createRng } from './rng.js';
 
@@ -402,6 +402,114 @@ export function updateExplored(state, player) {
 export function exploredTiles(state, player) {
   if (!state.fog) return new Set(Object.keys(state.tiles));
   return new Set(state.explored ? state.explored[player] : []);
+}
+
+// ---------- cities panel ----------
+// Every city the viewer knows – on explored land, the same cities (and owners) the big map shows – for the
+// 🏰 panel: { rows, counts: { mine, enemy, neutral } }. Rows: own cities first (capital, then by id), then the
+// others nearest to an own city first. Each row: { id, name, q, r, owner, capital, size, side ('mine' | 'enemy'
+// | 'neutral'), near: { name, dist } (nearest other own city, null when none), inSight, garrison (unit type
+// of the unit inside: an own city always, another only while in sight; null = empty, undefined = not known) }
+// and for an own city { income, threat (visible enemies within CITY_LIST.dangerRange), encircled, unrest
+// (own turns until calm) }, for another { reach } (cityReach).
+export function cityList(state, viewer) {
+  const visible = visibleTiles(state, viewer);
+  const explored = exploredTiles(state, viewer);
+  const own = state.cities.filter((c) => c.owner === viewer);
+  const enemies = state.units.filter((u) => u.owner !== viewer && visible.has(key(u.q, u.r)));
+  const rows = [];
+  for (const c of state.cities) {
+    const k = key(c.q, c.r);
+    if (!explored.has(k)) continue;
+    const side = c.owner === viewer ? 'mine' : c.owner === null ? 'neutral' : 'enemy';
+    let near = null;
+    for (const o of own) {
+      if (o.id === c.id) continue;
+      const d = distance(o, c);
+      if (!near || d < near.dist) near = { name: o.name, dist: d };
+    }
+    const inSight = visible.has(k);
+    const g = unitAt(state, c.q, c.r);
+    const row = {
+      id: c.id, name: c.name, q: c.q, r: c.r, owner: c.owner, capital: !!c.capital, size: citySize(c), side, near, inSight,
+      garrison: side === 'mine' || inSight ? (g && g.owner === c.owner ? g.type : null) : undefined,
+    };
+    if (side === 'mine') {
+      row.income = cityIncome(c, state);
+      row.threat = enemies.filter((e) => distance(e, c) <= CITY_LIST.dangerRange).length;
+      row.encircled = cityEncircled(state, c);
+      row.unrest = cityUnrest(c) ? unrestTurnsLeft(state, c) : 0;
+    } else {
+      row.reach = cityReach(state, c, viewer, explored, visible);
+    }
+    rows.push(row);
+  }
+  const far = (r) => (r.near ? r.near.dist : Infinity);
+  rows.sort((a, b) => (a.side === 'mine' ? 0 : 1) - (b.side === 'mine' ? 0 : 1)
+    || (a.side === 'mine' ? (b.capital - a.capital) : far(a) - far(b)) || a.id - b.id);
+  const counts = { mine: 0, enemy: 0, neutral: 0 };
+  for (const r of rows) counts[r.side]++;
+  return { rows, counts };
+}
+
+// Which of the player's units gets to the gates of a (foreign) city soonest, by what the player knows:
+// { unitId, title, turns } – turns 0 = an own unit already stands in or next to it, else the own turns it
+// needs (1 = this turn) by planRoute's rules – or null when no unit of theirs knows a way there. Only the
+// CITY_LIST.reachTries units nearest to the city (by tiles) are tried, so it stays quick on a large map.
+export function cityReach(state, city, player, explored = exploredTiles(state, player), visible = visibleTiles(state, player)) {
+  const mine = state.units.filter((u) => u.owner === player)
+    .sort((a, b) => distance(a, city) - distance(b, city) || a.id - b.id);
+  if (!mine.length) return null;
+  if (distance(mine[0], city) <= 1) return { unitId: mine[0].id, title: unitTitle(mine[0]), turns: 0 };
+  // the gates: the city itself and the passable tiles around it nobody of the player's stands on
+  const gates = new Set([city, ...neighbors(city.q, city.r)]
+    .filter((t) => explored.has(key(t.q, t.r)) && isPassable(state, t.q, t.r))
+    .map((t) => key(t.q, t.r)));
+  let best = null;
+  for (const u of mine.slice(0, CITY_LIST.reachTries)) {
+    const path = routeSearch(state, u, (k) => gates.has(k), explored, visible);
+    if (!path) continue;
+    const turns = routeTurns(state, u, path);
+    if (!best || turns < best.turns) best = { unitId: u.id, title: unitTitle(u), turns };
+  }
+  return best;
+}
+
+// Panel lines for a row of cityList: { title: "Oakford ★ · size 2", detail: "+5 gold · Warrior inside · ⚠ 2 enemies near" }.
+export function cityRowText(row) {
+  const title = `${row.name}${row.capital ? ' ★' : ''}${row.size > 1 ? ` · size ${row.size}` : ''}`;
+  const inside = row.garrison === undefined ? 'garrison not in sight' : row.garrison ? `${UNIT_TYPES[row.garrison].name} inside` : 'empty';
+  const parts = [];
+  if (row.side === 'mine') {
+    parts.push(`${row.income < 0 ? '−' : '+'}${Math.abs(row.income)} gold`, inside);
+    if (row.encircled) parts.push('⛓ encircled');
+    if (row.threat) parts.push(`⚠ ${row.threat} enem${row.threat === 1 ? 'y' : 'ies'} near`);
+    if (row.unrest) parts.push(`🔥 unrest ${row.unrest} turn${row.unrest === 1 ? '' : 's'}`);
+  } else {
+    const who = row.side === 'neutral' ? 'Neutral' : PLAYERS[row.owner].name;
+    parts.push(row.capital ? `${who} capital` : who);
+    if (row.near) parts.push(`${row.near.dist} tile${row.near.dist === 1 ? '' : 's'} from ${row.near.name}`);
+    parts.push(inside);
+    parts.push(cityReachText(row.reach));
+  }
+  return { title, detail: parts.join(' · ') };
+}
+
+function cityReachText(reach) {
+  if (!reach) return 'no known way there';
+  if (reach.turns === 0) return `your ${reach.title} is at its gates`;
+  if (reach.turns === 1) return `your ${reach.title} gets there this turn`;
+  if (reach.turns === 2) return `your ${reach.title} gets there next turn`;
+  return `your ${reach.title} gets there in ${reach.turns} turns`;
+}
+
+// Summary for the panel header: "2 yours · 1 enemy · 3 neutral" (empty parts left out).
+export function cityListText(counts) {
+  const parts = [];
+  if (counts.mine) parts.push(`${counts.mine} yours`);
+  if (counts.enemy) parts.push(`${counts.enemy} enemy`);
+  if (counts.neutral) parts.push(`${counts.neutral} neutral`);
+  return parts.length ? parts.join(' · ') : 'none known';
 }
 
 // ---------- minimap ----------
@@ -1710,21 +1818,31 @@ export function planRoute(state, unit, q, r) {
   const target = key(q, r);
   const explored = exploredTiles(state, unit.owner);
   const visible = visibleTiles(state, unit.owner);
-  const blocked = (tq, tr) => {
-    const o = unitAt(state, tq, tr);
-    return o && o.owner !== unit.owner && visible.has(key(tq, tr));
-  };
   if (!explored.has(target) || !isPassable(state, q, r) || (unit.q === q && unit.r === r)) return null;
   if (cityForbidden(state, unit, q, r)) return null;
   const occupant = unitAt(state, q, r);
   if (occupant && (occupant.owner === unit.owner || visible.has(target))) return null;
+  const path = routeSearch(state, unit, (k) => k === target, explored, visible);
+  if (!path) return null;
+  return { path, turns: routeTurns(state, unit, path) };
+}
+
+// Cheapest known route from the unit to the first tile for which isGoal(key) holds, by planRoute's rules
+// (explored passable tiles, visible enemy units block, no foreign city a scout may not enter).
+// Returns the path [{q,r}…] from the unit to that tile, or null.
+function routeSearch(state, unit, isGoal, explored, visible) {
+  const blocked = (tq, tr) => {
+    const o = unitAt(state, tq, tr);
+    return o && o.owner !== unit.owner && visible.has(key(tq, tr));
+  };
   const best = new Map([[key(unit.q, unit.r), 0]]);
   const parent = new Map();
   const frontier = [{ q: unit.q, r: unit.r, cost: 0 }];
+  let goal = null;
   while (frontier.length) {
     frontier.sort((a, b) => a.cost - b.cost);
     const cur = frontier.shift();
-    if (key(cur.q, cur.r) === target) break;
+    if (isGoal(key(cur.q, cur.r))) { goal = key(cur.q, cur.r); break; }
     for (const n of neighbors(cur.q, cur.r)) {
       const k = key(n.q, n.r);
       if (!explored.has(k) || !isPassable(state, n.q, n.r) || blocked(n.q, n.r) || cityForbidden(state, unit, n.q, n.r)) continue;
@@ -1735,13 +1853,13 @@ export function planRoute(state, unit, q, r) {
       frontier.push({ q: n.q, r: n.r, cost });
     }
   }
-  if (!best.has(target)) return null;
+  if (goal === null) return null;
   const path = [];
-  for (let k = target; k !== undefined; k = parent.get(k)) {
+  for (let k = goal; k !== undefined; k = parent.get(k)) {
     const [pq, pr] = k.split(',').map(Number);
     path.unshift({ q: pq, r: pr });
   }
-  return { path, turns: routeTurns(state, unit, path) };
+  return path;
 }
 
 function routeTurns(state, unit, path) {

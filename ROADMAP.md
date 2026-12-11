@@ -199,6 +199,7 @@ Check off `[x]` when done. Add new ideas to the end of the relevant phase or to 
 ## Phase 36 – finding your way (own improvements)
 - [x] Minimap: with the zoomed map on a phone, a small overview next to the zoom button shows the whole land as the player knows it – terrain, territory tint, cities, the units they see, last-seen markers, the fog dimmed, unexplored land dark – with a frame around the part in view and "Explored N % of the map"; a tap or drag on it scrolls the map there
 - [x] Map pins (📌 / .): pin mode puts the player's own marks on explored tiles – ⚔ attack, 🛡 hold, ★ note, ⚠ danger (up to 6, one per tile; tap again to take away, another kind changes it); drawn on the map and minimap, a hover line, a pin list naming the nearest known city with ⌖ to show it; notes only (no rule or AI reads them), kept in saves, undo / restart / earlier turns keep them
+- [x] Cities panel (🏰): a list of every city the player knows (Cities in the header opens it) – own ones first (capital first) with gold, garrison, encirclement, enemies within 3 tiles and unrest; then enemy and neutral cities nearest first with owner, distance from the nearest own city, the garrison while in sight and which own unit gets to their gates soonest by known land; a click selects the city, scrolls the map there and pulses a ring
 
 ## Ideas (unordered)
 - Diplomacy with multiple AIs

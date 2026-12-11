@@ -238,6 +238,11 @@ export const TURN_HISTORY = { count: 5 };
 // Minimap (phone, zoomed map): width in CSS pixels and how much a tile in the fog is darkened (0–1).
 export const MINIMAP = { width: 150, fogDim: 0.45 };
 
+// Cities panel (🏰): every city the player knows. For a foreign city the routes of the `reachTries` own units
+// nearest to it (by tiles) are worked out to find which one gets to its gates soonest; an own city is
+// threatened when a visible enemy stands within `dangerRange` tiles (the advisor's distance).
+export const CITY_LIST = { reachTries: 3, dangerRange: 3 };
+
 // Map pins: the player's own marks on known land (notes only – no rule or AI reads them).
 // glyph = what the canvas draws on the pin (drawn shapes, no font needed); icon = the button label.
 export const PINS = {

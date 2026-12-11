@@ -7,7 +7,7 @@ import {
   visibleTiles, exploredTiles, build, unitCost, rankOf, stepCost, getUnit,
   buildingCost, unitMove, factionOf, armyPower, riverBetween, riverDefense, flankers, flankBonus, highGroundBonus, chargeBonus, chargeReady, movesSpent,
   rollHappening, applyHappening, cityIncome, logFor, isUndoableMove, canFortify, fortify, activeUnits, territoryMap, territoryOwner, planRoute, setOrder, runOrders, cancelOrder, cityHeal, citySight, cityResources, unitSummary, zocTiles,
-  minimapInfo, minimapText, minimapTarget,
+  minimapInfo, minimapText, minimapTarget, cityList, cityReach, cityRowText, cityListText,
   exportGame, importGame, saveFileName, saveSummary, slotRecord, readSlot, slotText, slotKey, turnCheckpoint, restartCheck, restartText, turnHistory, historyEntries, rewindCheck, historyText, stateProblem, SAVE_FORMAT, threatTiles, parseSeed, restartOptions, MAX_SEED,
   upgradeOptions, upgradeUnit, upgradeCost, canDisband, disbandRefund, disbandUnit,
   turnReport, reportText, reportIsBad, updateSightings, lastSeen, lastSeenAt, lastSeenText,
@@ -9961,4 +9961,78 @@ test('map pins: placed only on explored land, changed and taken away by tapping,
   assert.notEqual(decideTap(s, { selectedId: own.id }, own.q, own.r).type, 'pin');
   // the . key toggles pin mode
   assert.deepEqual(keyAction('.'), { type: 'pins' });
+});
+
+test('cities panel: known cities only, own first, garrisons in sight, who gets to the gates soonest', () => {
+  const s = createGame({ seed: 31 });
+  const before = JSON.stringify(s);
+  const list = cityList(s, 0);
+  assert.equal(JSON.stringify(s), before, 'pure');
+  const explored = exploredTiles(s, 0);
+  const known = s.cities.filter((c) => explored.has(`${c.q},${c.r}`));
+  assert.equal(list.rows.length, known.length, 'only cities on explored land');
+  const cap = s.cities.find((c) => c.owner === 0 && c.capital);
+  const theirs = s.cities.find((c) => c.owner === 1);
+  assert.equal(list.rows.some((r) => r.id === theirs.id), false, 'the enemy capital in the unexplored fog is not listed');
+  const first = list.rows[0];
+  assert.equal(first.id, cap.id);
+  assert.equal(first.side, 'mine');
+  assert.equal(first.income, cityIncome(cap, s));
+  const guard = unitAt(s, cap.q, cap.r);
+  assert.equal(first.garrison, guard && guard.owner === 0 ? guard.type : null);
+  assert.equal(first.threat, 0);
+  assert.equal(first.encircled, false);
+  assert.equal(cityRowText(first).title, `${cap.name} ★`);
+  assert.ok(cityRowText(first).detail.startsWith(`+${first.income} gold · `));
+  // an enemy next to the capital makes it threatened
+  const spot = neighbors(cap.q, cap.r).find((n) => isPassable(s, n.q, n.r) && !unitAt(s, n.q, n.r));
+  const raider = spawnUnit(s, 'warrior', 1, spot.q, spot.r);
+  const threatened = cityList(s, 0).rows[0];
+  assert.equal(threatened.threat, 1);
+  assert.ok(cityRowText(threatened).detail.includes('⚠ 1 enemy near'));
+  s.units = s.units.filter((u) => u.id !== raider.id);
+  // the enemy capital, explored but out of sight: listed, garrison unknown
+  s.explored[0] = [...s.explored[0], `${theirs.q},${theirs.r}`].sort();
+  const far = cityList(s, 0).rows.find((r) => r.id === theirs.id);
+  assert.equal(far.side, 'enemy');
+  assert.equal(far.inSight, false);
+  assert.equal(far.garrison, undefined, 'nothing told about a garrison out of sight');
+  assert.equal(far.near.name, cap.name);
+  assert.equal(far.near.dist, distance(cap, theirs));
+  assert.ok(cityRowText(far).detail.startsWith(`AI capital · ${far.near.dist} tiles from ${cap.name} · garrison not in sight · `));
+  // without fog every city is known: own first, the others nearest first, the counts add up
+  const open = createGame({ seed: 31, fog: false });
+  const all = cityList(open, 0);
+  assert.equal(all.rows.length, open.cities.length);
+  assert.deepEqual(all.counts, { mine: 1, enemy: 1, neutral: open.cities.length - 2 });
+  assert.equal(cityListText(all.counts), `1 yours · 1 enemy · ${open.cities.length - 2} neutral`);
+  const others = all.rows.slice(1);
+  assert.ok(others.every((r) => r.side !== 'mine'));
+  for (let i = 1; i < others.length; i++) assert.ok(others[i - 1].near.dist <= others[i].near.dist, 'nearest first');
+  // the reach is a real route: the unit it names gets to a gate tile in exactly that many turns
+  for (const r of others) {
+    assert.ok(r.reach, `${r.name} can be reached`);
+    const unit = open.units.find((u) => u.id === r.reach.unitId);
+    assert.equal(unit.owner, 0);
+    const c = open.cities.find((x) => x.id === r.id);
+    const gates = [c, ...neighbors(c.q, c.r)];
+    assert.ok(gates.some((g) => planRoute(open, unit, g.q, g.r)?.turns === r.reach.turns), `${r.name}: ${r.reach.turns} turns`);
+    assert.ok(cityRowText(r).detail.includes(`your ${r.reach.title} gets there`));
+  }
+  // a unit standing next to a city is at its gates; with no units there is no way
+  const neutral = open.cities.find((c) => c.owner === null);
+  const gate = neighbors(neutral.q, neutral.r).find((n) => isPassable(open, n.q, n.r) && !unitAt(open, n.q, n.r));
+  const scout = spawnUnit(open, 'scout', 0, gate.q, gate.r);
+  assert.deepEqual(cityReach(open, neutral, 0), { unitId: scout.id, title: 'Scout', turns: 0 });
+  assert.ok(cityRowText(cityList(open, 0).rows.find((r) => r.id === neutral.id)).detail.endsWith('your Scout is at its gates'));
+  open.units = open.units.filter((u) => u.owner !== 0);
+  assert.equal(cityReach(open, neutral, 0), null);
+  assert.ok(cityRowText(cityList(open, 0).rows.find((r) => r.id === neutral.id)).detail.endsWith('no known way there'));
+  // exact texts
+  assert.deepEqual(cityRowText({ name: 'Oakford', capital: false, size: 2, side: 'mine', income: 5, garrison: null, encircled: true, threat: 3, unrest: 1 }),
+    { title: 'Oakford · size 2', detail: '+5 gold · empty · ⛓ encircled · ⚠ 3 enemies near · 🔥 unrest 1 turn' });
+  assert.deepEqual(cityRowText({ name: 'Mill', capital: false, size: 1, side: 'neutral', owner: null, near: { name: 'Oakford', dist: 1 }, garrison: 'archer',
+    reach: { unitId: 1, title: 'Aldric (Warrior)', turns: 4 } }),
+  { title: 'Mill', detail: 'Neutral · 1 tile from Oakford · Archer inside · your Aldric (Warrior) gets there in 4 turns' });
+  assert.equal(cityListText({ mine: 0, enemy: 0, neutral: 0 }), 'none known');
 });

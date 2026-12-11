@@ -218,7 +218,7 @@ kbd { font: 600 11px ui-monospace, monospace; background: #3c434f; color: var(--
 #file-status { margin: 8px 0 0; font-size: 14px; overflow-wrap: anywhere; }
 #file-status.ok { color: #8fd18f; }
 #file-status.bad { color: #ff9a8a; }
-#army-count, #advisor-count, #treasury-count { font-weight: 400; margin-left: 4px; }
+#army-count, #advisor-count, #treasury-count, #cities-count { font-weight: 400; margin-left: 4px; }
 #advisor { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .tip-row { width: 100%; display: grid; grid-template-columns: 24px minmax(0, 1fr); align-items: start; gap: 8px; padding: 6px 8px;
   text-align: left; font-weight: 400; font-size: 13px; line-height: 1.35; background: #2b3039; color: var(--text); border: 1px solid transparent; overflow-wrap: anywhere; }
@@ -238,6 +238,16 @@ kbd { font: 600 11px ui-monospace, monospace; background: #3c434f; color: var(--
 .army-row .st { font-size: 11px; padding: 1px 6px; border-radius: 4px; background: #3c434f; color: var(--muted); }
 .army-row.ready .st { background: #e0b44a; color: #1d2128; font-weight: 600; }
 .army-row.marching .st { color: #ffe27a; }
+#city-list { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; max-height: 300px; overflow-y: auto; }
+.city-row { width: 100%; display: grid; grid-template-columns: 14px minmax(0, 1fr); align-items: start; gap: 8px; padding: 5px 8px;
+  text-align: left; font-weight: 400; background: #2b3039; color: var(--text); border: 1px solid transparent; }
+.city-row.sel { border-color: var(--accent); }
+.city-row .flag { width: 12px; height: 12px; margin-top: 4px; border-radius: 2px; background: #9a9a9a; }
+.city-row.mine .flag { background: #2f6fd6; }
+.city-row.enemy .flag { background: #d23c3c; }
+.city-row .nm { overflow: hidden; }
+.city-row .nm small { display: block; color: var(--muted); font-size: 11px; line-height: 1.35; overflow-wrap: anywhere; }
+.city-row.alert .nm small { color: #ffb4a3; }
 .army-row.fortified .st { color: #cfe3ff; }
 .army-row.sentry .st { color: #b9f0d0; }
 .sentry { color: #b9f0d0; }

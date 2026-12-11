@@ -10,7 +10,7 @@ import {
   rallyPath, setRally, clearRally, swapPartners, swapUnits, canBuildRoad, buildRoad, canFell, fellForest, canPlant, plantForest, saplingRoundsLeft, canFarm, buildFarm, farmCities, canStockade, buildStockade, canBeacon, lightBeacon, beaconReveals, beaconSight, beaconAlarms, alarmText, timelineFor, adviseTurn, suggestRecruit, growthText, tradeText, tradeRoute, unrestText, breachText, siegeText, siegePlan, siegePlanText, focusOf, focusText, setFocus, levy, levyProblem, setRecruitOrder, clearRecruitOrder, recruitOrderText, enemyTurnReplay,
   perkAttackMult, perkOptions, perkChoices, perkText, learnPerk, seasonInfo, seasonStarted, riverCrossCost, frostBound, frostLoss, harvestGold, winterCamp, campSaves, incomeLedger, lostText, sackRisk,
   attackOutlook, attackOutlooks, outlookText, moveExposure, exposureText, healForecast, healText, healAt, restSpot, restText,
-  canAim, aimProblem, takeAim, aimTiles, aimWarning, minimapInfo, minimapText, minimapTarget,
+  canAim, aimProblem, takeAim, aimTiles, aimWarning, minimapInfo, minimapText, minimapTarget, cityList, cityRowText, cityListText,
   placePin, pinsOf, pinAt, clearPins, carryPins, pinText, pinTipText, pinLabel,
 } from './game.js';
 import { createAnimator } from './anim.js';
@@ -802,6 +802,7 @@ function updateHud() {
   }
   updateStats();
   updateArmy();
+  updateCities();
   updateAdvisor();
   updateTreasury();
 }
@@ -973,6 +974,51 @@ function updateArmy() {
       <span class="hp${hurt}"${r.hp < r.maxHp ? ` title="${healInTitle(r.healIn)}"` : ''}>${r.hp}/${r.maxHp}${r.hp < r.maxHp ? `<small class="heal-in">✚ ${r.healIn === null ? '–' : r.healIn}</small>` : ''}</span>
       <span class="st">${ARMY_STATUS[r.status].label}</span></button></li>`;
   }).join('');
+}
+
+let citiesKey = '';
+
+// Cities panel: every city the player knows – own ones with income and dangers, the others with who holds
+// them and which own unit gets to their gates soonest; a click selects the city and shows it on the map.
+// Worked out only when the game changes (updateHud runs on every mouse move); the header counts the cities
+// even while the panel is closed.
+function updateCities() {
+  const open = $('cities-panel').open;
+  const k = `${open}:${selectedCityId}:${busy()}:${state.turn}:${state.current}:${state.winner}:${JSON.stringify(state.units)}:${JSON.stringify(state.cities)}`;
+  if (k === citiesKey) return;
+  citiesKey = k;
+  const { rows, counts } = cityList(state, 0);
+  $('cities-count').textContent = cityListText(counts);
+  if (!open) { $('city-list').innerHTML = ''; return; }
+  if (!rows.length) { $('city-list').innerHTML = '<li class="hint">You know no cities.</li>'; return; }
+  $('city-list').innerHTML = rows.map((r) => {
+    const t = cityRowText(r);
+    const alert = r.side === 'mine' && (r.threat || r.encircled) ? ' alert' : '';
+    return `<li><button type="button" data-city-row="${r.id}" class="city-row ${r.side}${alert}${r.id === selectedCityId ? ' sel' : ''}"
+      aria-pressed="${r.id === selectedCityId}" ${busy() ? 'disabled' : ''}>
+      <span class="flag"></span><span class="nm">${esc(t.title)}<small>${esc(t.detail)}</small></span></button></li>`;
+  }).join('');
+}
+
+// A row of the cities panel was clicked: select the city (and an own unit inside), show it with a pulsing ring.
+function selectFromCities(id) {
+  const city = state.cities.find((c) => c.id === id);
+  if (busy() || !city) return;
+  pending = null; rallyPick = null; swapPick = null;
+  const u = unitAt(state, city.q, city.r);
+  selectedId = u && u.owner === 0 ? u.id : null;
+  selectedCityId = city.id;
+  sound.play('click');
+  draw();
+  pingTile(city.q, city.r);
+}
+
+function toggleCities() {
+  const p = $('cities-panel');
+  p.open = !p.open;
+  citiesKey = '';
+  updateCities(); // fill it now – the toggle event comes later
+  if (p.open) p.scrollIntoView({ block: 'nearest' });
 }
 
 let treasuryKey = '';
@@ -1724,6 +1770,12 @@ $('treasury').addEventListener('click', (ev) => {
   draw();
   bringIntoView(city.q, city.r);
 });
+$('cities-panel').addEventListener('toggle', () => { citiesKey = ''; updateCities(); });
+$('cities-open').addEventListener('click', toggleCities);
+$('city-list').addEventListener('click', (ev) => {
+  const row = ev.target.closest('button[data-city-row]');
+  if (row) selectFromCities(Number(row.dataset.cityRow));
+});
 $('army').addEventListener('click', (ev) => {
   const row = ev.target.closest('button[data-army]');
   if (row) selectFromArmy(Number(row.dataset.army));
@@ -2278,6 +2330,7 @@ window.__game = {
   canUndo: () => undoStack.length > 0,
   nextUnit: selectNextUnit,
   selectedId: () => selectedId,
+  selectedCityId: () => selectedCityId,
   rallyPicking: () => rallyPick,
   swapPicking: () => swapPick,
   pinMode: () => pinMode,
