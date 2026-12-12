@@ -2,6 +2,16 @@
 
 Newest entry on top. Format: date – what was done – test status – questions for Vladimír.
 
+## 2026-12-12 – Medals (v0.88.0)
+- **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.88.0) is ahead of `main` (v0.37.0) – please merge it.
+- Starting state green (201 logic tests + smoke).
+- Phase 37 (keeping score), second own improvement. The score rewards one number; medals give concrete goals to aim for across games (win without losses, win fast, try a large map or Hard with fog). They only look at the finished game – no rule, AI or victory condition changes.
+- `MEDALS` in `rules.js` (`keep` 30, thresholds `conqueror` 5, `warlord` 15, `legend` 5, eight kinds with icon, name, text). In `game.js`: `earnedMedals(state, player)` (pure; [] while the game goes on) – victory, swift (turn ≤ `scorePar`), flawless (won, 0 losses), conqueror (captures), warlord (kills), legend (best `hallOfFame` unit, alive or fallen), vast (won on a large map), iron (won on Hard with fog); `cleanMedals`, `addMedals(collection, state, when)` → `{ collection, fresh, again }` (each medal keeps the game keys that earned it, capped at 30, so a game finished again after going back adds nothing; the count goes on past the cap), `medalRows` (held first), `medalSummary`, `medalBannerText`.
+- UI (`main.js`): at the game's end the medals go into localStorage (`game123-medals`) next to the records; the banner adds "🎖 New medal: Swift campaign!"; the statistics end with "🎖 Medals N of 8" – a grid of cards, held ones in gold (×N for several games), new ones of this game outlined, locked ones greyed with a 🔒 and what earns them. Help text updated.
+- No state structure change (`state.version` stays 44), no rule or AI change.
+- Tests: +1 logic (nothing during the game, pure, each medal and its threshold, par round inclusive, legend from a fallen hero, loser's medals, large map and no-fog, collection: fresh / again / same game adds nothing / unfinished game / key cap with the count going on, junk, row order, texts, a real AI-vs-AI game agrees with its stats). Smoke test: after the played-out game the stored medals match `earnedMedals`, the banner names them, 8 cards with the fresh ones marked and the heading count (`artifacts/screenshot-medals.png`, `artifacts/screenshot-medals-mobile.png`).
+- Status: `npm run check` green (202 logic tests + smoke).
+
 ## 2026-12-12 – Final score and records (v0.87.0)
 - **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.87.0) is ahead of `main` (v0.37.0) – please merge it.
 - Starting state green (200 logic tests + smoke).

@@ -256,6 +256,26 @@ export const SCORE = {
 // sides and settings played again keeps only its best result).
 export const RECORDS = { count: 8 };
 
+// Medals (🎖): feats a finished game can earn, kept in the browser as a collection across games. Each kind is
+// checked on the final state for the human player (see earnedMedals); `keep` is how many game keys a medal
+// remembers so a game finished again (after going back to an earlier turn) doesn't count twice.
+export const MEDALS = {
+  keep: 30,
+  conqueror: 5, // cities taken in one game
+  warlord: 15, // enemy units destroyed in one game
+  legend: 5, // kills of one own unit
+  kinds: {
+    victory: { icon: '🏆', name: 'First victory', text: 'Win a game.' },
+    swift: { icon: '⚡', name: 'Swift campaign', text: 'Win by the map\'s par round.' },
+    flawless: { icon: '🛡', name: 'Not one lost', text: 'Win without losing a unit.' },
+    conqueror: { icon: '🏰', name: 'Conqueror', text: 'Take 5 cities in one game.' },
+    warlord: { icon: '⚔', name: 'Warlord', text: 'Destroy 15 enemy units in one game.' },
+    legend: { icon: '⭐', name: 'Living legend', text: 'Have one unit destroy 5 enemies.' },
+    vast: { icon: '🗺', name: 'Vast realm', text: 'Win on a large map.' },
+    iron: { icon: '👑', name: 'Iron crown', text: 'Win on Hard with fog of war.' },
+  },
+};
+
 // Minimap (phone, zoomed map): width in CSS pixels and how much a tile in the fog is darkened (0–1).
 export const MINIMAP = { width: 150, fogDim: 0.45 };
 

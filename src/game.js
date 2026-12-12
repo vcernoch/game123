@@ -4,7 +4,7 @@ import { generateMap, hasRiverEdge } from './map.js';
 import {
   TERRAIN, UNIT_TYPES, PLAYERS, ECONOMY, VISION, DIFFICULTY, BUILDINGS, BUILDING_EFFECTS, RANKS, XP, ROAD_COST, RIVER, FLANK, HIGH_GROUND, CHARGE, SKIRMISH, PURSUIT, INSPIRE,
   FACTIONS, NO_FACTION, MAP_SIZES, HAPPENINGS, FORTIFY, TERRITORY, RESOURCES,
-  UPGRADES, UPGRADE, DISBAND, SIGHTINGS, RUINS, EXPLORE, PILLAGE, SACK, BOUNTY, REPAIR, ROADWORK, TIMBER, PLANTING, FARMS, SENTRY, VOLLEY, FORCED_MARCH, ANIM_SPEEDS, HEROES, MILESTONES, ADVISOR, COMBAT, GROWTH, TRADE, UNREST, FOCUS, LEVY, PERKS, SEASONS, LEDGER, OUTLOOK, EXPOSURE, HEAL_FORECAST, REST_SPOT, SIEGE, BREACH, STOCKADE, BEACON, OVERWATCH, COVER, STRIKES, SAVE_SLOTS, TURN_HISTORY, PINS, CITY_LIST, MAP_KEY, SCORE, RECORDS,
+  UPGRADES, UPGRADE, DISBAND, SIGHTINGS, RUINS, EXPLORE, PILLAGE, SACK, BOUNTY, REPAIR, ROADWORK, TIMBER, PLANTING, FARMS, SENTRY, VOLLEY, FORCED_MARCH, ANIM_SPEEDS, HEROES, MILESTONES, ADVISOR, COMBAT, GROWTH, TRADE, UNREST, FOCUS, LEVY, PERKS, SEASONS, LEDGER, OUTLOOK, EXPOSURE, HEAL_FORECAST, REST_SPOT, SIEGE, BREACH, STOCKADE, BEACON, OVERWATCH, COVER, STRIKES, SAVE_SLOTS, TURN_HISTORY, PINS, CITY_LIST, MAP_KEY, SCORE, RECORDS, MEDALS,
 } from './rules.js';
 import { createRng } from './rng.js';
 
@@ -5671,6 +5671,89 @@ export function recordBannerText(score, result) {
   }
   if (result && result.previous !== null && result.previous !== undefined) return `${head} (your best on this map is ${result.previous}).`;
   return `${head}.`;
+}
+
+// ---------- medals ----------
+// Feats of a finished game (MEDALS.kinds), collected in the browser across games:
+// { [id]: { count, first, keys: [gameKey…] } } – count is the number of different games that earned it.
+
+// The medal ids a finished game earns for `player`, in MEDALS.kinds order ([] while the game goes on). Pure.
+export function earnedMedals(state, player = 0) {
+  if (state.winner === null || state.winner === undefined) return [];
+  const st = state.stats || emptyStats();
+  const n = (arr) => (Array.isArray(arr) && Number.isInteger(arr[player]) ? arr[player] : 0);
+  const won = state.winner === player;
+  const best = hallOfFame(state, player, 1)[0];
+  const has = {
+    victory: won,
+    swift: won && state.turn <= scorePar(state),
+    flawless: won && n(st.losses) === 0,
+    conqueror: n(st.captures) >= MEDALS.conqueror,
+    warlord: n(st.kills) >= MEDALS.warlord,
+    legend: !!best && best.kills >= MEDALS.legend,
+    vast: won && sizeId(state) === 'large',
+    iron: won && state.difficulty === 'hard' && state.fog !== false,
+  };
+  return Object.keys(MEDALS.kinds).filter((id) => has[id]);
+}
+
+// The medal collection cleaned of junk (unknown medals, bad entries). Pure.
+export function cleanMedals(raw) {
+  const out = {};
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+  for (const id of Object.keys(MEDALS.kinds)) {
+    const m = raw[id];
+    if (!m || typeof m !== 'object' || typeof m.first !== 'string' || !Array.isArray(m.keys)) continue;
+    const keys = [...new Set(m.keys.filter((k) => typeof k === 'string'))].slice(-MEDALS.keep);
+    const count = Number.isInteger(m.count) && m.count >= keys.length ? m.count : keys.length;
+    if (count < 1) continue;
+    out[id] = { count, first: m.first, keys };
+  }
+  return out;
+}
+
+// Adds the medals of a finished game to the collection. Pure. → { collection, fresh, again }
+// fresh: medals earned for the first time ever; again: ones already held, earned by a new game.
+// The same game (gameKey) finished again adds nothing.
+export function addMedals(collection, state, when = new Date().toISOString()) {
+  const next = cleanMedals(collection);
+  const game = gameKey(state);
+  const fresh = [];
+  const again = [];
+  for (const id of earnedMedals(state, 0)) {
+    const old = next[id];
+    if (!old) {
+      next[id] = { count: 1, first: when, keys: [game] };
+      fresh.push(id);
+    } else if (!old.keys.includes(game)) {
+      next[id] = { ...old, count: old.count + 1, keys: [...old.keys, game].slice(-MEDALS.keep) };
+      again.push(id);
+    }
+  }
+  return { collection: next, fresh, again };
+}
+
+// Every medal for the statistics panel, held ones first (in kinds order), then the ones still to earn.
+// Each row: { id, icon, name, text, held, count, first }. Pure.
+export function medalRows(collection) {
+  const c = cleanMedals(collection);
+  const rows = Object.entries(MEDALS.kinds).map(([id, k]) => ({
+    id, icon: k.icon, name: k.name, text: k.text, held: !!c[id], count: c[id] ? c[id].count : 0, first: c[id] ? c[id].first : null,
+  }));
+  return [...rows.filter((r) => r.held), ...rows.filter((r) => !r.held)];
+}
+
+// "3 of 8" for the panel heading. Pure.
+export function medalSummary(collection) {
+  return `${Object.keys(cleanMedals(collection)).length} of ${Object.keys(MEDALS.kinds).length}`;
+}
+
+// What the game-over banner adds for new medals: "🎖 New medal: Swift campaign!" /
+// "🎖 New medals: Not one lost, Warlord!" ('' without any). Pure.
+export function medalBannerText(fresh) {
+  const names = (fresh || []).filter((id) => MEDALS.kinds[id]).map((id) => MEDALS.kinds[id].name);
+  if (!names.length) return '';
+  return `🎖 New medal${names.length > 1 ? 's' : ''}: ${names.join(', ')}!`;
 }
 
 // ---------- turn history ----------

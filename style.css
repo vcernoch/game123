@@ -267,6 +267,15 @@ kbd { font: 600 11px ui-monospace, monospace; background: #3c434f; color: var(--
 .records li small { color: var(--muted); }
 .records li.this-game { color: #f2c94c; }
 .records li.this-game small { color: inherit; }
+.medals { list-style: none; margin: 0 0 6px; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 4px; }
+.medals li { display: grid; grid-template-columns: 24px 1fr; column-gap: 4px; align-items: center; padding: 4px 6px; border-radius: 6px; border: 1px solid #3a4250; font-size: 12.5px; min-width: 0; }
+.medals li b, .medals li small { grid-column: 2; overflow-wrap: anywhere; }
+.medals li small { color: var(--muted); font-size: 11.5px; }
+.medals .medal-icon { grid-row: 1 / span 2; font-size: 18px; text-align: center; }
+.medals li.held { border-color: #8a7432; background: rgba(242, 201, 76, 0.08); }
+.medals li.held b { color: #f2c94c; }
+.medals li.locked { opacity: 0.55; }
+.medals li.fresh { box-shadow: 0 0 0 2px #f2c94c inset; }
 .timeline { list-style: none; margin: 0 0 6px; padding: 0; font-size: 12.5px; max-height: 260px; overflow-y: auto; }
 .timeline li { display: flex; align-items: baseline; gap: 5px; padding: 2px 0; border-bottom: 1px solid #ffffff10; overflow-wrap: anywhere; }
 .timeline .ms-turn { flex: 0 0 30px; color: var(--muted); font-variant-numeric: tabular-nums; }

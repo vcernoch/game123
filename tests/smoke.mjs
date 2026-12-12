@@ -821,6 +821,28 @@ try {
     || scored.rows.length !== 1 || !scored.rows[0].mine || !scored.rows[0].text.startsWith(`${scored.total} point`)) {
     throw new Error(`final score / records: ${JSON.stringify(scored)}`);
   }
+  // medals: what the game earned is collected in the browser, named on the banner and listed in the statistics
+  const medals = await page.evaluate(async () => {
+    const g = await import('./src/game.js');
+    const st = window.__game.getState();
+    let stored = {};
+    try { stored = JSON.parse(localStorage.getItem('game123-medals') || '{}'); } catch { /* none */ }
+    return {
+      earned: g.earnedMedals(st, 0),
+      bannerPart: g.medalBannerText(g.earnedMedals(st, 0)),
+      banner: document.getElementById('banner-text').textContent,
+      stored: Object.keys(stored),
+      rows: document.querySelectorAll('#stats .medals li').length,
+      held: [...document.querySelectorAll('#stats .medals li.held.fresh')].length,
+      heading: [...document.querySelectorAll('#stats h4')].map((h) => h.textContent).find((t) => t.startsWith('🎖')) || '',
+    };
+  });
+  if (medals.rows !== 8 || JSON.stringify(medals.stored) !== JSON.stringify(medals.earned) || medals.held !== medals.earned.length
+    || medals.heading !== `🎖 Medals ${medals.earned.length} of 8` || (medals.bannerPart && !medals.banner.includes(medals.bannerPart))) {
+    throw new Error(`medals: ${JSON.stringify(medals)}`);
+  }
+  await page.evaluate(() => document.querySelector('#stats .medals').scrollIntoView({ block: 'center' }));
+  await page.screenshot({ path: 'artifacts/screenshot-medals.png' });
   await page.screenshot({ path: 'artifacts/screenshot-end.png', fullPage: true });
   await page.evaluate(() => document.querySelector('#stats .timeline').scrollIntoView());
   await page.screenshot({ path: 'artifacts/screenshot-timeline.png' });
@@ -830,6 +852,8 @@ try {
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
   if (overflow) throw new Error('horizontal scroll on mobile');
   await page.screenshot({ path: 'artifacts/screenshot-mobile.png', fullPage: true });
+  await page.evaluate(() => document.querySelector('#stats .medals').scrollIntoView({ block: 'center' }));
+  await page.screenshot({ path: 'artifacts/screenshot-medals-mobile.png' });
 
   // "Same map again" on the game-over banner restarts the same map with the same settings
   // (looted ruins, pillaged resources, built roads, felled forests, planted saplings, farms, stockades and beacons are the only changes a game makes to its map – undo them before comparing)

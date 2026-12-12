@@ -204,6 +204,7 @@ Check off `[x]` when done. Add new ideas to the end of the relevant phase or to 
 
 ## Phase 37 – keeping score (own improvements)
 - [x] Final score and records (🏅): a finished game scores points for the player – victory 1000, 15 per round won under the map's par (20 / 30 / 45), 40 per city held, 25 per city taken, 10 per enemy unit destroyed, −5 per unit lost (never below 0), × difficulty (Easy 0.6, Hard 1.5) and × 0.8 without fog; the banner and the top of the statistics show it with its breakdown; the browser keeps the best 8 games as "Your records" (one entry per map and settings, its best), the banner says a new best / the place / the best on this map
+- [x] Medals (🎖): eight feats a finished game can earn – first victory, a win by the par round, a win without losing a unit, 5 cities taken, 15 enemy units destroyed, one unit with 5 kills, a win on a large map, a win on Hard with fog – collected in the browser across games (each counts the different games that earned it, the same game finished again adds nothing); the banner names new ones, the statistics list them all with the locked ones greyed
 
 ## Ideas (unordered)
 - Diplomacy with multiple AIs

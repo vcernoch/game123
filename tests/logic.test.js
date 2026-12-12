@@ -8,6 +8,7 @@ import {
   buildingCost, unitMove, factionOf, armyPower, riverBetween, riverDefense, flankers, flankBonus, highGroundBonus, chargeBonus, chargeReady, movesSpent,
   rollHappening, applyHappening, cityIncome, logFor, isUndoableMove, canFortify, fortify, activeUnits, territoryMap, territoryOwner, planRoute, setOrder, runOrders, cancelOrder, cityHeal, citySight, cityResources, unitSummary, zocTiles,
   gameScore, scorePar, scoreLines, gameKey, recordEntry, cleanRecords, addRecord, recordText, recordBannerText,
+  earnedMedals, cleanMedals, addMedals, medalRows, medalSummary, medalBannerText,
   minimapInfo, minimapText, minimapTarget, mapKey, mapKeyText, mapKeySummary, cityList, cityReach, cityRowText, cityListText,
   exportGame, importGame, saveFileName, saveSummary, slotRecord, readSlot, slotText, slotKey, turnCheckpoint, restartCheck, restartText, turnHistory, historyEntries, rewindCheck, historyText, stateProblem, SAVE_FORMAT, threatTiles, parseSeed, restartOptions, MAX_SEED,
   upgradeOptions, upgradeUnit, upgradeCost, canDisband, disbandRefund, disbandUnit,
@@ -10225,4 +10226,90 @@ test('final score and records', () => {
   // a different setting is a different game
   assert.notEqual(gameKey(createGame({ seed: 7, size: 'small', difficulty: 'hard', fog: false })), gameKey(createGame({ seed: 7, size: 'small', difficulty: 'hard' })));
   assert.equal(gameKey(createGame({ seed: 7, size: 'small', difficulty: 'hard' })), gameKey(s));
+});
+
+test('medals', () => {
+  const s = createGame({ seed: 7, size: 'small', difficulty: 'hard' });
+  assert.deepEqual(earnedMedals(s, 0), [], 'nothing while the game goes on');
+  // a won Hard game with fog in round 14 (par 20) without losses: victory, swift, flawless, iron crown
+  s.turn = 14;
+  s.winner = 0;
+  s.stats = { kills: [3, 0], losses: [0, 3], captures: [2, 0] };
+  const before = JSON.stringify(s);
+  assert.deepEqual(earnedMedals(s, 0), ['victory', 'swift', 'flawless', 'iron']);
+  assert.equal(JSON.stringify(s), before, 'pure');
+  // the par round itself still counts as swift, one round later doesn't
+  s.turn = 20;
+  assert.ok(earnedMedals(s, 0).includes('swift'));
+  s.turn = 21;
+  assert.ok(!earnedMedals(s, 0).includes('swift'));
+  // a loss of one unit takes away flawless; thresholds for conqueror and warlord
+  s.stats = { kills: [14, 0], losses: [1, 14], captures: [4, 0] };
+  assert.deepEqual(earnedMedals(s, 0), ['victory', 'iron']);
+  s.stats = { kills: [15, 0], losses: [1, 15], captures: [5, 0] };
+  assert.deepEqual(earnedMedals(s, 0), ['victory', 'conqueror', 'warlord', 'iron']);
+  // living legend: one unit with 5 kills (alive or remembered), 4 is not enough
+  s.units.find((u) => u.owner === 0).kills = 4;
+  assert.ok(!earnedMedals(s, 0).includes('legend'));
+  s.fallen = [{ name: 'Aldric', type: 'warrior', owner: 0, xp: 9, kills: 5, fate: 'fell', turn: 9 }];
+  assert.ok(earnedMedals(s, 0).includes('legend'));
+  // the loser earns only the feats that don't need a victory
+  assert.deepEqual(earnedMedals(s, 1), []);
+  s.stats.captures[1] = 6;
+  assert.deepEqual(earnedMedals(s, 1), ['conqueror']);
+  // no fog or another difficulty: no iron crown; a large map: vast realm
+  const open = createGame({ seed: 7, size: 'large', difficulty: 'hard', fog: false });
+  open.winner = 0; open.turn = 60;
+  assert.deepEqual(earnedMedals(open, 0), ['victory', 'flawless', 'vast']);
+  const normal = createGame({ seed: 7, size: 'small' });
+  normal.winner = 0; normal.turn = 30; normal.stats = { kills: [0, 0], losses: [2, 0], captures: [0, 0] };
+  assert.deepEqual(earnedMedals(normal, 0), ['victory']);
+
+  // the collection: first earned are fresh, the same game again adds nothing, a new game counts again
+  const first = addMedals({}, normal, '2026-12-01T00:00:00.000Z');
+  assert.deepEqual(first.fresh, ['victory']);
+  assert.deepEqual(first.again, []);
+  assert.deepEqual(first.collection, { victory: { count: 1, first: '2026-12-01T00:00:00.000Z', keys: [gameKey(normal)] } });
+  const repeat = addMedals(first.collection, normal, '2026-12-02T00:00:00.000Z');
+  assert.deepEqual(repeat.fresh, []);
+  assert.deepEqual(repeat.again, []);
+  assert.deepEqual(repeat.collection, first.collection);
+  const second = addMedals(repeat.collection, open, '2026-12-03T00:00:00.000Z');
+  assert.deepEqual(second.fresh, ['flawless', 'vast']);
+  assert.deepEqual(second.again, ['victory']);
+  assert.equal(second.collection.victory.count, 2);
+  assert.equal(second.collection.victory.first, '2026-12-01T00:00:00.000Z', 'keeps the first date');
+  assert.deepEqual(addMedals(second.collection, createGame({ seed: 7, size: 'small' }), 'x').fresh, [], 'an unfinished game adds nothing');
+  // the key list is capped, the count goes on
+  let col = {};
+  for (let i = 0; i < 35; i++) {
+    const g = createGame({ seed: 100 + i, size: 'small' });
+    g.winner = 0; g.turn = 40;
+    col = addMedals(col, g, `2026-12-01T00:00:${String(i).padStart(2, '0')}.000Z`).collection;
+  }
+  assert.equal(col.victory.count, 35);
+  assert.equal(col.victory.keys.length, 30);
+  // junk is dropped
+  assert.deepEqual(cleanMedals(null), {});
+  assert.deepEqual(cleanMedals([1]), {});
+  assert.deepEqual(cleanMedals({ nope: { count: 1, first: 'x', keys: ['a'] }, victory: { count: 'x', first: 'x', keys: ['a', 'a', 3] }, swift: { first: 'x', keys: [] }, iron: 5 }),
+    { victory: { count: 1, first: 'x', keys: ['a'] } });
+  // rows: held ones first, in kinds order, then the rest; summary and banner texts
+  const rows = medalRows(second.collection);
+  assert.equal(rows.length, 8);
+  assert.deepEqual(rows.slice(0, 3).map((r) => [r.id, r.held, r.count]), [['victory', true, 2], ['flawless', true, 1], ['vast', true, 1]]);
+  assert.ok(rows.slice(3).every((r) => !r.held && r.count === 0 && r.first === null));
+  assert.equal(rows.find((r) => r.id === 'swift').text, "Win by the map's par round.");
+  assert.equal(medalSummary(second.collection), '3 of 8');
+  assert.equal(medalSummary({}), '0 of 8');
+  assert.equal(medalBannerText([]), '');
+  assert.equal(medalBannerText(['swift']), '🎖 New medal: Swift campaign!');
+  assert.equal(medalBannerText(['flawless', 'warlord', 'bogus']), '🎖 New medals: Not one lost, Warlord!');
+  // a real AI-vs-AI game: the medals agree with its stats
+  const g = createGame({ seed: 3, size: 'small', fog: false });
+  for (let i = 0; i < 400 && g.winner === null; i++) { runAITurn(g); endTurn(g); }
+  const got = earnedMedals(g, 0);
+  assert.equal(got.includes('victory'), g.winner === 0);
+  assert.equal(got.includes('warlord'), g.stats.kills[0] >= 15);
+  assert.ok(!got.includes('iron'), 'no fog → no iron crown');
 });
