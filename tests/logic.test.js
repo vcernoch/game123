@@ -7,6 +7,7 @@ import {
   visibleTiles, exploredTiles, build, unitCost, rankOf, stepCost, getUnit,
   buildingCost, unitMove, factionOf, armyPower, riverBetween, riverDefense, flankers, flankBonus, highGroundBonus, chargeBonus, chargeReady, movesSpent,
   rollHappening, applyHappening, cityIncome, logFor, isUndoableMove, canFortify, fortify, activeUnits, territoryMap, territoryOwner, planRoute, setOrder, runOrders, cancelOrder, cityHeal, citySight, cityResources, unitSummary, zocTiles,
+  gameScore, scorePar, scoreLines, gameKey, recordEntry, cleanRecords, addRecord, recordText, recordBannerText,
   minimapInfo, minimapText, minimapTarget, mapKey, mapKeyText, mapKeySummary, cityList, cityReach, cityRowText, cityListText,
   exportGame, importGame, saveFileName, saveSummary, slotRecord, readSlot, slotText, slotKey, turnCheckpoint, restartCheck, restartText, turnHistory, historyEntries, rewindCheck, historyText, stateProblem, SAVE_FORMAT, threatTiles, parseSeed, restartOptions, MAX_SEED,
   upgradeOptions, upgradeUnit, upgradeCost, canDisband, disbandRefund, disbandUnit,
@@ -10125,4 +10126,103 @@ test('map key: every kind of sign on known land, its meaning by the rules in for
   assert.equal(mapKeySummary(all), `${all.length} kinds on your map`);
   assert.equal(mapKeySummary([]), 'nothing known');
   assert.deepEqual(keyAction(','), { type: 'mapKey' });
+});
+
+test('final score and records', () => {
+  const s = createGame({ seed: 7, size: 'small', difficulty: 'hard' });
+  assert.equal(gameScore(s, 0), null, 'no score while the game goes on');
+  assert.equal(recordEntry(s), null);
+  assert.equal(scorePar(s), 20);
+  assert.equal(scorePar(createGame({ seed: 7, size: 'large' })), 45);
+  assert.equal(scorePar(createGame({ seed: 7, cols: 9, rows: 9, neutralCities: 1 })), 18, 'custom size: tiles ÷ 4.5');
+  // a won game on Hard in round 14: 1000 + 6 × 15 + cities, captures, kills, losses
+  s.turn = 14;
+  s.winner = 0;
+  for (const c of s.cities) c.owner = 0;
+  s.stats = { kills: [5, 2], losses: [2, 5], captures: [2, 0] };
+  const before = JSON.stringify(s);
+  const sc = gameScore(s, 0);
+  assert.equal(JSON.stringify(s), before, 'pure');
+  const cities = s.cities.length;
+  const base = 1000 + 6 * 15 + cities * 40 + 2 * 25 + 5 * 10 - 2 * 5;
+  assert.equal(sc.base, base);
+  assert.equal(sc.total, Math.round(base * 1.5));
+  assert.equal(sc.won, true);
+  assert.deepEqual(sc.parts.map((p) => p.id), ['victory', 'speed', 'cities', 'captures', 'kills', 'losses']);
+  assert.deepEqual(scoreLines(sc), ['Victory +1000', 'Rounds under par 20 (6 × 15) +90', `Cities held (${cities} × 40) +${cities * 40}`,
+    'Cities taken (2 × 25) +50', 'Enemy units destroyed (5 × 10) +50', 'Own units lost (2 × 5) −10', '× 1.5 Hard']);
+  // the other side's view, a slow victory (no speed points) and a defeat with more losses than gains: never below 0
+  const ai = gameScore(s, 1);
+  assert.equal(ai.won, false);
+  assert.equal(ai.total, 0);
+  assert.deepEqual(scoreLines(ai), ['Enemy units destroyed (2 × 10) +20', 'Own units lost (5 × 5) −25', 'Never below 0', '× 1.5 Hard']);
+  s.turn = 25;
+  assert.equal(gameScore(s, 0).parts.find((p) => p.id === 'speed'), undefined);
+  // Easy and no fog scale it down
+  const easy = createGame({ seed: 7, size: 'small', difficulty: 'easy', fog: false });
+  easy.winner = 0; easy.turn = 20;
+  for (const c of easy.cities) c.owner = 0;
+  assert.equal(gameScore(easy, 0).total, Math.round((1000 + easy.cities.length * 40) * 0.6 * 0.8));
+  assert.deepEqual(gameScore(easy, 0).factors.map((f) => f.id), ['difficulty', 'fog']);
+  // a game played out by the AI on both sides scores consistently with its stats
+  const g = createGame({ seed: 3, size: 'small', fog: false });
+  for (let i = 0; i < 400 && g.winner === null; i++) { runAITurn(g); endTurn(g); }
+  assert.notEqual(g.winner, null);
+  const gs = gameScore(g, 0);
+  assert.equal(gs.total, Math.round(Math.max(0, gs.base) * 0.8), 'Normal ×1, no fog ×0.8');
+  assert.equal(gs.base, gs.parts.reduce((a, p) => a + p.points, 0));
+  assert.equal(gs.won, g.winner === 0);
+
+  // records: one entry per game, its best; best first; at most 8; junk dropped
+  const e1 = recordEntry(s, '1.0.0', '2026-12-01T10:00:00.000Z');
+  assert.equal(e1.game, gameKey(s));
+  assert.equal(e1.score, gameScore(s, 0).total);
+  assert.equal(e1.won, true);
+  assert.equal(e1.size, 'small');
+  assert.equal(e1.difficulty, 'hard');
+  const r1 = addRecord([], e1);
+  assert.equal(r1.place, 1);
+  assert.equal(r1.previous, null);
+  assert.equal(recordBannerText(gameScore(s, 0), r1), `Score ${e1.score} – a new best!`);
+  // the same game again with a lower score: not kept, the banner names the best
+  const lower = { ...e1, score: e1.score - 100, when: '2026-12-02T10:00:00.000Z' };
+  const r2 = addRecord(r1.list, lower);
+  assert.equal(r2.place, null);
+  assert.equal(r2.previous, e1.score);
+  assert.deepEqual(r2.list, [e1]);
+  assert.equal(recordBannerText({ total: lower.score }, r2), `Score ${lower.score} (your best on this map is ${e1.score}).`);
+  // a better score replaces it
+  const higher = { ...e1, score: e1.score + 100, when: '2026-12-03T10:00:00.000Z' };
+  const r3 = addRecord(r2.list, higher);
+  assert.equal(r3.place, 1);
+  assert.deepEqual(r3.list, [higher]);
+  // other games fill the list up to 8, ordered by score
+  let list = r3.list;
+  for (let i = 0; i < 9; i++) {
+    list = addRecord(list, { ...e1, game: `other-${i}`, score: 100 * (i + 1), when: `2026-12-0${i + 1}T00:00:00.000Z` }).list;
+  }
+  assert.equal(list.length, 8);
+  assert.deepEqual(list.map((r) => r.score), [higher.score, 900, 800, 700, 600, 500, 400, 300]);
+  const third = addRecord(list, { ...e1, game: 'third', score: 850, when: '2026-12-10T00:00:00.000Z' });
+  assert.equal(third.place, 3);
+  assert.equal(recordBannerText({ total: 850 }, third), 'Score 850 – 3rd in your records.');
+  const out = addRecord(list, { ...e1, game: 'low', score: 10, when: '2026-12-10T00:00:00.000Z' });
+  assert.equal(out.place, null);
+  assert.equal(out.previous, null);
+  assert.equal(recordBannerText({ total: 10 }, out), 'Score 10.');
+  assert.equal(recordBannerText(null, out), '');
+  // equal scores: the earlier one first
+  const tie = addRecord(list, { ...e1, game: 'tie', score: 900, when: '2026-12-31T00:00:00.000Z' });
+  assert.equal(tie.place, 3);
+  // junk and duplicates are cleaned
+  assert.deepEqual(cleanRecords('nope'), []);
+  assert.deepEqual(cleanRecords([null, 5, { game: 'x' }, { ...e1, score: -1 }, { ...e1, score: 1.5 }, lower, e1]), [e1]);
+  assert.deepEqual(addRecord([], { game: 'bad' }), { list: [], place: null, previous: null });
+  // texts
+  assert.deepEqual(recordText(e1), { title: `${e1.score} points`, detail: '🏆 Victory in round 25 · Hard · Small map · Kingdom · map 7' });
+  assert.deepEqual(recordText({ ...e1, won: false, score: 1, fog: false, size: '9x9', faction: null, seed: undefined }),
+    { title: '1 point', detail: 'Defeat in round 25 · Hard · 9x9 map · no fog' });
+  // a different setting is a different game
+  assert.notEqual(gameKey(createGame({ seed: 7, size: 'small', difficulty: 'hard', fog: false })), gameKey(createGame({ seed: 7, size: 'small', difficulty: 'hard' })));
+  assert.equal(gameKey(createGame({ seed: 7, size: 'small', difficulty: 'hard' })), gameKey(s));
 });

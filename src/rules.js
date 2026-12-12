@@ -235,6 +235,27 @@ export const SAVE_SLOTS = { count: 3 };
 // go back further than the turn in progress – before a battle that went wrong, or after a defeat.
 export const TURN_HISTORY = { count: 5 };
 
+// Final score (🏅): worked out from a finished game for the human player. Points for the outcome, for winning
+// before the map's par round (`speedBonus` per round under par; a map size without a par uses
+// tiles ÷ `parTiles`), for cities held at the end, cities taken and enemy units destroyed, minus own units lost
+// (never below 0); then multiplied by the difficulty and, without fog of war, by `noFog`.
+export const SCORE = {
+  victory: 1000,
+  speedBonus: 15,
+  par: { small: 20, medium: 30, large: 45 },
+  parTiles: 4.5,
+  city: 40,
+  capture: 25,
+  kill: 10,
+  loss: -5,
+  difficulty: { easy: 0.6, normal: 1, hard: 1.5 },
+  noFog: 0.8,
+};
+
+// Records: the browser keeps the best scores of this many finished games (one entry per game – the same map,
+// sides and settings played again keeps only its best result).
+export const RECORDS = { count: 8 };
+
 // Minimap (phone, zoomed map): width in CSS pixels and how much a tile in the fog is darkened (0–1).
 export const MINIMAP = { width: 150, fogDim: 0.45 };
 

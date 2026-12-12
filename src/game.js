@@ -4,7 +4,7 @@ import { generateMap, hasRiverEdge } from './map.js';
 import {
   TERRAIN, UNIT_TYPES, PLAYERS, ECONOMY, VISION, DIFFICULTY, BUILDINGS, BUILDING_EFFECTS, RANKS, XP, ROAD_COST, RIVER, FLANK, HIGH_GROUND, CHARGE, SKIRMISH, PURSUIT, INSPIRE,
   FACTIONS, NO_FACTION, MAP_SIZES, HAPPENINGS, FORTIFY, TERRITORY, RESOURCES,
-  UPGRADES, UPGRADE, DISBAND, SIGHTINGS, RUINS, EXPLORE, PILLAGE, SACK, BOUNTY, REPAIR, ROADWORK, TIMBER, PLANTING, FARMS, SENTRY, VOLLEY, FORCED_MARCH, ANIM_SPEEDS, HEROES, MILESTONES, ADVISOR, COMBAT, GROWTH, TRADE, UNREST, FOCUS, LEVY, PERKS, SEASONS, LEDGER, OUTLOOK, EXPOSURE, HEAL_FORECAST, REST_SPOT, SIEGE, BREACH, STOCKADE, BEACON, OVERWATCH, COVER, STRIKES, SAVE_SLOTS, TURN_HISTORY, PINS, CITY_LIST, MAP_KEY,
+  UPGRADES, UPGRADE, DISBAND, SIGHTINGS, RUINS, EXPLORE, PILLAGE, SACK, BOUNTY, REPAIR, ROADWORK, TIMBER, PLANTING, FARMS, SENTRY, VOLLEY, FORCED_MARCH, ANIM_SPEEDS, HEROES, MILESTONES, ADVISOR, COMBAT, GROWTH, TRADE, UNREST, FOCUS, LEVY, PERKS, SEASONS, LEDGER, OUTLOOK, EXPOSURE, HEAL_FORECAST, REST_SPOT, SIEGE, BREACH, STOCKADE, BEACON, OVERWATCH, COVER, STRIKES, SAVE_SLOTS, TURN_HISTORY, PINS, CITY_LIST, MAP_KEY, SCORE, RECORDS,
 } from './rules.js';
 import { createRng } from './rng.js';
 
@@ -5533,6 +5533,144 @@ function sameGame(a, b) {
   return !!a && !!b && a.seed === b.seed && a.difficulty === b.difficulty
     && !!a.tiles && !!b.tiles && Object.keys(a.tiles).length === Object.keys(b.tiles).length
     && JSON.stringify(a.factions) === JSON.stringify(b.factions);
+}
+
+// ---------- final score and records ----------
+
+// Map size id of a state ('small' / 'medium' / 'large'), or null for a custom size.
+function sizeId(state) {
+  return Object.keys(MAP_SIZES).find((k) => MAP_SIZES[k].cols === state.cols && MAP_SIZES[k].rows === state.rows) || null;
+}
+
+// The round a victory should come by on this map to earn a speed bonus.
+export function scorePar(state) {
+  const id = sizeId(state);
+  return id && SCORE.par[id] ? SCORE.par[id] : Math.ceil((state.cols * state.rows) / SCORE.parTiles);
+}
+
+// The final score of a finished game for `player` (null while the game goes on). Pure.
+// → { total, base, won, turn, par, parts: [{ id, name, count, points }], factors: [{ id, name, mult }] }
+// parts are the points before the factors (zero ones left out); total = round(max(0, base) × factors).
+export function gameScore(state, player = 0) {
+  if (state.winner === null || state.winner === undefined) return null;
+  const st = state.stats || emptyStats();
+  const won = state.winner === player;
+  const par = scorePar(state);
+  const cities = state.cities.filter((c) => c.owner === player).length;
+  const n = (arr) => (Array.isArray(arr) && Number.isInteger(arr[player]) ? arr[player] : 0);
+  const parts = [
+    { id: 'victory', name: 'Victory', count: won ? 1 : 0, points: won ? SCORE.victory : 0 },
+    { id: 'speed', name: `Rounds under par ${par}`, count: won ? Math.max(0, par - state.turn) : 0, each: SCORE.speedBonus },
+    { id: 'cities', name: 'Cities held', count: cities, each: SCORE.city },
+    { id: 'captures', name: 'Cities taken', count: n(st.captures), each: SCORE.capture },
+    { id: 'kills', name: 'Enemy units destroyed', count: n(st.kills), each: SCORE.kill },
+    { id: 'losses', name: 'Own units lost', count: n(st.losses), each: SCORE.loss },
+  ].map(({ each, ...p }) => (each === undefined ? p : { ...p, points: p.count * each }))
+    .filter((p) => p.points !== 0);
+  const base = parts.reduce((a, p) => a + p.points, 0);
+  const difficulty = DIFFICULTY[state.difficulty] ? state.difficulty : 'normal';
+  const factors = [{ id: 'difficulty', name: DIFFICULTY[difficulty].name, mult: SCORE.difficulty[difficulty] ?? 1 }];
+  if (state.fog === false) factors.push({ id: 'fog', name: 'No fog of war', mult: SCORE.noFog });
+  const total = Math.round(factors.reduce((a, f) => a * f.mult, Math.max(0, base)));
+  return { total, base, won, turn: state.turn, par, parts, factors };
+}
+
+// Lines of the score breakdown for the statistics: ["Victory +1000", "Rounds under par 20 (6 × 15) +90", …,
+// "× 1.5 Hard"]. Pure.
+export function scoreLines(score) {
+  if (!score) return [];
+  const sign = (x) => (x >= 0 ? `+${x}` : `−${-x}`);
+  const lines = score.parts.map((p) => (p.id === 'victory' ? `${p.name} ${sign(p.points)}`
+    : `${p.name} (${p.count} × ${Math.abs(p.points / p.count)}) ${sign(p.points)}`));
+  if (score.base < 0) lines.push('Never below 0');
+  for (const f of score.factors) if (f.mult !== 1) lines.push(`× ${f.mult} ${f.name}`);
+  return lines;
+}
+
+// Identity of a game for the records: the same map, sides and settings played again count as one game.
+export function gameKey(state) {
+  return [state.seed, DIFFICULTY[state.difficulty] ? state.difficulty : 'normal', `${state.cols}x${state.rows}`,
+    Array.isArray(state.factions) ? state.factions.join('/') : '', state.fog === false ? 'open' : 'fog',
+    state.happenings ? 'events' : 'calm', state.seasons ? 'seasons' : 'summer'].join('|');
+}
+
+// A records entry for a finished game (null while it goes on). Pure.
+export function recordEntry(state, gameVersion = '', when = new Date().toISOString()) {
+  const score = gameScore(state, 0);
+  if (!score) return null;
+  return {
+    game: gameKey(state),
+    score: score.total,
+    won: score.won,
+    turn: state.turn,
+    seed: state.seed,
+    difficulty: DIFFICULTY[state.difficulty] ? state.difficulty : 'normal',
+    size: sizeId(state) || `${state.cols}x${state.rows}`,
+    faction: Array.isArray(state.factions) && FACTIONS[state.factions[0]] ? state.factions[0] : null,
+    fog: state.fog !== false,
+    when,
+    gameVersion,
+  };
+}
+
+// Whether a stored value looks like a records entry (junk from storage is dropped).
+function validRecord(r) {
+  return !!r && typeof r === 'object' && typeof r.game === 'string' && Number.isInteger(r.score) && r.score >= 0
+    && typeof r.won === 'boolean' && Number.isInteger(r.turn) && r.turn >= 1 && typeof r.when === 'string';
+}
+
+// Best first; an equal score keeps the one set earlier first.
+const recordOrder = (a, b) => b.score - a.score || (a.when < b.when ? -1 : a.when > b.when ? 1 : 0);
+
+// The records list cleaned of junk and duplicates (one entry per game, its best), best first, at most
+// RECORDS.count. Pure.
+export function cleanRecords(list) {
+  const best = new Map();
+  for (const r of Array.isArray(list) ? list : []) {
+    if (!validRecord(r)) continue;
+    const old = best.get(r.game);
+    if (!old || recordOrder(r, old) < 0) best.set(r.game, r);
+  }
+  return [...best.values()].sort(recordOrder).slice(0, RECORDS.count);
+}
+
+// Adds a finished game to the records. Pure. → { list, place, previous }
+// place: the entry's 1-based place in the new list, or null when it didn't make it (or the same game already
+// has an equal or better score there); previous: that game's earlier best score, or null.
+export function addRecord(list, entry) {
+  const clean = cleanRecords(list);
+  if (!validRecord(entry)) return { list: clean, place: null, previous: null };
+  const old = clean.find((r) => r.game === entry.game);
+  const previous = old ? old.score : null;
+  if (old && old.score >= entry.score) return { list: clean, place: null, previous };
+  const next = [...clean.filter((r) => r !== old), entry].sort(recordOrder).slice(0, RECORDS.count);
+  const i = next.indexOf(entry);
+  return { list: next, place: i < 0 ? null : i + 1, previous };
+}
+
+// One line of the records list: { title: "1 290 points", detail: "🏆 Victory in round 14 · Hard · Small map · Horde · map 7" }.
+export function recordText(r) {
+  const map = MAP_SIZES[r.size] ? `${MAP_SIZES[r.size].name} map` : `${r.size} map`;
+  const parts = [`${r.won ? '🏆 Victory' : 'Defeat'} in round ${r.turn}`, (DIFFICULTY[r.difficulty] || DIFFICULTY.normal).name, map];
+  if (FACTIONS[r.faction]) parts.push(FACTIONS[r.faction].name);
+  if (r.fog === false) parts.push('no fog');
+  if (Number.isInteger(r.seed)) parts.push(`map ${r.seed}`);
+  return { title: `${r.score} point${r.score === 1 ? '' : 's'}`, detail: parts.join(' · ') };
+}
+
+// What the game-over banner adds: "Score 1290 – a new best!" / "Score 410 – 3rd in your records." /
+// "Score 410 (your best on this map is 520)." / "Score 0." Pure.
+export function recordBannerText(score, result) {
+  if (!score) return '';
+  const head = `Score ${score.total}`;
+  if (result && result.place === 1) return `${head} – a new best!`;
+  if (result && result.place) {
+    const p = result.place;
+    const nth = p === 2 ? '2nd' : p === 3 ? '3rd' : `${p}th`;
+    return `${head} – ${nth} in your records.`;
+  }
+  if (result && result.previous !== null && result.previous !== undefined) return `${head} (your best on this map is ${result.previous}).`;
+  return `${head}.`;
 }
 
 // ---------- turn history ----------

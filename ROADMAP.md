@@ -202,5 +202,8 @@ Check off `[x]` when done. Add new ideas to the end of the relevant phase or to 
 - [x] Cities panel (🏰): a list of every city the player knows (Cities in the header opens it) – own ones first (capital first) with gold, garrison, encirclement, enemies within 3 tiles and unrest; then enemy and neutral cities nearest first with owner, distance from the nearest own city, the garrison while in sight and which own unit gets to their gates soonest by known land; a click selects the city, scrolls the map there and pulses a ring
 - [x] Map key (🗺 / ,): a header button brings up a panel listing every kind of sign on the player's known map – terrain, rivers, bridges, roads, resources, pillaged ones, ruins, farms, saplings, stumps, stockades, beacons, last-seen markers – each with a sample drawn by the map's own painters, how many there are and what it does under the rules in force (faction and season counted); ⌖ scrolls to the nearest one (to the selected unit or city, else the capital) and pulses it, again for the next
 
+## Phase 37 – keeping score (own improvements)
+- [x] Final score and records (🏅): a finished game scores points for the player – victory 1000, 15 per round won under the map's par (20 / 30 / 45), 40 per city held, 25 per city taken, 10 per enemy unit destroyed, −5 per unit lost (never below 0), × difficulty (Easy 0.6, Hard 1.5) and × 0.8 without fog; the banner and the top of the statistics show it with its breakdown; the browser keeps the best 8 games as "Your records" (one entry per map and settings, its best), the banner says a new best / the place / the best on this map
+
 ## Ideas (unordered)
 - Diplomacy with multiple AIs

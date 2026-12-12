@@ -2,6 +2,16 @@
 
 Newest entry on top. Format: date – what was done – test status – questions for Vladimír.
 
+## 2026-12-12 – Final score and records (v0.87.0)
+- **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.87.0) is ahead of `main` (v0.37.0) – please merge it.
+- Starting state green (200 logic tests + smoke).
+- Phase 36 was done, so a new Phase 37 (keeping score), own improvement. A game ended with "Victory in turn N" and nothing to compare it with – no reason to try a harder difficulty or the same map faster. The score only adds up the end of the game; it changes no rule, the victory condition stays as it was.
+- `SCORE` and `RECORDS` (`count` 8) in `rules.js`. In `game.js`: `scorePar`, `gameScore(state, player)` (pure; null while the game goes on) → total, base, parts and factors; `scoreLines` for the breakdown; `gameKey` (seed, difficulty, size, factions, fog, events, seasons); `recordEntry`, `cleanRecords` (junk and duplicates dropped, one entry per game with its best, best first, an equal score keeps the earlier one first), `addRecord` → `{ list, place, previous }`, `recordText`, `recordBannerText`.
+- UI (`main.js`): when a game ends, its entry goes into localStorage (`game123-records`); the banner adds "🏅 Score 1104 – a new best!" / "– 3rd in your records." / "(your best on this map is 520)."; the statistics panel starts with the score and its breakdown and ends with "🏅 Your records" (this game's line in gold; the list also shows before a game ends). Going back after the end (earlier turns) and finishing again only replaces the entry when the score is better. Help text updated.
+- No state structure change (`state.version` stays 44), no rule or AI change.
+- Tests: +1 logic (no score during the game, par per size and custom size, exact points and breakdown lines on a won Hard game, pure, the loser's view never below 0, no speed points over par, Easy × no fog, an AI-vs-AI game consistent with its parts, records: first is a new best, a lower repeat is not kept and names the best, a higher one replaces it, limit 8 and order, 3rd place text, too low, ties, junk, texts, game keys). Smoke test: after the played-out game the banner shows the score as a new best, the statistics start with the score and its lines, localStorage holds the one record and the list marks it (`artifacts/screenshot-end.png`).
+- Status: `npm run check` green (201 logic tests + smoke).
+
 ## 2026-12-11 – Map key (v0.86.0)
 - **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.86.0) is ahead of `main` (v0.37.0) – please merge it.
 - Starting state green (199 logic tests + smoke).

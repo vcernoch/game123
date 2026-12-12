@@ -799,6 +799,28 @@ try {
   if (!end.timeline.some((t) => t.includes('First blood')) || !/won the war/.test(end.timeline[end.timeline.length - 1] || '') || end.marks < 2) {
     throw new Error(`war timeline: ${JSON.stringify({ timeline: end.timeline, marks: end.marks })}`);
   }
+  // final score: on the banner and at the top of the statistics; the game goes into the records
+  const scored = await page.evaluate(async () => {
+    const g = await import('./src/game.js');
+    const st = window.__game.getState();
+    let records = [];
+    try { records = JSON.parse(localStorage.getItem('game123-records') || '[]'); } catch { /* none */ }
+    return {
+      total: g.gameScore(st, 0).total,
+      key: g.gameKey(st),
+      banner: document.getElementById('banner-text').textContent,
+      first: document.querySelector('#stats h4')?.textContent || '',
+      shown: document.querySelector('#stats .score-total b')?.textContent || '',
+      lines: document.querySelectorAll('#stats .score-lines li').length,
+      rows: [...document.querySelectorAll('#stats .records li')].map((li) => ({ text: li.textContent, mine: li.classList.contains('this-game') })),
+      records,
+    };
+  });
+  if (!scored.banner.includes(`🏅 Score ${scored.total}`) || !scored.banner.includes('a new best!') || scored.first !== '🏅 Score'
+    || scored.shown !== String(scored.total) || scored.lines < 2 || scored.records.length !== 1 || scored.records[0].game !== scored.key
+    || scored.rows.length !== 1 || !scored.rows[0].mine || !scored.rows[0].text.startsWith(`${scored.total} point`)) {
+    throw new Error(`final score / records: ${JSON.stringify(scored)}`);
+  }
   await page.screenshot({ path: 'artifacts/screenshot-end.png', fullPage: true });
   await page.evaluate(() => document.querySelector('#stats .timeline').scrollIntoView());
   await page.screenshot({ path: 'artifacts/screenshot-timeline.png' });

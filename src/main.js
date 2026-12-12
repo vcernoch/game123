@@ -12,6 +12,7 @@ import {
   attackOutlook, attackOutlooks, outlookText, moveExposure, exposureText, healForecast, healText, healAt, restSpot, restText,
   canAim, aimProblem, takeAim, aimTiles, aimWarning, minimapInfo, minimapText, minimapTarget, mapKey, mapKeySummary, cityList, cityRowText, cityListText,
   placePin, pinsOf, pinAt, clearPins, carryPins, pinText, pinTipText, pinLabel,
+  gameScore, scoreLines, recordEntry, cleanRecords, addRecord, recordText, recordBannerText, gameKey,
 } from './game.js';
 import { createAnimator } from './anim.js';
 import { decideTap } from './input.js';
@@ -30,6 +31,7 @@ const SAVE_KEY = 'game123-save';
 const PREFS_KEY = 'game123-prefs';
 const TURN_KEY = 'game123-turnstart'; // checkpoint of how the player's current turn began
 const HISTORY_KEY = 'game123-history'; // how the last few own turns began (turnHistory)
+const RECORDS_KEY = 'game123-records'; // best scores of finished games (addRecord)
 const canvas = document.getElementById('board');
 const ctx = canvas.getContext('2d');
 const $ = (id) => document.getElementById(id);
@@ -789,12 +791,14 @@ function updateHud() {
   else if (lastWinner === null && !busy()) {
     lastWinner = state.winner;
     sound.play(state.winner === 0 ? 'victory' : 'defeat');
+    noteRecord();
   }
   if (state.winner !== null) {
     banner.hidden = false;
-    $('banner-text').textContent = state.winner === 0
+    const result = recordResult && recordResult.game === gameKey(state) ? recordResult : null;
+    $('banner-text').textContent = (state.winner === 0
       ? `Victory in turn ${state.turn}! You captured the enemy cities.`
-      : `Defeat in turn ${state.turn}. The AI captured your cities.`;
+      : `Defeat in turn ${state.turn}. The AI captured your cities.`) + ` 🏅 ${recordBannerText(gameScore(state, 0), result)}`;
     if (!statsShownForEnd) { $('stats-panel').open = true; statsShownForEnd = true; }
   } else {
     banner.hidden = true;
@@ -1213,6 +1217,47 @@ function bringIntoView(q, r) {
 
 let statsShownForEnd = false;
 let statsKey = '';
+let recordResult = null; // { game, place, previous } of the game that just ended (for the banner)
+
+// The records list kept in the browser (cleaned; [] without storage).
+function readRecords() {
+  try { return cleanRecords(JSON.parse(localStorage.getItem(RECORDS_KEY) || '[]')); } catch { return []; }
+}
+
+// A game has just ended: its score goes into the records (once per game end; the same game keeps its best).
+function noteRecord() {
+  const entry = recordEntry(state, GAME_VERSION);
+  if (!entry) return;
+  const result = addRecord(readRecords(), entry);
+  recordResult = { game: entry.game, place: result.place, previous: result.previous, when: entry.when };
+  try { localStorage.setItem(RECORDS_KEY, JSON.stringify(result.list)); } catch { /* no storage – the banner still shows the score */ }
+  statsKey = '';
+}
+
+// Score breakdown of a finished game as HTML for the statistics panel ('' while the game goes on).
+function scoreHtml() {
+  const score = gameScore(state, 0);
+  if (!score) return '';
+  return `<h4>🏅 Score</h4><p class="score-total"><b>${score.total}</b> point${score.total === 1 ? '' : 's'}</p>`
+    + `<ul class="score-lines">${scoreLines(score).map((l) => `<li>${esc(l)}</li>`).join('')}</ul>`;
+}
+
+// The records list as HTML for the statistics panel ('' when there are none); this game's entry is marked.
+function recordsHtml() {
+  const score = gameScore(state, 0);
+  const records = readRecords();
+  let html = '';
+  if (records.length) {
+    const mine = recordResult && score && recordResult.game === gameKey(state) ? recordResult.when : null;
+    html += '<h4>🏅 Your records</h4><ol class="records">' + records.map((r) => {
+      const t = recordText(r);
+      const date = new Date(r.when);
+      const day = Number.isNaN(date.getTime()) ? '' : ` · ${date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}`;
+      return `<li${r.when === mine ? ' class="this-game"' : ''}><b>${esc(t.title)}</b> <small>${esc(t.detail)}${day}</small></li>`;
+    }).join('') + '</ol>';
+  }
+  return html;
+}
 
 // Statistics panel: power chart and summary. Redrawn only on change (updateHud runs often).
 function updateStats() {
@@ -1224,15 +1269,16 @@ function updateStats() {
   if (key === statsKey) return;
   statsKey = key;
   if (h.length < 2) {
-    $('stats').innerHTML = '<p class="hint">The chart appears after a few turns.</p>';
+    $('stats').innerHTML = scoreHtml() + '<p class="hint">The chart appears after a few turns.</p>' + recordsHtml();
     return;
   }
   const rows = summaryRows(state).map(([label, a, b]) => `<tr><th>${label}</th><td>${a}</td><td>${b}</td></tr>`).join('');
-  $('stats').innerHTML = '<h4>Army strength</h4>' + chartSvg(h, { title: 'Army strength over time', marks })
+  $('stats').innerHTML = scoreHtml() + '<h4>Army strength</h4>' + chartSvg(h, { title: 'Army strength over time', marks })
     + '<h4>Cities</h4>' + chartSvg(h, { metric: 'cities', height: 110, title: 'Cities' })
     + `<table class="stats-table"><tr><th></th><th>${PLAYERS[0].name}</th><th>${PLAYERS[1].name}</th></tr>${rows}</table>`
     + '<h4>War timeline</h4>' + timelineHtml(state, 0)
-    + '<h4>Hall of fame</h4>' + hall;
+    + '<h4>Hall of fame</h4>' + hall
+    + recordsHtml();
   // the newest turning point is the interesting one – show the end of a long timeline
   const tl = $('stats').querySelector('.timeline');
   if (tl) tl.scrollTop = tl.scrollHeight;
