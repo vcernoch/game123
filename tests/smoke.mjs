@@ -723,6 +723,31 @@ try {
   });
   if (opts.d !== 'hard' || opts.fog !== false || opts.seed !== 4242 || opts.open) throw new Error(`new game dialog: ${JSON.stringify(opts)}`);
 
+  // daily challenge: the dialog names today's map, the button starts it, the side panel says so
+  await page.click('#new-game');
+  await page.waitForSelector('#new-game-dialog[open]');
+  const dailyExpect = await page.evaluate(async () => {
+    const g = await import('./src/game.js');
+    const day = g.dailyDay();
+    return { day, opts: g.dailyChallenge(day), text: g.dailyText(day), date: g.dailyDate(day) };
+  });
+  const dailyInfo = await page.textContent('#daily-info');
+  if (!dailyInfo.startsWith(`${dailyExpect.date}: ${dailyExpect.text}.`) || !dailyInfo.includes('Not played yet')) throw new Error(`daily info: ${dailyInfo}`);
+  await page.screenshot({ path: 'artifacts/screenshot-daily.png' });
+  await page.click('#daily-start');
+  const daily = await page.evaluate(async () => {
+    const g = await import('./src/game.js');
+    const s = window.__game.getState();
+    return { seed: s.seed, d: s.difficulty, f: s.factions[0], fog: s.fog, of: g.dailyOf(s, g.dailyDay()),
+      open: document.getElementById('new-game-dialog').open, hint: document.querySelector('.daily-hint')?.textContent || '' };
+  });
+  if (daily.seed !== dailyExpect.opts.seed || daily.d !== dailyExpect.opts.difficulty || daily.f !== dailyExpect.opts.faction
+    || daily.fog !== true || daily.of !== dailyExpect.day || daily.open || daily.hint !== `📅 Daily challenge of ${dailyExpect.date}`) {
+    throw new Error(`daily challenge start: ${JSON.stringify(daily)}`);
+  }
+  const prefsAfter = await page.evaluate(() => JSON.parse(localStorage.getItem('game123-prefs') || '{}'));
+  if (prefsAfter.difficulty !== 'hard' || prefsAfter.fog !== false) throw new Error(`daily challenge changed the saved dialog choices: ${JSON.stringify(prefsAfter)}`);
+
   // heroes: a unit promoted to Veteran by a kill gets a name, shown in the unit panel and the army list
   await page.evaluate(() => window.__game.newGame(31, { happenings: false, fog: false }));
   await page.evaluate(() => window.__game.nextUnit());

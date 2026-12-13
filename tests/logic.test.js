@@ -50,6 +50,8 @@ import { SEASONS, ROAD_COST } from '../src/rules.js';
 import { distance, key, neighbors, DIRS } from '../src/hex.js';
 import { encirclers, cityEncircled, siegeGaps, siegeTurns, starveIn, siegeText, starveCities, siegePlan, siegePlanText, gateSpots as gateSpotsG, turnHeal as turnHealS, healForecast as healForecastS, healText as healTextS } from '../src/game.js';
 import { SIEGE } from '../src/rules.js';
+import { dailyDay, dailyChallenge, dailyKey, dailyOf, dailyDate, dailyText, dailyResult, dailyResultText } from '../src/game.js';
+import { DAILY, DIFFICULTY } from '../src/rules.js';
 import { sortieBonus } from '../src/game.js';
 import { scoreAttack } from '../src/ai.js';
 import { siegeGoals, gateSpots, reliefGoals, SIEGE_GOAL, SIEGE_BONUS, SIEGE_DETOUR } from '../src/ai.js';
@@ -10388,4 +10390,83 @@ test('career', () => {
   assert.equal(re.won, real.winner === 0);
   assert.equal(re.kills, real.stats.kills[0]);
   assert.equal(careerSummary([re]).games, 1);
+});
+
+test('daily challenge', () => {
+  // the local calendar day
+  assert.equal(dailyDay(new Date(2026, 11, 3, 23, 59)), '2026-12-03');
+  assert.equal(dailyDay(new Date(2027, 0, 1, 0, 0)), '2027-01-01');
+  // malformed and impossible days
+  for (const bad of [null, '', '2026-12-3', '2026-13-01', '2027-02-29', 'today', 20261213]) {
+    assert.equal(dailyChallenge(bad), null, String(bad));
+    assert.equal(dailyKey(bad), null);
+    assert.equal(dailyText(bad), '');
+  }
+  assert.ok(dailyChallenge('2028-02-29'), 'leap day exists');
+  // deterministic, valid, and different from day to day
+  const days = [];
+  for (let i = 1; i <= 60; i++) days.push(`2026-${String(Math.ceil(i / 30) + 9).padStart(2, '0')}-${String(((i - 1) % 30) + 1).padStart(2, '0')}`);
+  const seeds = new Set();
+  const sizes = new Set();
+  const factions = new Set();
+  const diffs = new Set();
+  for (const day of days) {
+    const o = dailyChallenge(day);
+    assert.deepEqual(dailyChallenge(day), o, 'same day, same challenge');
+    assert.equal(o.day, day);
+    assert.ok(Number.isInteger(o.seed) && o.seed >= 1 && o.seed <= MAX_SEED, 'fits the map number field');
+    assert.equal(parseSeed(String(o.seed)).seed, o.seed);
+    assert.ok(DAILY.sizes.includes(o.size) && MAP_SIZES[o.size]);
+    assert.ok(FACTIONS[o.faction] && FACTIONS[o.aiFaction] && o.faction !== o.aiFaction);
+    assert.ok(DAILY.difficulties.includes(o.difficulty));
+    assert.equal(o.fog, true);
+    seeds.add(o.seed); sizes.add(o.size); factions.add(o.faction); diffs.add(o.difficulty);
+  }
+  assert.equal(seeds.size, days.length, 'every day its own map');
+  assert.equal(sizes.size, new Set(DAILY.sizes).size, 'all sizes come up');
+  assert.equal(factions.size, Object.keys(FACTIONS).length, 'all factions come up');
+  assert.equal(diffs.size, new Set(DAILY.difficulties).size);
+  // the game it starts is recognised by its key, also on the next days, and restarting it keeps it
+  const day = '2026-12-13';
+  const o = dailyChallenge(day);
+  const game = createGame(o);
+  assert.equal(game.seed, o.seed);
+  assert.equal(game.difficulty, o.difficulty);
+  assert.deepEqual(game.factions, [o.faction, o.aiFaction]);
+  assert.equal(`${game.cols}x${game.rows}`, `${MAP_SIZES[o.size].cols}x${MAP_SIZES[o.size].rows}`);
+  assert.equal(dailyKey(day), gameKey(game));
+  assert.equal(dailyOf(game, day), day);
+  assert.equal(dailyOf(game, '2026-12-19'), day, 'still the 13th\'s challenge 6 days later');
+  assert.equal(dailyOf(game, '2026-12-20'), null, 'a week later forgotten');
+  assert.equal(dailyOf(game, '2026-12-12'), null, 'not before its day');
+  assert.equal(dailyOf(game, 'nonsense'), null);
+  assert.equal(dailyOf(createGame(restartOptions(game)), day), day);
+  assert.equal(dailyOf(createGame({ ...o, fog: false }), day), null, 'other settings are not the challenge');
+  assert.equal(dailyOf(createGame({ ...o, difficulty: o.difficulty === 'easy' ? 'normal' : 'easy' }), day), null);
+  assert.equal(dailyOf(createGame({ seed: 7 }), day), null);
+  // across a month and year end
+  const nye = createGame(dailyChallenge('2026-12-31'));
+  assert.equal(dailyOf(nye, '2027-01-02'), '2026-12-31');
+  // texts
+  assert.equal(dailyDate(day), '13 Dec');
+  assert.equal(dailyDate('2027-01-02'), '2 Jan');
+  assert.equal(dailyDate('x'), '');
+  assert.equal(dailyText(day), `${MAP_SIZES[o.size].name} map · ${FACTIONS[o.faction].name} · ${DIFFICULTY[o.difficulty].name}`);
+  // how the player did: nothing yet, a defeat, then a win (career one entry per game, the record keeps the best)
+  const none = dailyResult(day, [], []);
+  assert.deepEqual(none, { played: 0, won: false, best: null, bestTurn: null });
+  assert.equal(dailyResultText(none), 'Not played yet – the same map for everyone today.');
+  assert.equal(dailyResultText(null), 'Not played yet – the same map for everyone today.');
+  const k = dailyKey(day);
+  const lost = { game: k, won: false, difficulty: o.difficulty, size: o.size, turn: 12, kills: 1, losses: 4, when: '2026-12-13T08:00:00.000Z' };
+  const rec = (score, won, turn) => ({ game: k, score, won, turn, seed: o.seed, difficulty: o.difficulty, size: o.size, faction: o.faction, fog: true, when: '2026-12-13T08:00:00.000Z', gameVersion: '' });
+  const other = { ...lost, game: gameKey(createGame({ seed: 7 })), won: true, turn: 5 };
+  const r1 = dailyResult(day, [rec(0, false, 12)], [lost, other]);
+  assert.deepEqual(r1, { played: 1, won: false, best: 0, bestTurn: null });
+  assert.equal(dailyResultText(r1), 'Not won yet · best score 0.');
+  const r2 = dailyResult(day, [rec(1180, true, 17)], addCareer([lost], { ...lost, won: true, turn: 17, when: '2026-12-13T10:00:00.000Z' }).list);
+  assert.deepEqual(r2, { played: 1, won: true, best: 1180, bestTurn: 17 });
+  assert.equal(dailyResultText(r2), '🏆 Won in round 17 · best score 1180.');
+  assert.equal(dailyResult('2026-12-14', [rec(1180, true, 17)], [lost]).played, 0, 'another day is not this one');
+  assert.deepEqual(dailyResult(day, 'junk', { bad: 1 }), none);
 });

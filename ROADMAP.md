@@ -207,5 +207,8 @@ Check off `[x]` when done. Add new ideas to the end of the relevant phase or to 
 - [x] Medals (🎖): eight feats a finished game can earn – first victory, a win by the par round, a win without losing a unit, 5 cities taken, 15 enemy units destroyed, one unit with 5 kills, a win on a large map, a win on Hard with fog – collected in the browser across games (each counts the different games that earned it, the same game finished again adds nothing); the banner names new ones, the statistics list them all with the locked ones greyed
 - [x] Career (📜): every finished game is remembered in the browser (one entry per game – finished again after going back, its new result replaces the old one in place; the newest 200 kept); the statistics sum it up under the records – games, victories and defeats with the share won, current and best win streak, won–lost per difficulty, fastest victory per map size, enemy units destroyed and own units lost over all games; the banner cheers a streak of 2+ wins
 
+## Phase 38 – challenges (own improvements)
+- [x] Daily challenge (📅): a button at the top of the new game dialog starts the day's own game – map number, size, faction and difficulty picked from the date alone (fog, events and seasons on), the same for everyone that day; the dialog shows what it is and how you did (won in round N, best score), the side panel marks the game (recognised by its game key up to 7 days later, nothing stored), the dialog's saved choices stay untouched
+
 ## Ideas (unordered)
 - Diplomacy with multiple AIs

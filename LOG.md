@@ -2,6 +2,17 @@
 
 Newest entry on top. Format: date – what was done – test status – questions for Vladimír.
 
+## 2026-12-13 – Daily challenge (v0.90.0)
+- **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.90.0) is ahead of `main` (v0.37.0) – please merge it.
+- Starting state green (203 logic tests + smoke).
+- Phase 37 was done, so a new Phase 38 (challenges), own improvement. Records, medals and career give reasons to replay, but every game starts from a random or hand-typed map; there was no "game of the day" to come back to or compare with a friend. Works entirely offline – the challenge is made from the date, no server or account.
+- `DAILY` in `rules.js` (`sizes`, `difficulties` – Normal twice as likely as Hard, `days` 7). In `game.js`: `dailyDay(date)` (local "YYYY-MM-DD"), `dailyChallenge(day)` (pure; FNV-1a hash of the date → seed 1–999 999 999, size, faction, AI faction as `createGame` would pick, difficulty; fog, events, seasons on; null for a malformed or impossible date), `dailyKey`, `dailyOf(state, today)` (the day whose key the game has, today or up to 6 days back – a game started before midnight is still the challenge; computed, nothing stored), `dailyDate`, `dailyText`, `dailyResult(day, records, career)`, `dailyResultText`. `createGame`'s default AI faction moved into `defaultAiFaction` (same result).
+- UI: "📅 Today's challenge" box at the top of the new game dialog ("13 Dec: Medium map · Kingdom · Hard. Not played yet – the same map for everyone today." / "🏆 Won in round 17 · best score 1180."); the button starts the game without touching the saved dialog choices; the side panel shows "📅 Daily challenge of 13 Dec". Help text updated.
+- Known limitation: the best score comes from the records list (best 8 games), so a weak daily result that fell out of it shows only won/not won from the career.
+- No state structure change (`state.version` stays 44), no rule or AI change.
+- Tests: +1 logic (local day, malformed/impossible dates, leap day, 60 days deterministic with distinct seeds and every size/faction/difficulty appearing, seed fits the map number field, the started game matches the key, recognised 6 days later but not 7 or before its day, restart keeps it, other settings don't match, year end, texts, results from records/career incl. junk). Smoke test: the dialog names today's challenge, the button starts it (seed, difficulty, faction, fog, side panel line) and leaves the saved preferences alone (`artifacts/screenshot-daily.png`).
+- Status: `npm run check` green (204 logic tests + smoke).
+
 ## 2026-12-13 – Career (v0.89.0)
 - **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.89.0) is ahead of `main` (v0.37.0) – please merge it.
 - Starting state green (202 logic tests + smoke).

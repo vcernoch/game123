@@ -4,9 +4,15 @@ import { generateMap, hasRiverEdge } from './map.js';
 import {
   TERRAIN, UNIT_TYPES, PLAYERS, ECONOMY, VISION, DIFFICULTY, BUILDINGS, BUILDING_EFFECTS, RANKS, XP, ROAD_COST, RIVER, FLANK, HIGH_GROUND, CHARGE, SKIRMISH, PURSUIT, INSPIRE,
   FACTIONS, NO_FACTION, MAP_SIZES, HAPPENINGS, FORTIFY, TERRITORY, RESOURCES,
-  UPGRADES, UPGRADE, DISBAND, SIGHTINGS, RUINS, EXPLORE, PILLAGE, SACK, BOUNTY, REPAIR, ROADWORK, TIMBER, PLANTING, FARMS, SENTRY, VOLLEY, FORCED_MARCH, ANIM_SPEEDS, HEROES, MILESTONES, ADVISOR, COMBAT, GROWTH, TRADE, UNREST, FOCUS, LEVY, PERKS, SEASONS, LEDGER, OUTLOOK, EXPOSURE, HEAL_FORECAST, REST_SPOT, SIEGE, BREACH, STOCKADE, BEACON, OVERWATCH, COVER, STRIKES, SAVE_SLOTS, TURN_HISTORY, PINS, CITY_LIST, MAP_KEY, SCORE, RECORDS, MEDALS, CAREER,
+  UPGRADES, UPGRADE, DISBAND, SIGHTINGS, RUINS, EXPLORE, PILLAGE, SACK, BOUNTY, REPAIR, ROADWORK, TIMBER, PLANTING, FARMS, SENTRY, VOLLEY, FORCED_MARCH, ANIM_SPEEDS, HEROES, MILESTONES, ADVISOR, COMBAT, GROWTH, TRADE, UNREST, FOCUS, LEVY, PERKS, SEASONS, LEDGER, OUTLOOK, EXPOSURE, HEAL_FORECAST, REST_SPOT, SIEGE, BREACH, STOCKADE, BEACON, OVERWATCH, COVER, STRIKES, SAVE_SLOTS, TURN_HISTORY, PINS, CITY_LIST, MAP_KEY, SCORE, RECORDS, MEDALS, CAREER, DAILY,
 } from './rules.js';
 import { createRng } from './rng.js';
+
+// The AI gets a different faction than the player, chosen by seed (reproducibly).
+function defaultAiFaction(seed, faction) {
+  const others = Object.keys(FACTIONS).filter((f) => f !== faction);
+  return others[Math.abs(seed) % others.length];
+}
 
 export function createGame({
   seed = 1, size = null, cols = 14, rows = 10, neutralCities = 4, fog = true, difficulty = 'normal',
@@ -15,11 +21,7 @@ export function createGame({
   if (MAP_SIZES[size]) ({ cols, rows, neutralCities } = MAP_SIZES[size]);
   if (!DIFFICULTY[difficulty]) difficulty = 'normal';
   if (!FACTIONS[faction]) faction = 'kingdom';
-  if (!FACTIONS[aiFaction]) {
-    // the AI gets a different faction than the player, chosen by seed (reproducibly)
-    const others = Object.keys(FACTIONS).filter((f) => f !== faction);
-    aiFaction = others[Math.abs(seed) % others.length];
-  }
+  if (!FACTIONS[aiFaction]) aiFaction = defaultAiFaction(seed, faction);
   const { tiles, cities, starts } = generateMap(seed, cols, rows, neutralCities);
   for (const c of cities) { c.buildings = []; c.size = 1; c.growth = 0; }
   const state = {
@@ -6022,4 +6024,113 @@ export function stateProblem(s) {
   if (s.seasons !== undefined && typeof s.seasons !== 'boolean') return 'bad seasons';
   if (s.winner !== null && s.winner !== undefined && !validOwner(s.winner)) return 'bad winner';
   return null;
+}
+
+// ---------- daily challenge ----------
+// One map and settings per calendar day, made from the date alone, so everyone gets the same game that day.
+// Nothing is stored in the game: a game is recognised as a day's challenge by its game key.
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const DAY_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+// The local calendar day of a date as "YYYY-MM-DD".
+export function dailyDay(date = new Date()) {
+  const d = date instanceof Date ? date : new Date(date);
+  const two = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
+}
+
+// The day `back` days before `day` ("YYYY-MM-DD"; computed in UTC so summer time can't skip a day).
+function dayBefore(day, back) {
+  const m = DAY_RE.exec(day);
+  const t = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]) - back));
+  return t.toISOString().slice(0, 10);
+}
+
+// A 32-bit FNV-1a hash of a string.
+function hashText(text) {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h;
+}
+
+// The createGame options of a day's challenge (null for a malformed day). Pure.
+// → { day, seed, size, faction, aiFaction, difficulty, fog, happenings, seasons }
+export function dailyChallenge(day) {
+  if (typeof day !== 'string' || !DAY_RE.test(day) || dayBefore(day, 0) !== day) return null;
+  const h = hashText(`hex-realm-daily|${day}`);
+  const seed = (h % 999999999) + 1; // 1–999 999 999: fits the dialog's 9-digit map number
+  const factions = Object.keys(FACTIONS);
+  const pick = (list, salt) => list[hashText(`${salt}|${day}`) % list.length];
+  const faction = pick(factions, 'faction');
+  return {
+    day,
+    seed,
+    size: pick(DAILY.sizes, 'size'),
+    faction,
+    aiFaction: defaultAiFaction(seed, faction),
+    difficulty: pick(DAILY.difficulties, 'difficulty'),
+    fog: true,
+    happenings: true,
+    seasons: true,
+  };
+}
+
+// The records / career game key of a day's challenge (the same as gameKey of the game it starts).
+export function dailyKey(day) {
+  const o = dailyChallenge(day);
+  if (!o) return null;
+  const { cols, rows } = MAP_SIZES[o.size];
+  return gameKey({ seed: o.seed, difficulty: o.difficulty, cols, rows, factions: [o.faction, o.aiFaction],
+    fog: o.fog, happenings: o.happenings, seasons: o.seasons });
+}
+
+// Which day's challenge a game is: `today` or one of the DAILY.days − 1 days before it, else null. Pure.
+export function dailyOf(state, today) {
+  if (!state || typeof today !== 'string' || !DAY_RE.test(today)) return null;
+  const k = gameKey(state);
+  for (let back = 0; back < DAILY.days; back++) {
+    const day = dayBefore(today, back);
+    if (dailyKey(day) === k) return day;
+  }
+  return null;
+}
+
+// "13 Dec" for "2026-12-13".
+export function dailyDate(day) {
+  const m = DAY_RE.exec(String(day));
+  return m ? `${Number(m[3])} ${MONTHS[Number(m[2]) - 1]}` : '';
+}
+
+// "Medium map · Forest Folk · Normal" – what a day's challenge is.
+export function dailyText(day) {
+  const o = dailyChallenge(day);
+  if (!o) return '';
+  return `${MAP_SIZES[o.size].name} map · ${FACTIONS[o.faction].name} · ${DIFFICULTY[o.difficulty].name}`;
+}
+
+// How the player did in a day's challenge so far, from the records and career kept in the browser. Pure.
+// → { played (finished games), won, best (best score or null), bestTurn (round of the best victory or null) }
+export function dailyResult(day, records, career) {
+  const k = dailyKey(day);
+  const games = cleanCareer(career).filter((e) => e.game === k);
+  const rec = cleanRecords(records).find((r) => r.game === k) || null;
+  const wins = games.filter((e) => e.won);
+  return {
+    played: games.length,
+    won: wins.length > 0,
+    best: rec ? rec.score : null,
+    bestTurn: wins.length ? Math.min(...wins.map((e) => e.turn)) : null,
+  };
+}
+
+// The line under the dialog's daily button: what you did today, or that it's still waiting. Pure.
+export function dailyResultText(result) {
+  if (!result || !result.played) return 'Not played yet – the same map for everyone today.';
+  const parts = [result.won ? `🏆 Won in round ${result.bestTurn}` : 'Not won yet'];
+  if (result.best !== null) parts.push(`best score ${result.best}`);
+  return `${parts.join(' · ')}.`;
 }

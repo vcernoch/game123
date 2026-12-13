@@ -281,6 +281,11 @@ export const MEDALS = {
 // A win streak of `streakBanner`+ games is named on the game-over banner.
 export const CAREER = { keep: 200, streakBanner: 2 };
 
+// Daily challenge: one map and settings per calendar day, the same for everyone (made from the date alone).
+// sizes / difficulties: picked by the day's hash; days: how many days back a game in progress is still
+// recognised as that day's challenge (a game started before midnight goes on after it).
+export const DAILY = { sizes: ['small', 'medium', 'medium', 'large'], difficulties: ['normal', 'normal', 'hard'], days: 7 };
+
 // Minimap (phone, zoomed map): width in CSS pixels and how much a tile in the fog is darkened (0–1).
 export const MINIMAP = { width: 150, fogDim: 0.45 };
 

@@ -14,6 +14,7 @@ import {
   placePin, pinsOf, pinAt, clearPins, carryPins, pinText, pinTipText, pinLabel,
   gameScore, scoreLines, recordEntry, cleanRecords, addRecord, recordText, recordBannerText, gameKey,
   addMedals, cleanMedals, medalRows, medalSummary, medalBannerText, addCareer, cleanCareer, careerEntry, careerSummary, careerLines, careerBannerText,
+  dailyDay, dailyChallenge, dailyOf, dailyDate, dailyText, dailyResult, dailyResultText,
 } from './game.js';
 import { createAnimator } from './anim.js';
 import { decideTap } from './input.js';
@@ -772,7 +773,8 @@ function updateHud() {
     const diff = DIFFICULTY[state.difficulty] || DIFFICULTY.normal;
     html = `<p class="hint">Click your unit (blue) or a city.</p>
       <p class="hint">Map ${state.seed} · Difficulty: ${diff.name}${state.fog ? '' : ' · no fog'}${state.happenings ? '' : ' · no random events'}${state.seasons ? '' : ' · no seasons'}</p>
-      ${state.factions && state.factions[0] ? `<p class="hint">You: ${factionOf(state, 0).name} · AI: ${factionOf(state, 1).name}</p>` : ''}`;
+      ${state.factions && state.factions[0] ? `<p class="hint">You: ${factionOf(state, 0).name} · AI: ${factionOf(state, 1).name}</p>` : ''}
+      ${dailyOf(state, dailyDay()) ? `<p class="hint daily-hint">📅 Daily challenge of ${dailyDate(dailyOf(state, dailyDay()))}</p>` : ''}`;
   }
   if (pinMode) html = pinPanel();
   updatePinButton();
@@ -1686,6 +1688,8 @@ function newGame({ firstVisit = false } = {}) {
   $('new-game-warning').hidden = firstVisit || state.winner !== null;
   form.elements.seed.value = '';
   $('seed-current').textContent = `This map: ${state.seed}`;
+  const today = dailyDay();
+  $('daily-info').textContent = `${dailyDate(today)}: ${dailyText(today)}. ${dailyResultText(dailyResult(today, readRecords(), readCareer()))}`;
   dlg.showModal();
 }
 
@@ -1717,6 +1721,11 @@ $('new-game-dialog').addEventListener('close', () => {
   };
   savePrefs({ ...loadPrefs(), ...options });
   startNewGame({ ...options, seed: parseSeed(form.elements.seed.value).seed });
+});
+// Today's challenge: the day's own map and settings (the dialog's choices and saved preferences are left alone).
+$('daily-start').addEventListener('click', () => $('new-game-dialog').close('daily'));
+$('new-game-dialog').addEventListener('close', () => {
+  if ($('new-game-dialog').returnValue === 'daily') startNewGame(dailyChallenge(dailyDay()));
 });
 // "Load from file" in the new game dialog (it doubles as the main menu)
 $('new-game-dialog').addEventListener('close', () => {
