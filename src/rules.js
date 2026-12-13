@@ -276,6 +276,11 @@ export const MEDALS = {
   },
 };
 
+// Career (📜): every finished game is remembered in the browser (one entry per game – the same game finished
+// again after going back replaces its result), at most `keep` of the newest; the statistics sum them up.
+// A win streak of `streakBanner`+ games is named on the game-over banner.
+export const CAREER = { keep: 200, streakBanner: 2 };
+
 // Minimap (phone, zoomed map): width in CSS pixels and how much a tile in the fog is darkened (0–1).
 export const MINIMAP = { width: 150, fogDim: 0.45 };
 

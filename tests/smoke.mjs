@@ -841,6 +841,23 @@ try {
     || medals.heading !== `🎖 Medals ${medals.earned.length} of 8` || (medals.bannerPart && !medals.banner.includes(medals.bannerPart))) {
     throw new Error(`medals: ${JSON.stringify(medals)}`);
   }
+  // career: the finished game is remembered and summed up under the records
+  const career = await page.evaluate(async () => {
+    const g = await import('./src/game.js');
+    let stored = [];
+    try { stored = JSON.parse(localStorage.getItem('game123-career') || '[]'); } catch { /* none */ }
+    return {
+      stored,
+      key: g.gameKey(window.__game.getState()),
+      expected: g.careerLines(g.careerSummary(stored)),
+      lines: [...document.querySelectorAll('#stats .career li')].map((li) => li.textContent),
+      heading: [...document.querySelectorAll('#stats h4')].some((h) => h.textContent === '📜 Career'),
+    };
+  });
+  if (career.stored.length !== 1 || career.stored[0].game !== career.key || !career.heading || career.lines.length < 4
+    || JSON.stringify(career.lines) !== JSON.stringify(career.expected) || !career.lines[0].startsWith('1 game finished')) {
+    throw new Error(`career: ${JSON.stringify(career)}`);
+  }
   await page.evaluate(() => document.querySelector('#stats .medals').scrollIntoView({ block: 'center' }));
   await page.screenshot({ path: 'artifacts/screenshot-medals.png' });
   await page.screenshot({ path: 'artifacts/screenshot-end.png', fullPage: true });

@@ -13,7 +13,7 @@ import {
   canAim, aimProblem, takeAim, aimTiles, aimWarning, minimapInfo, minimapText, minimapTarget, mapKey, mapKeySummary, cityList, cityRowText, cityListText,
   placePin, pinsOf, pinAt, clearPins, carryPins, pinText, pinTipText, pinLabel,
   gameScore, scoreLines, recordEntry, cleanRecords, addRecord, recordText, recordBannerText, gameKey,
-  addMedals, cleanMedals, medalRows, medalSummary, medalBannerText,
+  addMedals, cleanMedals, medalRows, medalSummary, medalBannerText, addCareer, cleanCareer, careerEntry, careerSummary, careerLines, careerBannerText,
 } from './game.js';
 import { createAnimator } from './anim.js';
 import { decideTap } from './input.js';
@@ -34,6 +34,7 @@ const TURN_KEY = 'game123-turnstart'; // checkpoint of how the player's current 
 const HISTORY_KEY = 'game123-history'; // how the last few own turns began (turnHistory)
 const RECORDS_KEY = 'game123-records'; // best scores of finished games (addRecord)
 const MEDALS_KEY = 'game123-medals'; // medals earned across games (addMedals)
+const CAREER_KEY = 'game123-career'; // every finished game, for the career totals (addCareer)
 const canvas = document.getElementById('board');
 const ctx = canvas.getContext('2d');
 const $ = (id) => document.getElementById(id);
@@ -799,9 +800,10 @@ function updateHud() {
     banner.hidden = false;
     const result = recordResult && recordResult.game === gameKey(state) ? recordResult : null;
     const medalText = medalResult && medalResult.game === gameKey(state) ? medalBannerText(medalResult.fresh) : '';
+    const streakText = careerResult && careerResult.game === gameKey(state) ? careerResult.banner : '';
     $('banner-text').textContent = (state.winner === 0
       ? `Victory in turn ${state.turn}! You captured the enemy cities.`
-      : `Defeat in turn ${state.turn}. The AI captured your cities.`) + ` 🏅 ${recordBannerText(gameScore(state, 0), result)}` + (medalText ? ` ${medalText}` : '');
+      : `Defeat in turn ${state.turn}. The AI captured your cities.`) + ` 🏅 ${recordBannerText(gameScore(state, 0), result)}` + (medalText ? ` ${medalText}` : '') + (streakText ? ` ${streakText}` : '');
     if (!statsShownForEnd) { $('stats-panel').open = true; statsShownForEnd = true; }
   } else {
     banner.hidden = true;
@@ -1222,6 +1224,7 @@ let statsShownForEnd = false;
 let statsKey = '';
 let recordResult = null; // { game, place, previous } of the game that just ended (for the banner)
 let medalResult = null; // { game, fresh } – medals the game that just ended earned for the first time
+let careerResult = null; // { game, banner } – the win streak text of the game that just ended
 
 // The records list kept in the browser (cleaned; [] without storage).
 function readRecords() {
@@ -1238,7 +1241,22 @@ function noteRecord() {
   const medals = addMedals(readMedals(), state, entry.when);
   medalResult = { game: entry.game, fresh: medals.fresh };
   try { localStorage.setItem(MEDALS_KEY, JSON.stringify(medals.collection)); } catch { /* no storage */ }
+  const career = addCareer(readCareer(), careerEntry(state, entry.when));
+  careerResult = { game: entry.game, banner: careerBannerText(careerSummary(career.list), state.winner === 0) };
+  try { localStorage.setItem(CAREER_KEY, JSON.stringify(career.list)); } catch { /* no storage */ }
   statsKey = '';
+}
+
+// The career list kept in the browser (cleaned; [] without storage).
+function readCareer() {
+  try { return cleanCareer(JSON.parse(localStorage.getItem(CAREER_KEY) || '[]')); } catch { return []; }
+}
+
+// The career totals as HTML for the statistics panel ('' before the first finished game).
+function careerHtml() {
+  const lines = careerLines(careerSummary(readCareer()));
+  if (!lines.length) return '';
+  return `<h4>📜 Career</h4><ul class="career">${lines.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>`;
 }
 
 // The medal collection kept in the browser (cleaned; {} without storage).
@@ -1293,7 +1311,7 @@ function updateStats() {
   if (key === statsKey) return;
   statsKey = key;
   if (h.length < 2) {
-    $('stats').innerHTML = scoreHtml() + '<p class="hint">The chart appears after a few turns.</p>' + recordsHtml() + medalsHtml();
+    $('stats').innerHTML = scoreHtml() + '<p class="hint">The chart appears after a few turns.</p>' + recordsHtml() + careerHtml() + medalsHtml();
     return;
   }
   const rows = summaryRows(state).map(([label, a, b]) => `<tr><th>${label}</th><td>${a}</td><td>${b}</td></tr>`).join('');
@@ -1302,7 +1320,7 @@ function updateStats() {
     + `<table class="stats-table"><tr><th></th><th>${PLAYERS[0].name}</th><th>${PLAYERS[1].name}</th></tr>${rows}</table>`
     + '<h4>War timeline</h4>' + timelineHtml(state, 0)
     + '<h4>Hall of fame</h4>' + hall
-    + recordsHtml() + medalsHtml();
+    + recordsHtml() + careerHtml() + medalsHtml();
   // the newest turning point is the interesting one – show the end of a long timeline
   const tl = $('stats').querySelector('.timeline');
   if (tl) tl.scrollTop = tl.scrollHeight;

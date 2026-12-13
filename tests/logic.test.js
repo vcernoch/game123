@@ -9,6 +9,7 @@ import {
   rollHappening, applyHappening, cityIncome, logFor, isUndoableMove, canFortify, fortify, activeUnits, territoryMap, territoryOwner, planRoute, setOrder, runOrders, cancelOrder, cityHeal, citySight, cityResources, unitSummary, zocTiles,
   gameScore, scorePar, scoreLines, gameKey, recordEntry, cleanRecords, addRecord, recordText, recordBannerText,
   earnedMedals, cleanMedals, addMedals, medalRows, medalSummary, medalBannerText,
+  careerEntry, cleanCareer, addCareer, careerSummary, careerLines, careerBannerText,
   minimapInfo, minimapText, minimapTarget, mapKey, mapKeyText, mapKeySummary, cityList, cityReach, cityRowText, cityListText,
   exportGame, importGame, saveFileName, saveSummary, slotRecord, readSlot, slotText, slotKey, turnCheckpoint, restartCheck, restartText, turnHistory, historyEntries, rewindCheck, historyText, stateProblem, SAVE_FORMAT, threatTiles, parseSeed, restartOptions, MAX_SEED,
   upgradeOptions, upgradeUnit, upgradeCost, canDisband, disbandRefund, disbandUnit,
@@ -10312,4 +10313,79 @@ test('medals', () => {
   assert.equal(got.includes('victory'), g.winner === 0);
   assert.equal(got.includes('warlord'), g.stats.kills[0] >= 15);
   assert.ok(!got.includes('iron'), 'no fog → no iron crown');
+});
+
+test('career', () => {
+  const g = (seed, opts, end) => {
+    const s = createGame({ seed, size: 'small', ...opts });
+    Object.assign(s, end);
+    return s;
+  };
+  assert.equal(careerEntry(createGame({ seed: 7, size: 'small' })), null, 'nothing while the game goes on');
+  const won = g(7, { difficulty: 'hard' }, { winner: 0, turn: 14, stats: { kills: [6, 1], losses: [1, 6], captures: [2, 0] } });
+  const before = JSON.stringify(won);
+  const e1 = careerEntry(won, '2026-12-01T00:00:00.000Z');
+  assert.equal(JSON.stringify(won), before, 'pure');
+  assert.deepEqual(e1, { game: gameKey(won), won: true, difficulty: 'hard', size: 'small', turn: 14, kills: 6, losses: 1, when: '2026-12-01T00:00:00.000Z' });
+  // add: new, the same result again, an updated result for the same game (keeps its place and first date)
+  let r = addCareer([], e1);
+  assert.equal(r.change, 'new');
+  assert.equal(addCareer(r.list, { ...e1, when: 'later' }).change, 'same');
+  const lost = careerEntry(g(8, {}, { winner: 1, turn: 22, stats: { kills: [2, 5], losses: [5, 2], captures: [0, 1] } }), '2026-12-02T00:00:00.000Z');
+  r = addCareer(r.list, lost);
+  const won2 = careerEntry(g(9, {}, { winner: 0, turn: 18, stats: { kills: [4, 0], losses: [0, 4], captures: [1, 0] } }), '2026-12-03T00:00:00.000Z');
+  r = addCareer(r.list, won2);
+  const won3 = careerEntry(g(10, { size: 'medium' }, { winner: 0, turn: 25 }), '2026-12-04T00:00:00.000Z');
+  r = addCareer(r.list, won3);
+  assert.equal(r.list.length, 4);
+  let sum = careerSummary(r.list);
+  assert.deepEqual({ ...sum, byDifficulty: undefined, fastest: undefined },
+    { games: 4, wins: 3, losses: 1, rate: 75, streak: 2, best: 2, kills: 12, lost: 6, byDifficulty: undefined, fastest: undefined });
+  assert.deepEqual(sum.byDifficulty, { easy: { wins: 0, losses: 0 }, normal: { wins: 2, losses: 1 }, hard: { wins: 1, losses: 0 } });
+  assert.deepEqual(sum.fastest, { small: 14, medium: 25 });
+  assert.deepEqual(careerLines(sum), [
+    '4 games finished: 3 victories, 1 defeat (75 % won)',
+    'Win streak: 2 in a row (best 2)',
+    'By difficulty (won–lost): Normal 2–1 · Hard 1–0',
+    'Fastest victory: Small round 14 · Medium round 25',
+    'Enemy units destroyed: 12 · own units lost: 6',
+  ]);
+  assert.equal(careerBannerText(sum, true), '🔥 2 wins in a row!');
+  assert.equal(careerBannerText(sum, false), '');
+  // the lost game played again from an earlier turn and won: replaced in place, the streak runs through it
+  const redo = addCareer(r.list, { ...lost, won: true, turn: 24, when: '2026-12-05T00:00:00.000Z' });
+  assert.equal(redo.change, 'updated');
+  assert.equal(redo.list[1].when, '2026-12-02T00:00:00.000Z', 'keeps the place and the first date');
+  sum = careerSummary(redo.list);
+  assert.equal(sum.wins, 4);
+  assert.equal(sum.streak, 4);
+  assert.equal(sum.best, 4);
+  assert.equal(careerBannerText(sum, true), '🔥 4 wins in a row!');
+  // a defeat at the end breaks the streak, the best stays
+  const last = careerEntry(g(11, { difficulty: 'easy' }, { winner: 1, turn: 9 }), '2026-12-06T00:00:00.000Z');
+  sum = careerSummary(addCareer(redo.list, last).list);
+  assert.equal(sum.streak, 0);
+  assert.equal(sum.best, 4);
+  assert.equal(careerLines(sum)[1], 'Win streak: none now (best 4)');
+  assert.deepEqual(careerLines(careerSummary([])), []);
+  assert.equal(careerLines(careerSummary([lost]))[0], '1 game finished: 0 victories, 1 defeat (0 % won)');
+  assert.equal(careerBannerText(careerSummary([e1]), true), '', 'one win is no streak yet');
+  // junk is dropped, duplicates merged, the list capped at the newest
+  assert.deepEqual(cleanCareer(null), []);
+  assert.deepEqual(cleanCareer([1, null, { game: 'x' }, { ...e1, turn: 0 }, { ...e1, kills: -1 }]), []);
+  assert.equal(cleanCareer([e1, { ...e1, won: false, when: 'z' }]).length, 1);
+  assert.equal(cleanCareer([e1, { ...e1, won: false, when: 'z' }])[0].won, false);
+  assert.equal(cleanCareer([{ ...e1, difficulty: 'bogus' }])[0].difficulty, 'normal');
+  assert.equal(addCareer([], { bad: 1 }).change, null);
+  const many = Array.from({ length: 205 }, (_, i) => ({ ...e1, game: `g${i}`, when: `t${i}` }));
+  const capped = cleanCareer(many);
+  assert.equal(capped.length, 200);
+  assert.equal(capped[0].game, 'g5', 'the oldest are dropped');
+  // a real AI-vs-AI game: its entry agrees with its stats
+  const real = createGame({ seed: 3, size: 'small', fog: false });
+  for (let i = 0; i < 400 && real.winner === null; i++) { runAITurn(real); endTurn(real); }
+  const re = careerEntry(real, 'x');
+  assert.equal(re.won, real.winner === 0);
+  assert.equal(re.kills, real.stats.kills[0]);
+  assert.equal(careerSummary([re]).games, 1);
 });

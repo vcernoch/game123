@@ -2,6 +2,16 @@
 
 Newest entry on top. Format: date – what was done – test status – questions for Vladimír.
 
+## 2026-12-13 – Career (v0.89.0)
+- **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.89.0) is ahead of `main` (v0.37.0) – please merge it.
+- Starting state green (202 logic tests + smoke).
+- Phase 37 (keeping score), third own improvement. Records keep only the best 8 scores and medals only feats; nothing told the player how they do over time – how many games they won, on which difficulty, whether they are on a roll. The career sums up every finished game; no rule, AI or victory condition changes.
+- `CAREER` in `rules.js` (`keep` 200, `streakBanner` 2). In `game.js`: `careerEntry(state, when)` (pure; null while the game goes on) → game key, won, difficulty, size, turn, kills, losses; `cleanCareer` (junk dropped, one entry per game – a later result wins at the place the game was first finished – newest 200 kept); `addCareer(list, entry)` → `{ list, change: 'new' | 'updated' | 'same' | null }`; `careerSummary` (games, wins, losses, share won, current and best win streak in the order games were first finished, won–lost per difficulty, fastest victory per map size, kills and losses); `careerLines`, `careerBannerText` ("🔥 3 wins in a row!").
+- UI (`main.js`): when a game ends its entry goes into localStorage (`game123-career`) next to the records and medals; "📜 Career" lines in the statistics between the records and the medals; the banner adds the streak. Help text updated.
+- No state structure change (`state.version` stays 44), no rule or AI change.
+- Tests: +1 logic (nothing during the game, pure entry, new / same / updated in place with the first date kept, totals, per difficulty, fastest per size, exact lines, streak through a replayed game, a defeat breaks it but the best stays, one win is no streak, junk, merge, difficulty fallback, cap keeps the newest, a real AI-vs-AI game). Smoke test: after the played-out game one stored entry for this game and the panel lines match `careerLines` (seen in `artifacts/screenshot-medals*.png`).
+- Status: `npm run check` green (203 logic tests + smoke).
+
 ## 2026-12-12 – Medals (v0.88.0)
 - **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.88.0) is ahead of `main` (v0.37.0) – please merge it.
 - Starting state green (201 logic tests + smoke).

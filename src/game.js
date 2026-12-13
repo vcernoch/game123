@@ -4,7 +4,7 @@ import { generateMap, hasRiverEdge } from './map.js';
 import {
   TERRAIN, UNIT_TYPES, PLAYERS, ECONOMY, VISION, DIFFICULTY, BUILDINGS, BUILDING_EFFECTS, RANKS, XP, ROAD_COST, RIVER, FLANK, HIGH_GROUND, CHARGE, SKIRMISH, PURSUIT, INSPIRE,
   FACTIONS, NO_FACTION, MAP_SIZES, HAPPENINGS, FORTIFY, TERRITORY, RESOURCES,
-  UPGRADES, UPGRADE, DISBAND, SIGHTINGS, RUINS, EXPLORE, PILLAGE, SACK, BOUNTY, REPAIR, ROADWORK, TIMBER, PLANTING, FARMS, SENTRY, VOLLEY, FORCED_MARCH, ANIM_SPEEDS, HEROES, MILESTONES, ADVISOR, COMBAT, GROWTH, TRADE, UNREST, FOCUS, LEVY, PERKS, SEASONS, LEDGER, OUTLOOK, EXPOSURE, HEAL_FORECAST, REST_SPOT, SIEGE, BREACH, STOCKADE, BEACON, OVERWATCH, COVER, STRIKES, SAVE_SLOTS, TURN_HISTORY, PINS, CITY_LIST, MAP_KEY, SCORE, RECORDS, MEDALS,
+  UPGRADES, UPGRADE, DISBAND, SIGHTINGS, RUINS, EXPLORE, PILLAGE, SACK, BOUNTY, REPAIR, ROADWORK, TIMBER, PLANTING, FARMS, SENTRY, VOLLEY, FORCED_MARCH, ANIM_SPEEDS, HEROES, MILESTONES, ADVISOR, COMBAT, GROWTH, TRADE, UNREST, FOCUS, LEVY, PERKS, SEASONS, LEDGER, OUTLOOK, EXPOSURE, HEAL_FORECAST, REST_SPOT, SIEGE, BREACH, STOCKADE, BEACON, OVERWATCH, COVER, STRIKES, SAVE_SLOTS, TURN_HISTORY, PINS, CITY_LIST, MAP_KEY, SCORE, RECORDS, MEDALS, CAREER,
 } from './rules.js';
 import { createRng } from './rng.js';
 
@@ -5754,6 +5754,116 @@ export function medalBannerText(fresh) {
   const names = (fresh || []).filter((id) => MEDALS.kinds[id]).map((id) => MEDALS.kinds[id].name);
   if (!names.length) return '';
   return `🎖 New medal${names.length > 1 ? 's' : ''}: ${names.join(', ')}!`;
+}
+
+// ---------- career ----------
+// A list of finished games (oldest first), kept in the browser: [{ game, won, difficulty, size, turn, kills,
+// losses, when }]. The summary counts games, wins, streaks and the fastest victory per map size.
+
+// The career entry of a finished game (null while it goes on). Pure.
+export function careerEntry(state, when = new Date().toISOString()) {
+  if (state.winner === null || state.winner === undefined) return null;
+  const st = state.stats || emptyStats();
+  const n = (arr) => (Array.isArray(arr) && Number.isInteger(arr[0]) ? arr[0] : 0);
+  return {
+    game: gameKey(state),
+    won: state.winner === 0,
+    difficulty: DIFFICULTY[state.difficulty] ? state.difficulty : 'normal',
+    size: sizeId(state) || `${state.cols}x${state.rows}`,
+    turn: state.turn,
+    kills: n(st.kills),
+    losses: n(st.losses),
+    when,
+  };
+}
+
+function validCareer(e) {
+  return !!e && typeof e === 'object' && typeof e.game === 'string' && typeof e.won === 'boolean'
+    && Number.isInteger(e.turn) && e.turn >= 1 && typeof e.when === 'string'
+    && Number.isInteger(e.kills) && e.kills >= 0 && Number.isInteger(e.losses) && e.losses >= 0;
+}
+
+// The career list cleaned of junk; one entry per game (the later result wins, at the place the game was
+// first finished), oldest first, at most CAREER.keep of the newest. Pure.
+export function cleanCareer(list) {
+  const out = [];
+  const at = new Map();
+  for (const e of Array.isArray(list) ? list : []) {
+    if (!validCareer(e)) continue;
+    const entry = { ...e, difficulty: DIFFICULTY[e.difficulty] ? e.difficulty : 'normal', size: typeof e.size === 'string' ? e.size : '?' };
+    if (at.has(e.game)) out[at.get(e.game)] = { ...entry, when: out[at.get(e.game)].when };
+    else { at.set(e.game, out.length); out.push(entry); }
+  }
+  return out.slice(-CAREER.keep);
+}
+
+// Adds a finished game to the career. Pure. → { list, change: 'new' | 'updated' | 'same' | null }
+// The same game finished again replaces its result in place (so streaks follow the order games were first
+// finished); null when the entry is not valid.
+export function addCareer(list, entry) {
+  const clean = cleanCareer(list);
+  if (!validCareer(entry)) return { list: clean, change: null };
+  const i = clean.findIndex((e) => e.game === entry.game);
+  if (i < 0) return { list: cleanCareer([...clean, entry]), change: 'new' };
+  const old = clean[i];
+  const same = old.won === entry.won && old.turn === entry.turn && old.kills === entry.kills && old.losses === entry.losses;
+  if (same) return { list: clean, change: 'same' };
+  const next = clean.slice();
+  next[i] = { ...entry, when: old.when };
+  return { list: next, change: 'updated' };
+}
+
+// Totals of the career. Pure. → { games, wins, losses, rate (0–100), streak, best, kills, lost,
+// byDifficulty: { easy|normal|hard: { wins, losses } }, fastest: { [size]: turn } }
+// streak: wins in a row at the end of the list (0 after a defeat); best: the longest such run.
+export function careerSummary(list) {
+  const games = cleanCareer(list);
+  const byDifficulty = Object.fromEntries(Object.keys(DIFFICULTY).map((d) => [d, { wins: 0, losses: 0 }]));
+  const fastest = {};
+  let wins = 0; let run = 0; let best = 0; let kills = 0; let lost = 0;
+  for (const e of games) {
+    kills += e.kills;
+    lost += e.losses;
+    const d = byDifficulty[e.difficulty];
+    if (e.won) {
+      wins++; run++; best = Math.max(best, run);
+      if (d) d.wins++;
+      if (fastest[e.size] === undefined || e.turn < fastest[e.size]) fastest[e.size] = e.turn;
+    } else {
+      run = 0;
+      if (d) d.losses++;
+    }
+  }
+  return {
+    games: games.length, wins, losses: games.length - wins,
+    rate: games.length ? Math.round((wins / games.length) * 100) : 0,
+    streak: run, best, kills, lost, byDifficulty, fastest,
+  };
+}
+
+// Lines for the statistics panel ([] without any finished game). Pure.
+export function careerLines(summary) {
+  if (!summary || !summary.games) return [];
+  const s = summary;
+  const plural = (x, w) => `${x} ${w}${x === 1 ? '' : 's'}`;
+  const lines = [`${plural(s.games, 'game')} finished: ${s.wins} ${s.wins === 1 ? 'victory' : 'victories'}, ${plural(s.losses, 'defeat')} (${s.rate} % won)`];
+  lines.push(s.streak > 0 ? `Win streak: ${s.streak} in a row (best ${s.best})` : `Win streak: none now (best ${s.best})`);
+  const diff = Object.keys(DIFFICULTY).filter((d) => s.byDifficulty[d] && s.byDifficulty[d].wins + s.byDifficulty[d].losses > 0)
+    .map((d) => `${DIFFICULTY[d].name} ${s.byDifficulty[d].wins}–${s.byDifficulty[d].losses}`);
+  if (diff.length) lines.push(`By difficulty (won–lost): ${diff.join(' · ')}`);
+  const sizes = Object.keys(s.fastest).sort((a, b) => {
+    const ia = Object.keys(MAP_SIZES).indexOf(a); const ib = Object.keys(MAP_SIZES).indexOf(b);
+    return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || (a < b ? -1 : 1);
+  }).map((k) => `${MAP_SIZES[k] ? MAP_SIZES[k].name : k} round ${s.fastest[k]}`);
+  if (sizes.length) lines.push(`Fastest victory: ${sizes.join(' · ')}`);
+  lines.push(`Enemy units destroyed: ${s.kills} · own units lost: ${s.lost}`);
+  return lines;
+}
+
+// What the game-over banner adds for a win streak: "🔥 3 wins in a row!" ('' after a defeat or a shorter run). Pure.
+export function careerBannerText(summary, won) {
+  if (!won || !summary || summary.streak < CAREER.streakBanner) return '';
+  return `🔥 ${summary.streak} wins in a row!`;
 }
 
 // ---------- turn history ----------

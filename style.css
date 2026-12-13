@@ -267,6 +267,8 @@ kbd { font: 600 11px ui-monospace, monospace; background: #3c434f; color: var(--
 .records li small { color: var(--muted); }
 .records li.this-game { color: #f2c94c; }
 .records li.this-game small { color: inherit; }
+.career { margin: 0 0 6px; padding-left: 18px; font-size: 13px; }
+.career li { margin: 2px 0; overflow-wrap: anywhere; }
 .medals { list-style: none; margin: 0 0 6px; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 4px; }
 .medals li { display: grid; grid-template-columns: 24px 1fr; column-gap: 4px; align-items: center; padding: 4px 6px; border-radius: 6px; border: 1px solid #3a4250; font-size: 12.5px; min-width: 0; }
 .medals li b, .medals li small { grid-column: 2; overflow-wrap: anywhere; }
