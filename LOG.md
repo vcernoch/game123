@@ -2,6 +2,16 @@
 
 Newest entry on top. Format: date – what was done – test status – questions for Vladimír.
 
+## 2026-12-14 – A friend's result to beat (v0.94.0)
+- **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.94.0) is ahead of `main` (v0.37.0) – please merge it.
+- Starting state green (207 logic tests + smoke).
+- Phase 39 (sharing), third own improvement. A friend's shared text already started their exact game, but their result was thrown away – you played "the same game" without knowing what to beat, and the answer you shared back didn't say how you did against them. Still nothing leaves the browser: the result is read from the pasted text.
+- `RIVAL` in `rules.js` (bounds against junk). In `game.js`: `cleanRival`, `parseRival(text)` (only with a valid challenge code in the same text, reads "🏆 Victory / ☠ Defeat in round N" and "🏅 N points"; works on lines joined by a text field), `rivalText`, `rivalOutcome(state)` (pure; diff, beaten – more points, or equal points and a sooner victory – level), `rivalLine` (banner/statistics), `rivalShareLine` (answer in the share text, before the challenge line). `createGame` takes `rival`.
+- State structure change: `state.rival` (null or `{ won, turn, score }`), `state.version` 44 → 45 with a migration (old games get null); `stateProblem` refuses a malformed rival in a save file.
+- UI: the friend's challenge box shows "🥊 Their result: 312 points (defeat in round 9) – try to beat it."; the side panel "🥊 To beat: your friend's …"; the banner ends with the outcome line, the statistics show it under the score breakdown. A bare code or a `#play=` link carries no result, so no rival. Help text updated.
+- Tests: +1 logic (read from a real share text and from joined lines, no code / bare code / missing points / mixed-up result / junk refused, the game keeps it and the map is unchanged, save validation, migration, beaten / short / sooner / later / level, the answer text, the answer is again a challenge with the new score, purity). Smoke test: a pasted text with a result shows it in the dialog, the started game keeps it and the side panel names it, a link brings none; the played-out game with a rival ends with the line on the banner, in the statistics and in the share text (`artifacts/screenshot-rival.png`, `artifacts/screenshot-share.png`).
+- Status: `npm run check` green (208 logic tests + smoke).
+
 ## 2026-12-14 – Challenge codes (v0.93.0)
 - **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.93.0) is ahead of `main` (v0.37.0) – please merge it.
 - Starting state green (206 logic tests + smoke).

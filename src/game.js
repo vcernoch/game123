@@ -4,7 +4,7 @@ import { generateMap, hasRiverEdge } from './map.js';
 import {
   TERRAIN, UNIT_TYPES, PLAYERS, ECONOMY, VISION, DIFFICULTY, BUILDINGS, BUILDING_EFFECTS, RANKS, XP, ROAD_COST, RIVER, FLANK, HIGH_GROUND, CHARGE, SKIRMISH, PURSUIT, INSPIRE,
   FACTIONS, NO_FACTION, MAP_SIZES, HAPPENINGS, FORTIFY, TERRITORY, RESOURCES,
-  UPGRADES, UPGRADE, DISBAND, SIGHTINGS, RUINS, EXPLORE, PILLAGE, SACK, BOUNTY, REPAIR, ROADWORK, TIMBER, PLANTING, FARMS, SENTRY, VOLLEY, FORCED_MARCH, ANIM_SPEEDS, HEROES, MILESTONES, ADVISOR, COMBAT, GROWTH, TRADE, UNREST, FOCUS, LEVY, PERKS, SEASONS, LEDGER, OUTLOOK, EXPOSURE, HEAL_FORECAST, REST_SPOT, SIEGE, BREACH, STOCKADE, BEACON, OVERWATCH, COVER, STRIKES, SAVE_SLOTS, TURN_HISTORY, PINS, CITY_LIST, MAP_KEY, SCORE, RECORDS, MEDALS, CAREER, DAILY, SHARE, CHALLENGE,
+  UPGRADES, UPGRADE, DISBAND, SIGHTINGS, RUINS, EXPLORE, PILLAGE, SACK, BOUNTY, REPAIR, ROADWORK, TIMBER, PLANTING, FARMS, SENTRY, VOLLEY, FORCED_MARCH, ANIM_SPEEDS, HEROES, MILESTONES, ADVISOR, COMBAT, GROWTH, TRADE, UNREST, FOCUS, LEVY, PERKS, SEASONS, LEDGER, OUTLOOK, EXPOSURE, HEAL_FORECAST, REST_SPOT, SIEGE, BREACH, STOCKADE, BEACON, OVERWATCH, COVER, STRIKES, SAVE_SLOTS, TURN_HISTORY, PINS, CITY_LIST, MAP_KEY, SCORE, RECORDS, MEDALS, CAREER, DAILY, SHARE, CHALLENGE, RIVAL,
 } from './rules.js';
 import { createRng } from './rng.js';
 
@@ -16,7 +16,7 @@ function defaultAiFaction(seed, faction) {
 
 export function createGame({
   seed = 1, size = null, cols = 14, rows = 10, neutralCities = 4, fog = true, difficulty = 'normal',
-  faction = 'kingdom', aiFaction = null, happenings = true, seasons = true,
+  faction = 'kingdom', aiFaction = null, happenings = true, seasons = true, rival = null,
 } = {}) {
   if (MAP_SIZES[size]) ({ cols, rows, neutralCities } = MAP_SIZES[size]);
   if (!DIFFICULTY[difficulty]) difficulty = 'normal';
@@ -52,6 +52,7 @@ export function createGame({
     fallen: [],
     milestones: [],
     pins: PLAYERS.map(() => []),
+    rival: cleanRival(rival),
   };
   starts.forEach((s, owner) => {
     spawnUnit(state, 'warrior', owner, s.q, s.r);
@@ -135,7 +136,7 @@ function countStat(state, name, player) {
   state.stats[name][player]++;
 }
 
-export const STATE_VERSION = 44;
+export const STATE_VERSION = 45;
 
 // Converts a saved state of an older version to the current one; returns null for an unknown format.
 export function migrateState(s) {
@@ -319,6 +320,10 @@ export function migrateState(s) {
   if (s.version === 43) {
     s.pins = PLAYERS.map(() => []); // map pins arrived in version 44 – nobody has placed one yet
     s.version = 44;
+  }
+  if (s.version === 44) {
+    s.rival = null; // a friend's result to beat arrived in version 45 – older games have none
+    s.version = 45;
   }
   return s.version === STATE_VERSION ? s : null;
 }
@@ -6022,6 +6027,7 @@ export function stateProblem(s) {
     }
   }
   if (s.seasons !== undefined && typeof s.seasons !== 'boolean') return 'bad seasons';
+  if (s.rival !== undefined && s.rival !== null && !cleanRival(s.rival)) return 'bad friend\'s result';
   if (s.winner !== null && s.winner !== undefined && !validOwner(s.winner)) return 'bad winner';
   return null;
 }
@@ -6245,7 +6251,8 @@ export function shareText(state, { today = null, version = '', url = null } = {}
     `🏰 ${n(st.captures)} taken`, `✝ ${n(st.losses)} lost`].join(' · ');
   const code = challengeCode(challengeOf(state));
   const play = code ? `🎯 Play the same game: ${challengeLink(code, url) || code}` : null;
-  return [title, result, settings, tally, play, strengthStrip(state.history, 0)].filter(Boolean).join('\n');
+  return [title, result, settings, tally, rivalShareLine(rivalOutcome(state)), play, strengthStrip(state.history, 0)]
+    .filter(Boolean).join('\n');
 }
 
 // ---------- challenge codes ----------
@@ -6325,4 +6332,66 @@ export function challengeText(o) {
     (DIFFICULTY[o.difficulty] || DIFFICULTY.normal).name,
     o.fog === false ? 'no fog' : null, o.happenings ? null : 'no events', o.seasons ? null : 'no seasons',
   ].filter(Boolean).join(' · ');
+}
+
+// ---------- a friend's result to beat ----------
+// A friend's whole shared text carries their result next to the challenge code. Pasted into the new game dialog,
+// the result becomes the score to beat in that game (state.rival); the end of the game says whether it was beaten.
+
+// A valid rival result { won, turn, score } (numbers in range, booleans), else null. Pure.
+export function cleanRival(r) {
+  if (!r || typeof r !== 'object' || typeof r.won !== 'boolean') return null;
+  if (!Number.isInteger(r.turn) || r.turn < 1 || r.turn > RIVAL.maxTurn) return null;
+  if (!Number.isInteger(r.score) || r.score < 0 || r.score > RIVAL.maxScore) return null;
+  return { won: r.won, turn: r.turn, score: r.score };
+}
+
+// The friend's result in a pasted share text – only when the text also holds a valid challenge code (so it is
+// a result of that very game) and both the result line and the points can be read; else null. Pure.
+export function parseRival(text) {
+  const t = String(text ?? '');
+  if (!parseChallenge(t)) return null;
+  const result = t.match(/(🏆|☠)\s*(Victory|Defeat) in round (\d{1,4})\b/);
+  const points = t.match(/🏅\s*(\d{1,7}) points?\b/);
+  if (!result || !points || (result[1] === '🏆') !== (result[2] === 'Victory')) return null;
+  return cleanRival({ won: result[2] === 'Victory', turn: Number(result[3]), score: Number(points[1]) });
+}
+
+// "1180 points (victory in round 14)" for a rival result ('' for none).
+export function rivalText(r) {
+  const v = cleanRival(r);
+  if (!v) return '';
+  return `${v.score} point${v.score === 1 ? '' : 's'} (${v.won ? 'victory' : 'defeat'} in round ${v.turn})`;
+}
+
+// How a finished game went against the friend's result: { score, rival, diff, beaten, level } – diff is own
+// score minus theirs; on equal points an earlier victory still beats them. null while the game goes on or
+// without a rival. Pure.
+export function rivalOutcome(state) {
+  const rival = cleanRival(state && state.rival);
+  const score = rival ? gameScore(state, 0) : null;
+  if (!score) return null;
+  const diff = score.total - rival.score;
+  const sooner = score.won && (!rival.won || state.turn < rival.turn);
+  const later = rival.won && (!score.won || state.turn > rival.turn);
+  const beaten = diff > 0 || (diff === 0 && sooner);
+  const level = diff === 0 && !sooner && !later;
+  return { score: score.total, rival, diff, beaten, level };
+}
+
+// One line for the banner, statistics and share text ('' without an outcome).
+export function rivalLine(o) {
+  if (!o) return '';
+  const theirs = `${o.rival.score} point${o.rival.score === 1 ? '' : 's'}`;
+  if (o.beaten) return o.diff > 0 ? `🥊 You beat your friend's ${theirs} by ${o.diff}!` : `🥊 Same points as your friend, but a faster victory – you win!`;
+  if (o.level) return `🥊 Level with your friend: ${theirs} each.`;
+  return o.diff < 0 ? `🥊 Your friend's ${theirs} stand – ${-o.diff} short.` : `🥊 Same points, but your friend won sooner.`;
+}
+
+// The line of the share text that answers the friend whose result was the one to beat ('' without one).
+export function rivalShareLine(o) {
+  if (!o) return '';
+  if (o.beaten) return o.diff > 0 ? `🥊 Beat your ${o.rival.score} by ${o.diff}!` : `🥊 Matched your ${o.rival.score} and won sooner!`;
+  if (o.level) return `🥊 Level with your ${o.rival.score}.`;
+  return `🥊 Your ${o.rival.score} still stands${o.diff < 0 ? ` (${-o.diff} short)` : ''}.`;
 }

@@ -16,7 +16,7 @@ import {
   addMedals, cleanMedals, medalRows, medalSummary, medalBannerText, addCareer, cleanCareer, careerEntry, careerSummary, careerLines, careerBannerText,
   dailyDay, dailyChallenge, dailyOf, dailyDate, dailyText, dailyResult, dailyResultText,
   dailyWeek, dailyWeekTip, dailyStreak, dailyStreakText, shareText,
-  challengeOf, challengeCode, parseChallenge, challengeLink, challengeText,
+  challengeOf, challengeCode, parseChallenge, challengeLink, challengeText, parseRival, rivalText, rivalOutcome, rivalLine,
 } from './game.js';
 import { createAnimator } from './anim.js';
 import { decideTap } from './input.js';
@@ -776,7 +776,8 @@ function updateHud() {
     html = `<p class="hint">Click your unit (blue) or a city.</p>
       <p class="hint">Map ${state.seed} · Difficulty: ${diff.name}${state.fog ? '' : ' · no fog'}${state.happenings ? '' : ' · no random events'}${state.seasons ? '' : ' · no seasons'}</p>
       ${state.factions && state.factions[0] ? `<p class="hint">You: ${factionOf(state, 0).name} · AI: ${factionOf(state, 1).name}</p>` : ''}
-      ${dailyOf(state, dailyDay()) ? `<p class="hint daily-hint">📅 Daily challenge of ${dailyDate(dailyOf(state, dailyDay()))}</p>` : ''}`;
+      ${dailyOf(state, dailyDay()) ? `<p class="hint daily-hint">📅 Daily challenge of ${dailyDate(dailyOf(state, dailyDay()))}</p>` : ''}
+      ${state.rival ? `<p class="hint rival-hint">🥊 To beat: your friend's ${esc(rivalText(state.rival))}</p>` : ''}`;
   }
   if (pinMode) html = pinPanel();
   updatePinButton();
@@ -807,7 +808,8 @@ function updateHud() {
     const streakText = careerResult && careerResult.game === gameKey(state) ? careerResult.banner : '';
     $('banner-text').textContent = (state.winner === 0
       ? `Victory in turn ${state.turn}! You captured the enemy cities.`
-      : `Defeat in turn ${state.turn}. The AI captured your cities.`) + ` 🏅 ${recordBannerText(gameScore(state, 0), result)}` + (medalText ? ` ${medalText}` : '') + (streakText ? ` ${streakText}` : '');
+      : `Defeat in turn ${state.turn}. The AI captured your cities.`) + ` 🏅 ${recordBannerText(gameScore(state, 0), result)}` + (medalText ? ` ${medalText}` : '') + (streakText ? ` ${streakText}` : '')
+      + (rivalOutcome(state) ? ` ${rivalLine(rivalOutcome(state))}` : '');
     if (!statsShownForEnd) { $('stats-panel').open = true; statsShownForEnd = true; }
   } else {
     banner.hidden = true;
@@ -1286,6 +1288,7 @@ function scoreHtml() {
   if (!score) return '';
   return `<h4>🏅 Score</h4><p class="score-total"><b>${score.total}</b> point${score.total === 1 ? '' : 's'}</p>`
     + `<ul class="score-lines">${scoreLines(score).map((l) => `<li>${esc(l)}</li>`).join('')}</ul>`
+    + (rivalOutcome(state) ? `<p class="rival-result">${esc(rivalLine(rivalOutcome(state)))}</p>` : '')
     + '<div class="share"><button id="share-btn" type="button" title="Copy a short summary of this game to paste to a friend">📋 Share result</button>'
     + '<span id="share-status" class="hint" role="status"></span>'
     + '<textarea id="share-text" readonly hidden aria-label="Result to share"></textarea></div>';
@@ -1742,7 +1745,10 @@ function showChallenge() {
   const text = input.value.trim();
   const o = parseChallenge(text);
   $('challenge-box').hidden = !o;
+  const rival = o ? parseRival(text) : null;
   $('challenge-info').textContent = o ? `${challengeText(o)}. Exactly their map and settings – the choices above don't apply.` : '';
+  $('challenge-rival').hidden = !rival;
+  $('challenge-rival').textContent = rival ? `🥊 Their result: ${rivalText(rival)} – try to beat it.` : '';
   input.setCustomValidity(o || parseSeed(text).ok ? '' : 'Enter a map number (up to 9 digits) or a challenge code.');
 }
 $('seed-input').addEventListener('input', showChallenge);
@@ -1793,7 +1799,8 @@ $('new-game-dialog').addEventListener('close', () => {
   // a friend's challenge: exactly their game; the dialog's choices and saved preferences are left alone
   if (dlg.returnValue === 'challenge' || dlg.returnValue === 'start') {
     const challenge = parseChallenge(form.elements.seed.value);
-    if (challenge) { startNewGame(challenge); return; }
+    // a whole shared text also carries the friend's result: it becomes the score to beat
+    if (challenge) { startNewGame({ ...challenge, rival: parseRival(form.elements.seed.value) }); return; }
   }
   if (dlg.returnValue !== 'start') return;
   const options = {

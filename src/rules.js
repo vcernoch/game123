@@ -304,6 +304,10 @@ export const CHALLENGE = {
   difficulties: { easy: 'e', normal: 'n', hard: 'h' },
 };
 
+// A friend's result to beat (🥊): read from their pasted share text, kept in the game as state.rival. Results
+// beyond these bounds are refused as junk.
+export const RIVAL = { maxTurn: 9999, maxScore: 9999999 };
+
 // Minimap (phone, zoomed map): width in CSS pixels and how much a tile in the fog is darkened (0–1).
 export const MINIMAP = { width: 150, fogDim: 0.45 };
 

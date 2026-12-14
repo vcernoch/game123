@@ -158,6 +158,9 @@ fieldset .seed-row + small { margin-left: 0; }
 .challenge-row[hidden] { display: none; }
 .challenge-row small { flex: 1 1 180px; min-width: 0; margin: 0; color: var(--muted, #aab); overflow-wrap: anywhere; }
 .challenge-row button { flex: none; }
+.challenge-row .challenge-rival { flex-basis: 100%; color: #f0c674; }
+.challenge-row .challenge-rival[hidden] { display: none; }
+.rival-hint, .rival-result { color: #f0c674; }
 fieldset small.challenge-current { display: block; margin: 4px 0 0; overflow-wrap: anywhere; }
 fieldset small.challenge-current:empty { display: none; }
 .dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 12px; }

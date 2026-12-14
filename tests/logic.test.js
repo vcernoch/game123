@@ -55,6 +55,7 @@ import { dailyWeekday, dailyStatus, dailyWeek, dailyWeekTip, dailyStreak, dailyS
 import { DAILY, DIFFICULTY } from '../src/rules.js';
 import { strengthStrip, shareText } from '../src/game.js';
 import { challengeOf, challengeCode, parseChallenge, challengeLink, challengeText } from '../src/game.js';
+import { cleanRival, parseRival, rivalText, rivalOutcome, rivalLine, rivalShareLine } from '../src/game.js';
 import { CHALLENGE } from '../src/rules.js';
 import { SHARE, SCORE } from '../src/rules.js';
 import { sortieBonus } from '../src/game.js';
@@ -10658,4 +10659,78 @@ test('challenge codes', () => {
   assert.equal(challengeText({ ...o, fog: false, happenings: false, seasons: false }),
     'map 4242 · Small map · Horde vs Forest Folk · Hard · no fog · no events · no seasons');
   assert.equal(challengeText(null), '');
+});
+
+test('a friend\'s result to beat', () => {
+  // a friend's finished game gives the share text a rival is read from
+  const opts = { seed: 4242, size: 'small', difficulty: 'hard', faction: 'horde', aiFaction: 'forest' };
+  const friend = createGame(opts);
+  Object.assign(friend, { winner: 0, turn: 14, stats: { kills: [6, 1], losses: [1, 6], captures: [2, 0] } });
+  const theirs = gameScore(friend, 0).total;
+  const shared = shareText(friend, { url: 'https://example.org/hex/' });
+  const rival = parseRival(shared);
+  assert.deepEqual(rival, { won: true, turn: 14, score: theirs });
+  // a text input joins the lines: still read
+  assert.deepEqual(parseRival(shared.replace(/\n/g, '')), rival);
+  assert.equal(rivalText(rival), `${theirs} points (victory in round 14)`);
+  assert.equal(rivalText({ won: false, turn: 3, score: 1 }), '1 point (defeat in round 3)');
+  // no code, a bare code, a broken result or junk: no rival
+  assert.equal(parseRival(shared.replace(/HEX-\S+/, '')), null, 'without a code it is not a result of a game');
+  assert.equal(parseRival(challengeCode(challengeOf(friend))), null, 'a bare code carries no result');
+  assert.equal(parseRival(shared.replace(/🏅 \d+ points/, '')), null, 'no points');
+  assert.equal(parseRival(shared.replace('🏆 Victory', '☠ Victory')), null, 'mixed-up result');
+  for (const junk of [null, undefined, '', 42]) assert.equal(parseRival(junk), null);
+  for (const bad of [null, {}, { won: 1, turn: 3, score: 5 }, { won: true, turn: 0, score: 5 }, { won: true, turn: 3, score: -1 },
+    { won: true, turn: 3.5, score: 5 }, { won: true, turn: 3, score: 1e9 }]) assert.equal(cleanRival(bad), null);
+
+  // the challenge starts with the rival kept in the game (same map as without)
+  const game = createGame({ ...parseChallenge(shared), rival: parseRival(shared) });
+  assert.deepEqual(game.rival, rival);
+  assert.deepEqual(game.tiles, createGame(opts).tiles);
+  assert.equal(createGame(opts).rival, null);
+  assert.equal(createGame({ ...opts, rival: { won: 'yes' } }).rival, null, 'junk rival dropped');
+  assert.equal(stateProblem(JSON.parse(JSON.stringify(game))), null, 'a game with a rival is a valid save');
+  assert.match(String(stateProblem({ ...JSON.parse(JSON.stringify(game)), rival: { won: true, turn: -2, score: 5 } })), /friend/);
+  // old saves get no rival
+  const old = JSON.parse(JSON.stringify(game));
+  delete old.rival;
+  old.version = 44;
+  const m = migrateState(old);
+  assert.equal(m.version, STATE_VERSION);
+  assert.equal(m.rival, null);
+
+  // no outcome while playing or without a rival
+  assert.equal(rivalOutcome(game), null);
+  assert.equal(rivalLine(null), '');
+  assert.equal(rivalShareLine(null), '');
+  const end = (patch) => Object.assign(JSON.parse(JSON.stringify(game)), patch);
+  // more points: beaten
+  const better = end({ winner: 0, turn: 10, stats: { kills: [8, 0], losses: [0, 8], captures: [2, 0] } });
+  const ob = rivalOutcome(better);
+  assert.equal(ob.diff, gameScore(better, 0).total - theirs);
+  assert.ok(ob.diff > 0 && ob.beaten && !ob.level);
+  assert.equal(rivalLine(ob), `🥊 You beat your friend's ${theirs} points by ${ob.diff}!`);
+  assert.equal(rivalShareLine(ob), `🥊 Beat your ${theirs} by ${ob.diff}!`);
+  const answer = shareText(better);
+  assert.ok(answer.includes(`\n🥊 Beat your ${theirs} by ${ob.diff}!\n🎯 Play the same game: `));
+  assert.equal(parseRival(answer).score, gameScore(better, 0).total, 'the answer is a challenge of its own');
+  // fewer points: short
+  const worse = end({ winner: 1, turn: 30 });
+  const ow = rivalOutcome(worse);
+  assert.ok(ow.diff < 0 && !ow.beaten && !ow.level);
+  assert.equal(rivalLine(ow), `🥊 Your friend's ${theirs} points stand – ${-ow.diff} short.`);
+  assert.equal(rivalShareLine(ow), `🥊 Your ${theirs} still stands (${-ow.diff} short).`);
+  // equal points: the sooner victory wins, else level
+  const same = (turn, winner = 0) => ({ ...end({ winner, turn }), rival: { won: true, turn: 14, score: gameScore(end({ winner, turn }), 0).total } });
+  assert.equal(rivalLine(rivalOutcome(same(12))), '🥊 Same points as your friend, but a faster victory – you win!');
+  assert.equal(rivalShareLine(rivalOutcome(same(12))), `🥊 Matched your ${gameScore(end({ winner: 0, turn: 12 }), 0).total} and won sooner!`);
+  assert.equal(rivalLine(rivalOutcome(same(16))), '🥊 Same points, but your friend won sooner.');
+  const level = rivalOutcome(same(14));
+  assert.ok(level.level && !level.beaten);
+  assert.equal(rivalLine(level), `🥊 Level with your friend: ${level.score} points each.`);
+  // pure
+  const before = JSON.stringify(better);
+  rivalOutcome(better);
+  shareText(better);
+  assert.equal(JSON.stringify(better), before);
 });

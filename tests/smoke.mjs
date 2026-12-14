@@ -794,11 +794,14 @@ try {
       shown: document.getElementById('challenge-current').textContent, box: document.getElementById('challenge-box').hidden };
   });
   if (friend.shown !== `This game's challenge code: ${friend.mine}` || !friend.box) throw new Error(`challenge code in the dialog: ${JSON.stringify(friend)}`);
-  await page.fill('#seed-input', `Hex Realm – map 4242 ☠ Defeat in round 9 🎯 Play the same game: ${friend.code} 🟥🟥`);
+  await page.fill('#seed-input', `Hex Realm – map 4242 ☠ Defeat in round 9 🏅 312 points · ⚔ 3 destroyed 🎯 Play the same game: ${friend.code} 🟥🟥`);
   await page.waitForSelector('#challenge-box:not([hidden])');
   await page.evaluate(() => document.getElementById('challenge-box').scrollIntoView({ block: 'center' }));
   const info = await page.textContent('#challenge-info');
   if (!info.startsWith(friend.text)) throw new Error(`challenge info: ${info}`);
+  // the friend's result came along: the score to beat
+  const rivalBox = await page.evaluate(() => ({ hidden: document.getElementById('challenge-rival').hidden, text: document.getElementById('challenge-rival').textContent }));
+  if (rivalBox.hidden || rivalBox.text !== '🥊 Their result: 312 points (defeat in round 9) – try to beat it.') throw new Error(`rival in the dialog: ${JSON.stringify(rivalBox)}`);
   await page.screenshot({ path: 'artifacts/screenshot-challenge.png' });
   await page.setViewportSize({ width: 390, height: 844 });
   await page.evaluate(() => document.getElementById('challenge-box').scrollIntoView({ block: 'center' }));
@@ -810,10 +813,14 @@ try {
   const played = await page.evaluate(async (o) => {
     const g = await import('./src/game.js');
     const s = window.__game.getState();
+    const hint = document.querySelector('.rival-hint');
     return { same: g.gameKey(s) === g.gameKey(g.createGame(o)), open: document.getElementById('new-game-dialog').open,
-      prefs: JSON.parse(localStorage.getItem('game123-prefs') || '{}') };
+      prefs: JSON.parse(localStorage.getItem('game123-prefs') || '{}'), rival: s.rival, hint: hint && hint.textContent };
   }, friend.o);
   if (!played.same || played.open || played.prefs.difficulty !== 'hard') throw new Error(`challenge start: ${JSON.stringify(played)}`);
+  if (JSON.stringify(played.rival) !== JSON.stringify({ won: false, turn: 9, score: 312 })
+    || played.hint !== "🥊 To beat: your friend's 312 points (defeat in round 9)") throw new Error(`rival kept in the game: ${JSON.stringify(played)}`);
+  await page.screenshot({ path: 'artifacts/screenshot-rival.png' });
   // a challenge link opens the dialog with the game ready (the address is cleaned); "Start game" plays it
   const linkCode = await page.evaluate(async () => (await import('./src/game.js')).challengeCode({ seed: 77, size: 'medium', faction: 'forest', aiFaction: 'kingdom', difficulty: 'normal', fog: true, happenings: false, seasons: true }));
   await page.goto('about:blank'); // a fresh load (a hash-only change of the same address wouldn't reload)
@@ -823,8 +830,8 @@ try {
   if (linked.value !== linkCode || linked.box || linked.hash) throw new Error(`challenge link: ${JSON.stringify(linked)}`);
   await page.click('#start-game');
   await page.waitForFunction(() => window.__game.getState().seed === 77, null, { timeout: 2000 }).catch(() => {});
-  const fromLink = await page.evaluate(() => { const s = window.__game.getState(); return { seed: s.seed, f: s.factions.join('/'), events: s.happenings, open: document.getElementById('new-game-dialog').open }; });
-  if (fromLink.seed !== 77 || fromLink.f !== 'forest/kingdom' || fromLink.events || fromLink.open) throw new Error(`challenge link start: ${JSON.stringify(fromLink)}`);
+  const fromLink = await page.evaluate(() => { const s = window.__game.getState(); return { seed: s.seed, f: s.factions.join('/'), events: s.happenings, open: document.getElementById('new-game-dialog').open, rival: s.rival }; });
+  if (fromLink.seed !== 77 || fromLink.f !== 'forest/kingdom' || fromLink.events || fromLink.open || fromLink.rival !== null) throw new Error(`challenge link start: ${JSON.stringify(fromLink)}`);
 
   // heroes: a unit promoted to Veteran by a kill gets a name, shown in the unit panel and the army list
   await page.evaluate(() => window.__game.newGame(31, { happenings: false, fog: false }));
@@ -882,6 +889,7 @@ try {
     const ai = await import('./src/ai.js');
     window.__game.newGame(7, { size: 'small', fog: false });
     const st = window.__game.getState();
+    st.rival = { won: true, turn: 25, score: 500 }; // a friend's result to beat (as if pasted with the challenge)
     for (let i = 0; i < 400 && st.winner === null; i++) { ai.runAITurn(st); g.endTurn(st); }
     g.drainEvents(st);
     window.__game.refresh();
@@ -981,6 +989,15 @@ try {
     || !/^Hex Realm v[\d.]+ – map 7\n🏆 Victory in round \d+/.test(shared.value) || !/[🟩🟨🟥]{2,}$/u.test(shared.value) || !/\n🎯 Play the same game: http:\/\/[^\n]+#play=HEX-7-[a-z]{4}\d[a-z]\n/.test(shared.value) || !/paste|Copy/.test(shared.status)) {
     throw new Error(`share result: ${JSON.stringify(shared)}`);
   }
+  // the friend's result: the banner, the statistics and the share text say how it went
+  const rivalEnd = await page.evaluate(async () => {
+    const g = await import('./src/game.js');
+    const line = g.rivalLine(g.rivalOutcome(window.__game.getState()));
+    return { line, share: g.rivalShareLine(g.rivalOutcome(window.__game.getState())), banner: document.getElementById('banner-text').textContent,
+      stats: document.querySelector('#stats .rival-result')?.textContent || '' };
+  });
+  if (!rivalEnd.line.startsWith('🥊') || !rivalEnd.banner.endsWith(` ${rivalEnd.line}`) || rivalEnd.stats !== rivalEnd.line
+    || !shared.value.includes(`\n${rivalEnd.share}\n🎯`)) throw new Error(`rival at the end: ${JSON.stringify(rivalEnd)}`);
   await page.evaluate(() => document.querySelector('#stats .share').scrollIntoView({ block: 'center' }));
   await page.screenshot({ path: 'artifacts/screenshot-share.png' });
   await page.evaluate(() => document.querySelector('#stats .medals').scrollIntoView({ block: 'center' }));
