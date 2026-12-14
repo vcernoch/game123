@@ -61,6 +61,8 @@ import { SHARE, SCORE } from '../src/rules.js';
 import { sortieBonus } from '../src/game.js';
 import { scoreAttack } from '../src/ai.js';
 import { siegeGoals, gateSpots, reliefGoals, SIEGE_GOAL, SIEGE_BONUS, SIEGE_DETOUR } from '../src/ai.js';
+import { repairBreaches } from '../src/ai.js';
+import { wallRepairCost, wallRepairProblem, repairWalls } from '../src/game.js';
 import {
   RESOURCES, FORTIFY, TERRITORY, ECONOMY, UNIT_TYPES, TERRAIN, BUILDINGS, BUILDING_EFFECTS, RANKS, XP, FACTIONS, MAP_SIZES, RIVER, HAPPENINGS, FLANK, HIGH_GROUND, CHARGE, REPAIR,
   UPGRADES, UPGRADE, DISBAND, RUINS, EXPLORE, PILLAGE,
@@ -10733,4 +10735,86 @@ test('a friend\'s result to beat', () => {
   rivalOutcome(better);
   shareText(better);
   assert.equal(JSON.stringify(better), before);
+});
+
+test('masons mend breached walls', () => {
+  const s = createGame({ seed: 4242, size: 'small', fog: false, happenings: false, seasons: false });
+  const city = s.cities.find((c) => c.owner === 0);
+  const foe = s.cities.find((c) => c.owner === 1);
+  // no walls, or walls that stand: nothing to mend
+  assert.equal(wallRepairCost(city), 0);
+  assert.equal(wallRepairProblem(s, city), 'the walls stand');
+  city.buildings = ['walls'];
+  assert.equal(wallRepairProblem(s, city), 'the walls stand');
+  city.breach = BREACH.turns;
+  assert.equal(wallRepairCost(city), BREACH.turns * BREACH.repairGold);
+  assert.ok(!wallsStand(city));
+  // not enough gold, not the owner's turn, not the owner, game over
+  s.gold[0] = wallRepairCost(city) - 1;
+  assert.equal(wallRepairProblem(s, city), `${wallRepairCost(city)} gold needed`);
+  assert.equal(repairWalls(s, city.id), false);
+  s.gold[0] = 50;
+  foe.buildings = ['walls'];
+  foe.breach = 1;
+  assert.equal(wallRepairProblem(s, foe), 'not your city');
+  s.current = 1;
+  assert.equal(wallRepairProblem(s, city), 'not your city');
+  s.current = 0;
+  // encircled: no stone gets in
+  const ringed = cloneState(s);
+  const rc = ringed.cities.find((c) => c.id === city.id);
+  ringed.units = ringed.units.filter((u) => distance(u, rc) > 1);
+  for (const n of neighbors(rc.q, rc.r).filter((n) => isPassable(ringed, n.q, n.r))) {
+    if (!unitAt(ringed, n.q, n.r)) spawnUnit(ringed, 'warrior', 1, n.q, n.r);
+  }
+  assert.ok(cityEncircled(ringed, rc));
+  assert.match(wallRepairProblem(ringed, rc), /encircled/);
+  // mend: gold paid, walls stand again, replayable event, chronicle
+  drainEvents(s);
+  const copy = cloneState(s);
+  assert.equal(repairWalls(s, city.id), true);
+  assert.equal(s.gold[0], 50 - BREACH.turns * BREACH.repairGold);
+  assert.ok(wallsStand(city) && city.breach === undefined);
+  const evs = drainEvents(s);
+  assert.deepEqual(evs.map((e) => [e.type, e.breach]), [['breach', 0]]);
+  for (const e of evs) applyEvent(copy, e);
+  assert.ok(wallsStand(copy.cities.find((c) => c.id === city.id)), 'replay mends too');
+  assert.match(s.log[s.log.length - 1].msg, /masons mended the walls/);
+  assert.equal(repairWalls(s, city.id), false, 'nothing left to mend');
+  assert.equal(stateProblem(JSON.parse(JSON.stringify(s))), null);
+
+  // advisor: a breached city with a visible enemy within reach of danger
+  const a = createGame({ seed: 4242, size: 'small', fog: false, happenings: false, seasons: false });
+  const ac = a.cities.find((c) => c.owner === 0);
+  ac.buildings = ['walls'];
+  ac.breach = 2;
+  a.gold[0] = 30;
+  assert.ok(!adviseTurn(a, 0).some((t) => t.kind === 'masons'), 'no enemy near: no hint');
+  const spot = [...exploredTiles(a, 0)].map((k) => tileAt(a, ...k.split(',').map(Number)) || null).filter(Boolean)
+    .find((t) => distance(t, ac) === 2 && isPassable(a, t.q, t.r) && !unitAt(a, t.q, t.r) && !cityAt(a, t.q, t.r));
+  assert.ok(spot);
+  spawnUnit(a, 'warrior', 1, spot.q, spot.r);
+  const tip = adviseTurn(a, 0).find((t) => t.kind === 'masons');
+  assert.ok(tip && tip.cityId === ac.id);
+  assert.match(tip.text, new RegExp(`mend them now for ${2 * BREACH.repairGold} gold`));
+  a.gold[0] = 1;
+  assert.ok(!adviseTurn(a, 0).some((t) => t.kind === 'masons'), 'no gold: no hint');
+
+  // the AI mends its own walls with an enemy near and gold to spare – not with nobody near
+  const b = createGame({ seed: 4242, size: 'small', fog: false, happenings: false, seasons: false });
+  b.current = 1;
+  const bc = b.cities.find((c) => c.owner === 1);
+  bc.buildings = ['walls'];
+  bc.breach = 2;
+  b.gold[1] = 2 * BREACH.repairGold + BREACH.aiRepairReserve;
+  assert.deepEqual(repairBreaches(b, 1), []);
+  const near = neighbors(bc.q, bc.r).flatMap((n) => neighbors(n.q, n.r)).find((t) => distance(t, bc) === 2
+    && tileAt(b, t.q, t.r) && isPassable(b, t.q, t.r) && !unitAt(b, t.q, t.r) && !cityAt(b, t.q, t.r));
+  spawnUnit(b, 'warrior', 0, near.q, near.r);
+  b.gold[1] -= 1;
+  assert.deepEqual(repairBreaches(b, 1), [], 'keeps a reserve');
+  b.gold[1] += 1;
+  assert.deepEqual(repairBreaches(b, 1).map((c) => c.id), [bc.id]);
+  assert.ok(wallsStand(bc));
+  assert.equal(b.gold[1], BREACH.aiRepairReserve);
 });

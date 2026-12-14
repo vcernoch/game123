@@ -574,6 +574,7 @@ export const ADVISOR = {
   kinds: {
     undefended: { icon: '🛡', order: 0 },
     siege:      { icon: '⛓', order: 0.5 },
+    masons:     { icon: '🔨', order: 0.6 },
     finish:     { icon: '⚔', order: 1 },
     together:   { icon: '⚔', order: 1.1 },
     wounded:    { icon: '✚', order: 2 },
@@ -649,6 +650,12 @@ export const SIEGE = {
 export const BREACH = {
   turns: 3,
   aiBreach: 2,
+  // Masons (🔨): the owner of a breached city that isn't encircled can mend the walls at once for
+  // `repairGold` gold per turn the hole would still stand; the AI does it when an enemy is within
+  // `aiRepairRange` tiles and the gold leaves `aiRepairReserve` to spare.
+  repairGold: 4,
+  aiRepairRange: 3,
+  aiRepairReserve: 5,
 };
 
 // City focus: every own city works towards one goal, chosen by its owner at any time on their turn.

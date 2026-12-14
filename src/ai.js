@@ -6,7 +6,7 @@ import {
   threatTiles, cityAt, upgradeOptions, upgradeUnit, ruinBelieved, canPillage, pillage, isPillaged, repair, pillageTurnsLeft, territoryOwner,
   swapPartners, swapUnits, canBuildRoad, buildRoad, roadLinks, canFell, fellForest, canPlant, plantForest, canFarm, buildFarm, farmCities, growthRate, citySize, tradeTargets, cutsAt, cityUnrest,
   focusOf, setFocus, citySieged, gateSpots, encirclers, cityEncircled, isPassable, canLevy, levy, marchReach, forceMarch, canWithdraw, pursuitTile, perkOptions, learnPerk, frostBound, campSaves, bountyFor, restHp, wallsStand, canStockade, buildStockade, canBeacon, lightBeacon, beaconReveals,
-  canAim, takeAim, focusTarget, carryOutStrikes, gangUpRisk, moveExposure,
+  canAim, takeAim, focusTarget, carryOutStrikes, gangUpRisk, moveExposure, wallRepairCost, repairWalls,
 } from './game.js';
 export { gateSpots }; // the siege planner shares it with the player's view
 import { UNIT_TYPES, TERRAIN, ROADWORK, TIMBER, PLANTING, FARMS, GROWTH, FOCUS, LEVY, FORCED_MARCH, PURSUIT, PERKS, SEASONS, SIEGE, BREACH, STOCKADE, BEACON, TERRITORY, OVERWATCH, AI_FOCUS } from './rules.js';
@@ -567,9 +567,24 @@ export function pursue(state, unit, know = aiKnowledge(state, unit.owner), dange
 
 // Buildings from surplus gold: a threatened city gets walls, otherwise market and barracks (capital first).
 const RESERVE = 12;
+// Masons: a breached city with a visible enemy close by gets its walls mended at once when the gold allows
+// (capital first, then the nearest threat first). Returns the mended cities.
+export function repairBreaches(state, me, know = aiKnowledge(state, me)) {
+  const near = (city) => Math.min(Infinity, ...state.units.filter((u) => u.owner !== me && know.sees(u.q, u.r)).map((u) => distance(u, city)));
+  const want = state.cities.filter((c) => c.owner === me && wallRepairCost(c) > 0 && near(c) <= BREACH.aiRepairRange)
+    .sort((a, b) => b.capital - a.capital || near(a) - near(b));
+  const done = [];
+  for (const city of want) {
+    if (state.gold[me] < wallRepairCost(city) + BREACH.aiRepairReserve) continue;
+    if (repairWalls(state, city.id)) done.push(city);
+  }
+  return done;
+}
+
 export function buildSomething(state, me) {
   const know = aiKnowledge(state, me);
   const mine = state.cities.filter((c) => c.owner === me).sort((a, b) => b.capital - a.capital);
+  repairBreaches(state, me, know);
   for (const city of mine) {
     const threatened = state.units.some((u) => u.owner !== me && know.sees(u.q, u.r) && distance(u, city) <= 3);
     if (threatened && !hasBuilding(city, 'walls') && state.gold[me] >= buildingCost(state, me, 'walls')) {

@@ -1738,6 +1738,25 @@ try {
   }
   await page.screenshot({ path: 'artifacts/screenshot-breach.png' });
   await page.keyboard.press('Escape');
+  // masons: the same city as the player's own – the city panel offers to mend the walls at once for gold
+  await page.evaluate((id) => {
+    const st = window.__game.getState();
+    const city = st.cities.find((c) => c.id === id);
+    city.owner = 0;
+    st.units = st.units.filter((u) => u.q !== city.q || u.r !== city.r);
+    st.gold[0] = 30;
+    window.__game.refresh();
+  }, wall.id);
+  await page.mouse.click(wall.city.x, wall.city.y);
+  await page.waitForSelector('#info button[data-repair-walls]');
+  const masonBtn = await page.textContent('#info button[data-repair-walls]');
+  if (!masonBtn.includes('🔨 Mend the walls now') || !masonBtn.includes('12 gold')) throw new Error(`masons: button "${masonBtn}"`);
+  await page.screenshot({ path: 'artifacts/screenshot-masons.png' });
+  await page.click('#info button[data-repair-walls]');
+  const mended = await page.evaluate((id) => { const st = window.__game.getState(); const c = st.cities.find((x) => x.id === id);
+    return { breach: c.breach, gold: st.gold[0], btn: !!document.querySelector('#info button[data-repair-walls]'), line: !!document.querySelector('#info .breach') }; }, wall.id);
+  if (mended.breach !== undefined || mended.gold !== 18 || mended.btn || mended.line) throw new Error(`masons: ${JSON.stringify(mended)}`);
+  await page.keyboard.press('Escape');
 
   // pillage: a unit on the AI's gold mine plunders it with the panel button, another one on its horses with P
   const raid = await page.evaluate(async () => {

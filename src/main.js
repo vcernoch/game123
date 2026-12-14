@@ -7,7 +7,7 @@ import {
   upgradeOptions, upgradeUnit, canDisband, disbandRefund, disbandUnit, chargeReady, movesAfterAttack, pursuesInto,
   updateSightings, lastSeen, lastSeenAt, lastSeenText, armyOverview, ARMY_STATUS, ruinBelieved,
   canExplore, setExplore, canPillage, pillageKind, pillage, isPillaged, pillageTurnsLeft, canRepair, repair,
-  rallyPath, setRally, clearRally, swapPartners, swapUnits, canBuildRoad, buildRoad, canFell, fellForest, canPlant, plantForest, saplingRoundsLeft, canFarm, buildFarm, farmCities, canStockade, buildStockade, canBeacon, lightBeacon, beaconReveals, beaconSight, beaconAlarms, alarmText, timelineFor, adviseTurn, suggestRecruit, growthText, tradeText, tradeRoute, unrestText, breachText, siegeText, siegePlan, siegePlanText, focusOf, focusText, setFocus, levy, levyProblem, setRecruitOrder, clearRecruitOrder, recruitOrderText, enemyTurnReplay,
+  rallyPath, setRally, clearRally, swapPartners, swapUnits, canBuildRoad, buildRoad, canFell, fellForest, canPlant, plantForest, saplingRoundsLeft, canFarm, buildFarm, farmCities, canStockade, buildStockade, canBeacon, lightBeacon, beaconReveals, beaconSight, beaconAlarms, alarmText, timelineFor, adviseTurn, suggestRecruit, growthText, tradeText, tradeRoute, unrestText, breachText, wallRepairCost, wallRepairProblem, repairWalls, siegeText, siegePlan, siegePlanText, focusOf, focusText, setFocus, levy, levyProblem, setRecruitOrder, clearRecruitOrder, recruitOrderText, enemyTurnReplay,
   perkAttackMult, perkOptions, perkChoices, perkText, learnPerk, seasonInfo, seasonStarted, riverCrossCost, frostBound, frostLoss, harvestGold, winterCamp, campSaves, incomeLedger, lostText, sackRisk,
   attackOutlook, attackOutlooks, outlookText, moveExposure, exposureText, healForecast, healText, healAt, restSpot, restText,
   canAim, aimProblem, takeAim, aimTiles, aimWarning, minimapInfo, minimapText, minimapTarget, mapKey, mapKeySummary, cityList, cityRowText, cityListText,
@@ -666,6 +666,7 @@ function updateHud() {
       <p class="growth">${sizeText(city)}</p>`;
     if (city.owner === 0 && unrestText(state, city)) html += `<p class="unrest">✊ ${unrestText(state, city)}</p>`;
     if (breachText(city)) html += `<p class="breach">🧱 ${breachText(city)}</p>`;
+    if (city.owner === 0 && state.current === 0 && !busy() && wallRepairCost(city)) html += repairButton(city);
     if (siegeShown(city)) html += `<p class="siege">⛓ ${siegeText(state, city)}</p>`;
     const plan = siegePlanText(siegePlan(state, city, 0, visibleTiles(state, 0)));
     if (plan) html += `<p class="siege-plan">⛓ ${plan}</p>`;
@@ -881,6 +882,15 @@ function rallyPanel(city) {
   }
   html += '<p class="hint">Set a flag and every unit recruited here walks there on its own.</p>';
   return `${html}<button data-rally class="secondary wide-btn" title="Pick a tile on the map (G)">🚩 Set rally point</button>`;
+}
+
+// Masons: mend a breach in the walls at once for gold (disabled with the reason when not possible).
+function repairButton(city) {
+  const why = wallRepairProblem(state, city);
+  const cost = wallRepairCost(city);
+  const tip = why ? `Can't mend the walls: ${why}` : 'The walls defend and shoot again this very turn';
+  return `<button data-repair-walls class="secondary wide-btn repair-walls" ${why ? 'disabled' : ''} title="${esc(tip)}">🔨 Mend the walls now <small>${cost} gold</small></button>`
+    + (why && why !== `${cost} gold needed` ? `<p class="hint repair-why">Masons: ${esc(why)}.</p>` : '');
 }
 
 // Levy: a free warrior for a size of the city (L). Disabled with the reason when not possible.
@@ -2082,6 +2092,10 @@ $('info').addEventListener('click', (ev) => {
   const fBtn = ev.target.closest('button[data-focus]');
   if (fBtn) { focusSelected(fBtn.dataset.focus); return; }
   if (ev.target.closest('button[data-levy]')) { levySelected(); return; }
+  if (ev.target.closest('button[data-repair-walls]')) {
+    if (!busy() && state.current === 0 && repairWalls(state, selectedCityId)) { undoStack = []; drainEvents(state); sound.play('build'); afterAction(); }
+    return;
+  }
   const oBtn = ev.target.closest('button[data-order]');
   if (oBtn) { recruitOrderSelected(oBtn.dataset.order); return; }
   if (ev.target.closest('button[data-order-cancel]')) {

@@ -1594,6 +1594,34 @@ export function mendWalls(state, player) {
   return mended;
 }
 
+// Masons: what mending a breach in an own city's walls right now costs (gold per turn the hole would still stand).
+export function wallRepairCost(city) {
+  return city && hasBuilding(city, 'walls') ? cityBreach(city) * BREACH.repairGold : 0;
+}
+
+// Why the current player can't mend the walls of this city right now (null = they can).
+export function wallRepairProblem(state, city) {
+  if (state.winner !== null) return 'the game is over';
+  if (!city || city.owner === null || city.owner !== state.current) return 'not your city';
+  if (!hasBuilding(city, 'walls') || !cityBreach(city)) return 'the walls stand';
+  if (cityEncircled(state, city)) return 'the city is encircled – no stone gets in';
+  if (state.gold[state.current] < wallRepairCost(city)) return `${wallRepairCost(city)} gold needed`;
+  return null;
+}
+
+// The current player's masons mend the breach at once: the walls defend and shoot again this very turn.
+// Emits a replayable 'breach' event (breach 0). Returns true when done.
+export function repairWalls(state, cityId) {
+  const city = state.cities.find((c) => c.id === cityId);
+  if (wallRepairProblem(state, city) !== null) return false;
+  const cost = wallRepairCost(city);
+  state.gold[state.current] -= cost;
+  delete city.breach;
+  emit(state, { type: 'breach', cityId: city.id, player: state.current, breach: 0 });
+  addLog(state, `${PLAYERS[state.current].name}: masons mended the walls of ${city.name} (${cost} gold)`, { by: state.current, at: [city] });
+  return true;
+}
+
 // Garrison defense multiplier in an own city (city + walls, if any).
 // A fortress focus adds its bonus (siege engines ignore both, see defenseValue).
 export function cityDefenseMult(city) {
@@ -4890,6 +4918,15 @@ export function adviseTurn(state, player) {
     const marchTip = marcher ? ` A forced march (🥾) gets ${marcher.name ? '' : 'your '}${unitTitle(marcher)} there in time (−${FORCED_MARCH.hpCost} HP).` : '';
     add('undefended', `${worst.c.name} is unguarded – an enemy ${UNIT_TYPES[worst.e.type].name} is ${worst.d} tile${worst.d === 1 ? '' : 's'} away.${marchTip}${levyTip}`,
       worst.c, { cityId: worst.c.id, ...(levyTip ? { levy: true } : {}), ...(marcher ? { marchUnitId: marcher.id } : {}) });
+  }
+
+  // a breached own city with a visible enemy close by: the masons can mend the walls at once
+  const mend = cities.map((c) => ({ c, d: Math.min(Infinity, ...enemies.map((e) => distance(c, e))) }))
+    .filter((x) => x.d <= ADVISOR.dangerRange && wallRepairCost(x.c) > 0 && wallRepairProblem(state, x.c) === null)
+    .sort((a, b) => a.d - b.d)[0];
+  if (mend) {
+    add('masons', `The walls of ${mend.c.name} are breached and an enemy is ${mend.d} tile${mend.d === 1 ? '' : 's'} away – mend them now for ${wallRepairCost(mend.c)} gold (they'd stand again in ${cityBreach(mend.c)} turn${cityBreach(mend.c) === 1 ? '' : 's'}).`,
+      mend.c, { cityId: mend.c.id });
   }
 
   // an own city in an enemy ring: strike one of the besiegers (a unit that survives, a kill first) or step a unit

@@ -2,6 +2,16 @@
 
 Newest entry on top. Format: date – what was done – test status – questions for Vladimír.
 
+## 2026-12-14 – Masons mend breached walls (v0.95.0)
+- **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.95.0) is ahead of `main` (v0.37.0) – please merge it.
+- Starting state green (208 logic tests + smoke).
+- Own improvement, added to Phase 28 (sieges) where it belongs. A breach was a pure countdown – the defender could only wait 3 turns while the attacker stormed in. Now gold buys time back, which gives the treasury a use under siege, but an encircled city can't (the ring has to be broken first), so the siege tools keep their bite.
+- `BREACH.repairGold` (4), `aiRepairRange` (3), `aiRepairReserve` (5) in `rules.js`. In `game.js`: `wallRepairCost(city)` (4 × turns left), `wallRepairProblem(state, city)` (game over / not your city / the walls stand / encircled / gold needed), `repairWalls(state, cityId)` (pays, deletes `city.breach`, emits the replayable `breach` event with 0, chronicle line). Advisor kind `masons` (🔨, right after the siege hint): the nearest breached own city with a visible enemy within 3 that can be mended now. AI: `repairBreaches` in `ai.js` (capital first, then the nearest threat) runs at the start of `buildSomething`.
+- UI: "🔨 Mend the walls now · N gold" in the city panel of a breached own city on your turn (disabled with the reason; the encircled reason is spelled out under it). Help text updated.
+- No state structure change (`state.version` stays 45), uses the existing `city.breach`.
+- Tests: +1 logic (cost, every refusal incl. an encircled city, gold paid, walls stand, replayed event, chronicle, valid save, advisor hint only with an enemy near and gold, AI mends only with an enemy near and keeps its reserve). Smoke test: the breached city made the player's shows the button with 12 gold, a press mends it and the breach line and button disappear (`artifacts/screenshot-masons.png`).
+- Status: `npm run check` green (209 logic tests + smoke).
+
 ## 2026-12-14 – A friend's result to beat (v0.94.0)
 - **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.94.0) is ahead of `main` (v0.37.0) – please merge it.
 - Starting state green (207 logic tests + smoke).
