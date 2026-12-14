@@ -2,6 +2,16 @@
 
 Newest entry on top. Format: date – what was done – test status – questions for Vladimír.
 
+## 2026-12-14 – Share result (v0.92.0)
+- **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.92.0) is ahead of `main` (v0.37.0) – please merge it.
+- Starting state green (205 logic tests + smoke).
+- Phase 38 was done, so a new Phase 39 (sharing), own improvement. The daily challenge is "the same map for everyone today", but there was no way to tell a friend how you did except retyping the numbers. Now a finished game gives a short Wordle-style text. Plain text through the clipboard only – no server, account or tracking.
+- `SHARE` in `rules.js` (`strip` 10, `ahead` 1.25). In `game.js`: `strengthStrip(history, player)` (pure; up to 10 squares evenly picked from the strength history, first and last turn kept; 🟩 when the player's army power is ≥ 1.25× the enemy's, 🟥 the other way round, else 🟨; '' with under 2 turns) and `shareText(state, { today, version })` (pure; null while the game goes on) – title with version and "📅 Daily challenge 13 Dec" (via `dailyOf`) or "map 4242", "🏆 Victory in round 14 (par 20)" / "☠ Defeat in round 14", map size (or 9×7 for a custom one) · factions · difficulty · "no fog", "🏅 points · ⚔ destroyed · 🏰 taken · ✝ lost", the strip. Old games without factions skip them.
+- UI: "📋 Share result" under the score breakdown in the statistics; a press shows the text in a read-only box, selected, and copies it (`navigator.clipboard`); the status line says "Copied – paste it to a friend." or asks to copy it by hand when the browser refuses. The box grows with the text (`field-sizing: content`, measured height in older browsers). Help text updated.
+- No state structure change (`state.version` stays 44), no rule or AI change, nothing new in localStorage.
+- Tests: +1 logic (strip thresholds both ways, empty / one-turn / junk history, 37 turns squeezed to 10 squares keeping both ends; no text while playing, exact won-game text, lost game without fog, factions or stats, custom map size with 0 points, a daily challenge named while recognised and the map number when too old or without a day, purity). Smoke test: after the played-out game the box is hidden until the button is pressed, then shows exactly `shareText` selected with a status line (`artifacts/screenshot-share.png`, `artifacts/screenshot-share-mobile.png`).
+- Status: `npm run check` green (206 logic tests + smoke).
+
 ## 2026-12-14 – Challenge week and daily streak (v0.91.0)
 - **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.91.0) is ahead of `main` (v0.37.0) – please merge it.
 - Starting state green (204 logic tests + smoke).

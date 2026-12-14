@@ -211,5 +211,8 @@ Check off `[x]` when done. Add new ideas to the end of the relevant phase or to 
 - [x] Daily challenge (📅): a button at the top of the new game dialog starts the day's own game – map number, size, faction and difficulty picked from the date alone (fog, events and seasons on), the same for everyone that day; the dialog shows what it is and how you did (won in round N, best score), the side panel marks the game (recognised by its game key up to 7 days later, nothing stored), the dialog's saved choices stay untouched
 - [x] Challenge week and daily streak (🔥): under the daily button the last 7 days' challenges as day buttons marked 🏆 won, ✗ played but not won, · open (tooltip with the settings and result); a press starts that day's challenge, so a missed day can still be played; the streak line counts the days in a row whose challenge was won (from yesterday while today's is open) with the best run of the last year – all worked out from the career kept in the browser, nothing new stored
 
+## Phase 39 – sharing (own improvements)
+- [x] Share result (📋): under the score of a finished game a button puts a few lines of text to paste to a friend – the day's challenge (or the map number, so they can play the same game), victory or defeat with the round and par, map size, factions, difficulty, fog, points, units destroyed / cities taken / units lost, and a strip of up to 10 squares for how the strength of the armies went (🟩 ahead, 🟨 even, 🟥 behind); copied to the clipboard when the browser allows, else shown selected to copy by hand; nothing is sent anywhere
+
 ## Ideas (unordered)
 - Diplomacy with multiple AIs

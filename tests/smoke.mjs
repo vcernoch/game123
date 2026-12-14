@@ -919,6 +919,28 @@ try {
     || JSON.stringify(career.lines) !== JSON.stringify(career.expected) || !career.lines[0].startsWith('1 game finished')) {
     throw new Error(`career: ${JSON.stringify(career)}`);
   }
+  // share result: the button under the score puts the game's share text under it, selected (copied when allowed)
+  if (await page.locator('#share-text').isVisible()) throw new Error('share text shown before the button is pressed');
+  await page.click('#share-btn');
+  await page.waitForFunction(() => document.getElementById('share-status')?.textContent);
+  const shared = await page.evaluate(async () => {
+    const g = await import('./src/game.js');
+    const { GAME_VERSION } = await import('./src/version.js');
+    const box = document.getElementById('share-text');
+    return {
+      value: box.value,
+      expected: g.shareText(window.__game.getState(), { today: g.dailyDay(), version: GAME_VERSION }),
+      visible: !box.hidden && box.offsetHeight > 0,
+      selected: box.selectionEnd - box.selectionStart === box.value.length,
+      status: document.getElementById('share-status').textContent,
+    };
+  });
+  if (!shared.value || shared.value !== shared.expected || !shared.visible || !shared.selected
+    || !/^Hex Realm v[\d.]+ – map 7\n🏆 Victory in round \d+/.test(shared.value) || !/[🟩🟨🟥]{2,}$/u.test(shared.value) || !/paste|Copy/.test(shared.status)) {
+    throw new Error(`share result: ${JSON.stringify(shared)}`);
+  }
+  await page.evaluate(() => document.querySelector('#stats .share').scrollIntoView({ block: 'center' }));
+  await page.screenshot({ path: 'artifacts/screenshot-share.png' });
   await page.evaluate(() => document.querySelector('#stats .medals').scrollIntoView({ block: 'center' }));
   await page.screenshot({ path: 'artifacts/screenshot-medals.png' });
   await page.screenshot({ path: 'artifacts/screenshot-end.png', fullPage: true });
@@ -932,6 +954,8 @@ try {
   await page.screenshot({ path: 'artifacts/screenshot-mobile.png', fullPage: true });
   await page.evaluate(() => document.querySelector('#stats .medals').scrollIntoView({ block: 'center' }));
   await page.screenshot({ path: 'artifacts/screenshot-medals-mobile.png' });
+  await page.evaluate(() => document.querySelector('#stats .share').scrollIntoView({ block: 'center' }));
+  await page.screenshot({ path: 'artifacts/screenshot-share-mobile.png' });
 
   // "Same map again" on the game-over banner restarts the same map with the same settings
   // (looted ruins, pillaged resources, built roads, felled forests, planted saplings, farms, stockades and beacons are the only changes a game makes to its map – undo them before comparing)

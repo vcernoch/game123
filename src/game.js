@@ -4,7 +4,7 @@ import { generateMap, hasRiverEdge } from './map.js';
 import {
   TERRAIN, UNIT_TYPES, PLAYERS, ECONOMY, VISION, DIFFICULTY, BUILDINGS, BUILDING_EFFECTS, RANKS, XP, ROAD_COST, RIVER, FLANK, HIGH_GROUND, CHARGE, SKIRMISH, PURSUIT, INSPIRE,
   FACTIONS, NO_FACTION, MAP_SIZES, HAPPENINGS, FORTIFY, TERRITORY, RESOURCES,
-  UPGRADES, UPGRADE, DISBAND, SIGHTINGS, RUINS, EXPLORE, PILLAGE, SACK, BOUNTY, REPAIR, ROADWORK, TIMBER, PLANTING, FARMS, SENTRY, VOLLEY, FORCED_MARCH, ANIM_SPEEDS, HEROES, MILESTONES, ADVISOR, COMBAT, GROWTH, TRADE, UNREST, FOCUS, LEVY, PERKS, SEASONS, LEDGER, OUTLOOK, EXPOSURE, HEAL_FORECAST, REST_SPOT, SIEGE, BREACH, STOCKADE, BEACON, OVERWATCH, COVER, STRIKES, SAVE_SLOTS, TURN_HISTORY, PINS, CITY_LIST, MAP_KEY, SCORE, RECORDS, MEDALS, CAREER, DAILY,
+  UPGRADES, UPGRADE, DISBAND, SIGHTINGS, RUINS, EXPLORE, PILLAGE, SACK, BOUNTY, REPAIR, ROADWORK, TIMBER, PLANTING, FARMS, SENTRY, VOLLEY, FORCED_MARCH, ANIM_SPEEDS, HEROES, MILESTONES, ADVISOR, COMBAT, GROWTH, TRADE, UNREST, FOCUS, LEVY, PERKS, SEASONS, LEDGER, OUTLOOK, EXPOSURE, HEAL_FORECAST, REST_SPOT, SIEGE, BREACH, STOCKADE, BEACON, OVERWATCH, COVER, STRIKES, SAVE_SLOTS, TURN_HISTORY, PINS, CITY_LIST, MAP_KEY, SCORE, RECORDS, MEDALS, CAREER, DAILY, SHARE,
 } from './rules.js';
 import { createRng } from './rng.js';
 
@@ -6196,4 +6196,52 @@ export function dailyStreakText(streak) {
   if (!streak.current) return `Best daily streak: ${days(streak.best)}. Win today's to start a new one.`;
   const tail = streak.best > streak.current ? ` (best ${streak.best})` : '';
   return `🔥 Daily streak: ${days(streak.current)} won in a row${tail}.`;
+}
+
+// ---------- sharing a result ----------
+// A finished game as a few lines of plain text the player can paste to a friend: which game it was (the
+// day's challenge or the map number, so they can play the same one), the result, score and a strip of
+// coloured squares telling how the strength of the armies went. Nothing leaves the browser by itself.
+
+// One square per stretch of the game: 🟩 ahead, 🟨 even, 🟥 behind (army power of `player` vs the other side).
+// At most SHARE.strip squares, evenly picked from the history with the last turn always included. Pure.
+export function strengthStrip(history, player = 0) {
+  const h = Array.isArray(history) ? history.filter((e) => e && Array.isArray(e.power)) : [];
+  if (h.length < 2) return '';
+  const n = Math.min(SHARE.strip, h.length);
+  let out = '';
+  for (let i = 0; i < n; i++) {
+    const e = h[Math.round((i * (h.length - 1)) / (n - 1))];
+    const own = Math.max(0, Number(e.power[player]) || 0);
+    const foe = Math.max(0, Number(e.power[1 - player]) || 0);
+    if (own > 0 && own >= foe * SHARE.ahead) out += '🟩';
+    else if (foe > 0 && foe >= own * SHARE.ahead) out += '🟥';
+    else out += '🟨';
+  }
+  return out;
+}
+
+// The share text of a finished game for the player (null while it goes on). `today` ("YYYY-MM-DD") lets a
+// day's challenge be named as such; `version` is the game version. Pure.
+export function shareText(state, { today = null, version = '' } = {}) {
+  const score = gameScore(state, 0);
+  if (!score) return null;
+  const st = state.stats || emptyStats();
+  const n = (arr) => (Array.isArray(arr) && Number.isInteger(arr[0]) ? arr[0] : 0);
+  const day = today ? dailyOf(state, today) : null;
+  const title = `Hex Realm${version ? ` v${version}` : ''} – ${day ? `📅 Daily challenge ${dailyDate(day)}` : `map ${state.seed}`}`;
+  const id = sizeId(state);
+  const faction = (f) => (FACTIONS[f] ? FACTIONS[f].name : null);
+  const sides = Array.isArray(state.factions) && faction(state.factions[0])
+    ? `${faction(state.factions[0])}${faction(state.factions[1]) ? ` vs ${faction(state.factions[1])}` : ''}` : null;
+  const settings = [
+    id ? `${MAP_SIZES[id].name} map` : `${state.cols}×${state.rows} map`,
+    sides,
+    DIFFICULTY[state.difficulty] ? DIFFICULTY[state.difficulty].name : DIFFICULTY.normal.name,
+    state.fog === false ? 'no fog' : null,
+  ].filter(Boolean).join(' · ');
+  const result = score.won ? `🏆 Victory in round ${state.turn} (par ${score.par})` : `☠ Defeat in round ${state.turn}`;
+  const tally = [`🏅 ${score.total} point${score.total === 1 ? '' : 's'}`, `⚔ ${n(st.kills)} destroyed`,
+    `🏰 ${n(st.captures)} taken`, `✝ ${n(st.losses)} lost`].join(' · ');
+  return [title, result, settings, tally, strengthStrip(state.history, 0)].filter(Boolean).join('\n');
 }

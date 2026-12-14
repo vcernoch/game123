@@ -288,6 +288,10 @@ export const CAREER = { keep: 200, streakBanner: 2 };
 // streakDays: how far back the daily win streak is counted.
 export const DAILY = { sizes: ['small', 'medium', 'medium', 'large'], difficulties: ['normal', 'normal', 'hard'], days: 7, streakDays: 366 };
 
+// Sharing a finished game as text: the army strength over the game as a strip of at most `strip` squares –
+// green when the player's army was at least `ahead` times the enemy's, red when the enemy's was, else yellow.
+export const SHARE = { strip: 10, ahead: 1.25 };
+
 // Minimap (phone, zoomed map): width in CSS pixels and how much a tile in the fog is darkened (0–1).
 export const MINIMAP = { width: 150, fogDim: 0.45 };
 

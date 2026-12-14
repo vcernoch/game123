@@ -15,7 +15,7 @@ import {
   gameScore, scoreLines, recordEntry, cleanRecords, addRecord, recordText, recordBannerText, gameKey,
   addMedals, cleanMedals, medalRows, medalSummary, medalBannerText, addCareer, cleanCareer, careerEntry, careerSummary, careerLines, careerBannerText,
   dailyDay, dailyChallenge, dailyOf, dailyDate, dailyText, dailyResult, dailyResultText,
-  dailyWeek, dailyWeekTip, dailyStreak, dailyStreakText,
+  dailyWeek, dailyWeekTip, dailyStreak, dailyStreakText, shareText,
 } from './game.js';
 import { createAnimator } from './anim.js';
 import { decideTap } from './input.js';
@@ -1284,7 +1284,31 @@ function scoreHtml() {
   const score = gameScore(state, 0);
   if (!score) return '';
   return `<h4>🏅 Score</h4><p class="score-total"><b>${score.total}</b> point${score.total === 1 ? '' : 's'}</p>`
-    + `<ul class="score-lines">${scoreLines(score).map((l) => `<li>${esc(l)}</li>`).join('')}</ul>`;
+    + `<ul class="score-lines">${scoreLines(score).map((l) => `<li>${esc(l)}</li>`).join('')}</ul>`
+    + '<div class="share"><button id="share-btn" type="button" title="Copy a short summary of this game to paste to a friend">📋 Share result</button>'
+    + '<span id="share-status" class="hint" role="status"></span>'
+    + '<textarea id="share-text" readonly hidden aria-label="Result to share"></textarea></div>';
+}
+
+// Puts the share text of the finished game under the button, selected, and copies it to the clipboard when
+// the browser allows; otherwise the player copies it by hand.
+async function shareResult() {
+  const text = shareText(state, { today: dailyDay(), version: GAME_VERSION });
+  if (!text) return;
+  const box = $('share-text');
+  box.value = text;
+  box.hidden = false;
+  // tall enough for every line (CSS field-sizing grows it with the text; older browsers get a measured height)
+  if (!CSS.supports('field-sizing', 'content')) {
+    box.style.height = 'auto';
+    box.style.height = `${box.scrollHeight + 2}px`;
+  }
+  box.focus();
+  box.select();
+  let copied = false;
+  try { await navigator.clipboard.writeText(text); copied = true; } catch { /* no clipboard access */ }
+  const status = $('share-status');
+  if (status) status.textContent = copied ? 'Copied – paste it to a friend.' : 'Copy the text below and send it to a friend.';
 }
 
 // The records list as HTML for the statistics panel ('' when there are none); this game's entry is marked.
@@ -1953,6 +1977,7 @@ $('banner-new').addEventListener('click', () => newGame());
 $('banner-again').addEventListener('click', () => { if (!busy()) startNewGame(restartOptions(state)); });
 $('seed-current').addEventListener('click', () => { $('seed-input').value = String(state.seed); });
 $('stats-panel').addEventListener('toggle', () => { statsKey = ''; updateStats(); });
+$('stats').addEventListener('click', (e) => { if (e.target.closest('#share-btn')) shareResult(); });
 $('next-unit').addEventListener('click', selectNextUnit);
 $('army-panel').addEventListener('toggle', () => { armyKey = ''; updateArmy(); });
 $('advisor-panel').addEventListener('toggle', () => {

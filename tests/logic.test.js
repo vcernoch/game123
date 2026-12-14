@@ -53,6 +53,8 @@ import { SIEGE } from '../src/rules.js';
 import { dailyDay, dailyChallenge, dailyKey, dailyOf, dailyDate, dailyText, dailyResult, dailyResultText } from '../src/game.js';
 import { dailyWeekday, dailyStatus, dailyWeek, dailyWeekTip, dailyStreak, dailyStreakText } from '../src/game.js';
 import { DAILY, DIFFICULTY } from '../src/rules.js';
+import { strengthStrip, shareText } from '../src/game.js';
+import { SHARE, SCORE } from '../src/rules.js';
 import { sortieBonus } from '../src/game.js';
 import { scoreAttack } from '../src/ai.js';
 import { siegeGoals, gateSpots, reliefGoals, SIEGE_GOAL, SIEGE_BONUS, SIEGE_DETOUR } from '../src/ai.js';
@@ -10531,4 +10533,59 @@ test('challenge week and daily streak', () => {
   assert.deepEqual(dailyStreak('2028-01-01', [entry('2026-12-13', true)]), { current: 0, best: 0 });
   // every day of the week starts its own recognised game
   for (const row of empty) assert.equal(dailyOf(createGame(dailyChallenge(row.day)), today), row.day);
+});
+
+test('share result', () => {
+  // the strength strip: ahead / even / behind by SHARE.ahead, at most SHARE.strip squares, first and last kept
+  const h = (pairs) => pairs.map(([a, b], i) => ({ turn: i + 1, power: [a, b], cities: [1, 1], gold: [0, 0] }));
+  assert.equal(strengthStrip([]), '');
+  assert.equal(strengthStrip(h([[10, 10]])), '', 'one turn is no story');
+  assert.equal(strengthStrip(null), '');
+  assert.equal(strengthStrip(h([[25, 20], [24, 20], [20, 25], [0, 0], [0, 5], [5, 0]])), '🟩🟨🟥🟨🟥🟩');
+  assert.equal(strengthStrip(h([[25, 20], [20, 25]]), 1), '🟥🟩', 'from the other side');
+  const long = h(Array.from({ length: 37 }, (_, i) => (i < 18 ? [30, 10] : [10, 30])));
+  const strip = strengthStrip(long);
+  assert.equal([...strip].length, SHARE.strip);
+  assert.ok(strip.startsWith('🟩') && strip.endsWith('🟥'));
+  assert.equal(strengthStrip([{ turn: 1 }, ...h([[1, 1], [9, 1]])]), '🟨🟩', 'junk entries skipped');
+
+  // nothing while the game goes on
+  const day = '2026-12-13';
+  const game = createGame({ seed: 4242, size: 'small', difficulty: 'hard', faction: 'horde', aiFaction: 'forest' });
+  assert.equal(shareText(game), null);
+  // a won game: map number, result, settings, tally, strip
+  Object.assign(game, { winner: 0, turn: 14, stats: { kills: [6, 1], losses: [1, 6], captures: [2, 0] },
+    history: h([[10, 10], [14, 10], [20, 9]]) });
+  const before = JSON.stringify(game);
+  const score = gameScore(game, 0);
+  const text = shareText(game, { today: day, version: '1.2.3' });
+  assert.equal(JSON.stringify(game), before, 'pure');
+  assert.equal(text, [
+    'Hex Realm v1.2.3 – map 4242',
+    `🏆 Victory in round 14 (par ${SCORE.par.small})`,
+    'Small map · Horde vs Forest Folk · Hard',
+    `🏅 ${score.total} points · ⚔ 6 destroyed · 🏰 2 taken · ✝ 1 lost`,
+    '🟨🟩🟩',
+  ].join('\n'));
+  // a lost game without fog, no version, a single turn of history and an old game without factions
+  Object.assign(game, { winner: 1, fog: false, history: h([[3, 9]]), factions: [null, null], stats: undefined });
+  assert.equal(shareText(game), [
+    'Hex Realm – map 4242',
+    '☠ Defeat in round 14',
+    'Small map · Hard · no fog',
+    `🏅 ${gameScore(game, 0).total} points · ⚔ 0 destroyed · 🏰 0 taken · ✝ 0 lost`,
+  ].join('\n'));
+  // a custom map size, one point
+  const odd = { ...createGame({ seed: 5, cols: 9, rows: 7 }), winner: 1, turn: 3, stats: { kills: [0, 0], losses: [0, 0], captures: [0, 0] } };
+  odd.cities = odd.cities.map((c) => ({ ...c, owner: c.owner === 0 ? 1 : c.owner }));
+  assert.match(shareText(odd), /^Hex Realm – map 5\n☠ Defeat in round 3\n9×7 map · /);
+  assert.match(shareText(odd), /🏅 0 points/);
+  // a day's challenge is named as such (and only while it is recognised)
+  const daily = createGame(dailyChallenge(day));
+  Object.assign(daily, { winner: 0, turn: 20 });
+  assert.match(shareText(daily, { today: day }), /^Hex Realm – 📅 Daily challenge 13 Dec\n🏆 Victory in round 20/);
+  assert.match(shareText(daily, { today: '2026-12-19' }), /Daily challenge 13 Dec/);
+  assert.match(shareText(daily, { today: '2026-12-20' }), new RegExp(`^Hex Realm – map ${daily.seed}`), 'too old: the map number');
+  assert.match(shareText(daily), /– map /, 'no day given');
+  assert.ok(shareText(daily, { today: day }).includes(dailyText(day).split(' · ')[0]), 'map size named');
 });
