@@ -144,6 +144,16 @@ fieldset .seed-row + small { margin-left: 0; }
 .daily-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 0 0 10px; padding: 8px 10px; border: 1px solid #6b5a2a; border-radius: 8px; background: rgba(212, 175, 55, 0.08); }
 .daily-row button { flex: none; }
 .daily-row small { flex: 1 1 180px; min-width: 0; color: var(--muted, #aab); }
+.daily-week { display: flex; gap: 4px; flex: 1 1 100%; min-width: 0; }
+.daily-row .daily-day { flex: 1 1 0; min-width: 0; padding: 4px 0; display: flex; flex-direction: column; align-items: center; gap: 1px; line-height: 1.15; font-size: 12px; border-radius: 6px; border: 1px solid #3c434f; background: #1b1f26; color: var(--text); }
+.daily-day b { font-size: 14px; }
+.daily-day .mark { font-size: 12px; min-height: 15px; }
+.daily-day.won { border-color: #b8962e; background: rgba(212, 175, 55, 0.18); }
+.daily-day.lost { border-color: #7a3c3c; }
+.daily-day.open .mark { color: #778; }
+.daily-day.today { outline: 2px solid #d4af37; outline-offset: 1px; }
+.daily-row small.daily-streak { flex: 1 1 100%; }
+.daily-row small.daily-streak:empty { display: none; }
 .dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 12px; }
 .dialog-actions button[value="load"] { order: -1; margin-right: auto; }
 @media (max-width: 760px) {

@@ -6134,3 +6134,66 @@ export function dailyResultText(result) {
   if (result.best !== null) parts.push(`best score ${result.best}`);
   return `${parts.join(' · ')}.`;
 }
+
+// ---------- challenge week and daily streak ----------
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+// "Sun" for "2026-12-13" ('' for a malformed day).
+export function dailyWeekday(day) {
+  if (!dailyChallenge(day)) return '';
+  const m = DAY_RE.exec(day);
+  return WEEKDAYS[new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]))).getUTCDay()];
+}
+
+// 'won' | 'lost' (finished but never won) | 'open' (not finished yet) – how a day's result is marked.
+export function dailyStatus(result) {
+  if (!result || !result.played) return 'open';
+  return result.won ? 'won' : 'lost';
+}
+
+// The last DAILY.days challenges up to `today`, oldest first (today last), with how the player did in each. Pure.
+// → [{ day, date, weekday, text, result, status, today }]; [] for a malformed day.
+export function dailyWeek(today, records, career) {
+  if (!dailyChallenge(today)) return [];
+  const rows = [];
+  for (let back = DAILY.days - 1; back >= 0; back--) {
+    const day = dayBefore(today, back);
+    const result = dailyResult(day, records, career);
+    rows.push({ day, date: dailyDate(day), weekday: dailyWeekday(day), text: dailyText(day), result,
+      status: dailyStatus(result), today: back === 0 });
+  }
+  return rows;
+}
+
+// The tooltip / label of one day of the challenge week.
+export function dailyWeekTip(row) {
+  if (!row) return '';
+  const res = row.result && row.result.played ? dailyResultText(row.result) : 'Not played yet.';
+  return `${row.today ? 'Today' : `${row.weekday} ${row.date}`}: ${row.text}. ${res}`;
+}
+
+// Days in a row whose challenge the player has won (whenever it was played), counted back from today –
+// or from yesterday while today's is still open – and the longest such run in the last DAILY.streakDays days. Pure.
+// → { current, best }
+export function dailyStreak(today, career) {
+  if (!dailyChallenge(today)) return { current: 0, best: 0 };
+  const won = new Set(cleanCareer(career).filter((e) => e.won).map((e) => e.game));
+  if (!won.size) return { current: 0, best: 0 };
+  const wins = [];
+  for (let back = 0; back < DAILY.streakDays; back++) wins.push(won.has(dailyKey(dayBefore(today, back))));
+  let current = 0;
+  for (let i = wins[0] ? 0 : 1; i < wins.length && wins[i]; i++) current++;
+  let best = 0;
+  let run = 0;
+  for (const w of wins) { run = w ? run + 1 : 0; best = Math.max(best, run); }
+  return { current, best };
+}
+
+// "🔥 3 days in a row won (best 5)." – '' while no daily challenge has been won.
+export function dailyStreakText(streak) {
+  if (!streak || !streak.best) return '';
+  const days = (n) => `${n} ${n === 1 ? 'day' : 'days'}`;
+  if (!streak.current) return `Best daily streak: ${days(streak.best)}. Win today's to start a new one.`;
+  const tail = streak.best > streak.current ? ` (best ${streak.best})` : '';
+  return `🔥 Daily streak: ${days(streak.current)} won in a row${tail}.`;
+}

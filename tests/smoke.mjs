@@ -748,6 +748,42 @@ try {
   const prefsAfter = await page.evaluate(() => JSON.parse(localStorage.getItem('game123-prefs') || '{}'));
   if (prefsAfter.difficulty !== 'hard' || prefsAfter.fog !== false) throw new Error(`daily challenge changed the saved dialog choices: ${JSON.stringify(prefsAfter)}`);
 
+  // challenge week: 7 day buttons, today last and marked; a past day starts that day's challenge
+  await page.click('#new-game');
+  await page.waitForSelector('#new-game-dialog[open]');
+  const weekView = await page.evaluate(async () => {
+    const g = await import('./src/game.js');
+    const rows = g.dailyWeek(g.dailyDay(), [], []);
+    const btns = [...document.querySelectorAll('#daily-week .daily-day')];
+    return { days: btns.map((b) => b.dataset.day), want: rows.map((r) => r.day), tips: btns.map((b) => b.title),
+      wantTips: rows.map((r) => g.dailyWeekTip(r)), today: btns.map((b) => b.classList.contains('today')),
+      open: btns.every((b) => b.classList.contains('open')), overflow: document.documentElement.scrollWidth > window.innerWidth };
+  });
+  if (JSON.stringify(weekView.days) !== JSON.stringify(weekView.want) || JSON.stringify(weekView.tips) !== JSON.stringify(weekView.wantTips)
+    || weekView.today.lastIndexOf(true) !== 6 || weekView.today.indexOf(true) !== 6 || !weekView.open || weekView.overflow) {
+    throw new Error(`challenge week: ${JSON.stringify(weekView)}`);
+  }
+  await page.screenshot({ path: 'artifacts/screenshot-daily-week.png' });
+  await page.setViewportSize({ width: 390, height: 844 });
+  const weekPhone = await page.evaluate(() => {
+    const box = document.getElementById('daily-week').getBoundingClientRect();
+    const row = document.querySelector('.daily-row').getBoundingClientRect();
+    return { fits: box.right <= row.right + 0.5 && box.left >= row.left - 0.5, overflow: document.documentElement.scrollWidth > window.innerWidth };
+  });
+  if (!weekPhone.fits || weekPhone.overflow) throw new Error(`challenge week on a phone: ${JSON.stringify(weekPhone)}`);
+  await page.screenshot({ path: 'artifacts/screenshot-daily-week-mobile.png' });
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.click(`#daily-week .daily-day[data-day="${weekView.want[0]}"]`);
+  const past = await page.evaluate(async (day) => {
+    const g = await import('./src/game.js');
+    const s = window.__game.getState();
+    return { of: g.dailyOf(s, g.dailyDay()), seed: s.seed, want: g.dailyChallenge(day).seed, date: g.dailyDate(day),
+      open: document.getElementById('new-game-dialog').open, hint: document.querySelector('.daily-hint')?.textContent || '' };
+  }, weekView.want[0]);
+  if (past.of !== weekView.want[0] || past.seed !== past.want || past.open || past.hint !== `📅 Daily challenge of ${past.date}`) {
+    throw new Error(`past challenge start: ${JSON.stringify(past)}`);
+  }
+
   // heroes: a unit promoted to Veteran by a kill gets a name, shown in the unit panel and the army list
   await page.evaluate(() => window.__game.newGame(31, { happenings: false, fog: false }));
   await page.evaluate(() => window.__game.nextUnit());

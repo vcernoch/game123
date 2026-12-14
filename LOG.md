@@ -2,6 +2,16 @@
 
 Newest entry on top. Format: date – what was done – test status – questions for Vladimír.
 
+## 2026-12-14 – Challenge week and daily streak (v0.91.0)
+- **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.91.0) is ahead of `main` (v0.37.0) – please merge it.
+- Starting state green (204 logic tests + smoke).
+- Phase 38 (challenges), second own improvement. The daily challenge only showed today: a day you missed was gone from the dialog (though its game was still recognised for 7 days), and nothing rewarded coming back day after day.
+- `DAILY.streakDays` (366) in `rules.js`. In `game.js`: `dailyWeekday`, `dailyStatus(result)` (won / lost / open), `dailyWeek(today, records, career)` (pure; the last `DAILY.days` challenges oldest first, today last, each with its `dailyResult`), `dailyWeekTip`, `dailyStreak(today, career)` → `{ current, best }` (days in a row whose challenge was won – whenever it was played, so a missed day won later fills the gap – counted from yesterday while today's is still open; best run within the last 366 days), `dailyStreakText`.
+- UI: under the daily button a row of 7 day buttons (weekday, day number, 🏆 / ✗ / ·; today outlined in gold) – a press starts that day's challenge (only days the week offers); a "🔥 Daily streak: 3 days won in a row (best 5)." line when there is one. The side panel already names a past day's challenge ("📅 Daily challenge of 8 Dec"). Help text updated. `package-lock.json` version brought in line (it had stayed at 0.89.0).
+- No state structure change (`state.version` stays 44), no rule or AI change, nothing new in localStorage.
+- Tests: +1 logic (weekdays incl. leap day, malformed days, 7 days oldest first across a year end, statuses and tooltips from career/records, an unrelated game counts for no day, streak from yesterday, extended by today's win, a gap filled later, broken after two quiet days with the best kept, losses only, junk, wins older than the window, every day starts its recognised game). Smoke test: the dialog shows the 7 day buttons matching `dailyWeek` with today last, fits a 390 px phone without sideways scroll, a press on the oldest day starts that day's challenge and the side panel names it (`artifacts/screenshot-daily-week.png`, `artifacts/screenshot-daily-week-mobile.png`).
+- Status: `npm run check` green (205 logic tests + smoke).
+
 ## 2026-12-13 – Daily challenge (v0.90.0)
 - **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.90.0) is ahead of `main` (v0.37.0) – please merge it.
 - Starting state green (203 logic tests + smoke).

@@ -15,6 +15,7 @@ import {
   gameScore, scoreLines, recordEntry, cleanRecords, addRecord, recordText, recordBannerText, gameKey,
   addMedals, cleanMedals, medalRows, medalSummary, medalBannerText, addCareer, cleanCareer, careerEntry, careerSummary, careerLines, careerBannerText,
   dailyDay, dailyChallenge, dailyOf, dailyDate, dailyText, dailyResult, dailyResultText,
+  dailyWeek, dailyWeekTip, dailyStreak, dailyStreakText,
 } from './game.js';
 import { createAnimator } from './anim.js';
 import { decideTap } from './input.js';
@@ -1689,8 +1690,37 @@ function newGame({ firstVisit = false } = {}) {
   form.elements.seed.value = '';
   $('seed-current').textContent = `This map: ${state.seed}`;
   const today = dailyDay();
-  $('daily-info').textContent = `${dailyDate(today)}: ${dailyText(today)}. ${dailyResultText(dailyResult(today, readRecords(), readCareer()))}`;
+  const records = readRecords();
+  const career = readCareer();
+  $('daily-info').textContent = `${dailyDate(today)}: ${dailyText(today)}. ${dailyResultText(dailyResult(today, records, career))}`;
+  showDailyWeek(dailyWeek(today, records, career));
+  $('daily-streak').textContent = dailyStreakText(dailyStreak(today, career));
   dlg.showModal();
+}
+
+// The challenge week: one button per day (oldest first) marked won / lost / open; a press starts that day's game.
+const DAILY_MARKS = { won: '🏆', lost: '✗', open: '·' };
+function showDailyWeek(rows) {
+  const box = $('daily-week');
+  box.replaceChildren();
+  for (const row of rows) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = `daily-day ${row.status}${row.today ? ' today' : ''}`;
+    b.dataset.day = row.day;
+    b.title = dailyWeekTip(row);
+    b.setAttribute('aria-label', b.title);
+    const wd = document.createElement('span');
+    wd.textContent = row.today ? 'Today' : row.weekday;
+    const num = document.createElement('b');
+    num.textContent = row.date.split(' ')[0];
+    const mark = document.createElement('span');
+    mark.className = 'mark';
+    mark.textContent = DAILY_MARKS[row.status];
+    b.append(wd, num, mark);
+    b.addEventListener('click', () => $('new-game-dialog').close(`daily:${row.day}`));
+    box.append(b);
+  }
 }
 
 function startNewGame(options) {
@@ -1725,7 +1755,14 @@ $('new-game-dialog').addEventListener('close', () => {
 // Today's challenge: the day's own map and settings (the dialog's choices and saved preferences are left alone).
 $('daily-start').addEventListener('click', () => $('new-game-dialog').close('daily'));
 $('new-game-dialog').addEventListener('close', () => {
-  if ($('new-game-dialog').returnValue === 'daily') startNewGame(dailyChallenge(dailyDay()));
+  const value = $('new-game-dialog').returnValue;
+  if (value === 'daily') startNewGame(dailyChallenge(dailyDay()));
+  // a day of the challenge week (only days the week offers, never a typed-in one)
+  else if (value.startsWith('daily:')) {
+    const day = value.slice(6);
+    const week = dailyWeek(dailyDay(), [], []).map((r) => r.day);
+    if (week.includes(day)) startNewGame(dailyChallenge(day));
+  }
 });
 // "Load from file" in the new game dialog (it doubles as the main menu)
 $('new-game-dialog').addEventListener('close', () => {

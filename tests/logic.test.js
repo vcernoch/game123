@@ -51,6 +51,7 @@ import { distance, key, neighbors, DIRS } from '../src/hex.js';
 import { encirclers, cityEncircled, siegeGaps, siegeTurns, starveIn, siegeText, starveCities, siegePlan, siegePlanText, gateSpots as gateSpotsG, turnHeal as turnHealS, healForecast as healForecastS, healText as healTextS } from '../src/game.js';
 import { SIEGE } from '../src/rules.js';
 import { dailyDay, dailyChallenge, dailyKey, dailyOf, dailyDate, dailyText, dailyResult, dailyResultText } from '../src/game.js';
+import { dailyWeekday, dailyStatus, dailyWeek, dailyWeekTip, dailyStreak, dailyStreakText } from '../src/game.js';
 import { DAILY, DIFFICULTY } from '../src/rules.js';
 import { sortieBonus } from '../src/game.js';
 import { scoreAttack } from '../src/ai.js';
@@ -10469,4 +10470,65 @@ test('daily challenge', () => {
   assert.equal(dailyResultText(r2), '🏆 Won in round 17 · best score 1180.');
   assert.equal(dailyResult('2026-12-14', [rec(1180, true, 17)], [lost]).played, 0, 'another day is not this one');
   assert.deepEqual(dailyResult(day, 'junk', { bad: 1 }), none);
+});
+
+test('challenge week and daily streak', () => {
+  const today = '2026-12-14';
+  assert.equal(dailyWeekday(today), 'Mon');
+  assert.equal(dailyWeekday('2026-12-13'), 'Sun');
+  assert.equal(dailyWeekday('2028-02-29'), 'Tue');
+  assert.equal(dailyWeekday('2027-02-29'), '');
+  assert.deepEqual(dailyWeek('nonsense', [], []), []);
+  assert.deepEqual(dailyStreak('nonsense', []), { current: 0, best: 0 });
+  // an empty week: 7 days, oldest first, today last, each the day's own challenge
+  const empty = dailyWeek(today, [], []);
+  assert.equal(empty.length, DAILY.days);
+  assert.deepEqual(empty.map((r) => r.day), ['2026-12-08', '2026-12-09', '2026-12-10', '2026-12-11', '2026-12-12', '2026-12-13', '2026-12-14']);
+  assert.deepEqual(empty.map((r) => r.weekday), ['Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun', 'Mon']);
+  assert.deepEqual(empty.map((r) => r.today), [false, false, false, false, false, false, true]);
+  assert.ok(empty.every((r) => r.status === 'open' && r.text === dailyText(r.day) && r.date === dailyDate(r.day)));
+  assert.equal(dailyWeekTip(empty[6]), `Today: ${dailyText(today)}. Not played yet.`);
+  assert.equal(dailyWeekTip(empty[0]), `Tue 8 Dec: ${dailyText('2026-12-08')}. Not played yet.`);
+  assert.equal(dailyWeekTip(null), '');
+  // across a year end
+  assert.deepEqual(dailyWeek('2027-01-02', [], []).map((r) => r.day).slice(0, 3), ['2026-12-27', '2026-12-28', '2026-12-29']);
+  // results: a career entry per day's challenge
+  const entry = (day, won, turn = 20) => {
+    const o = dailyChallenge(day);
+    return { game: dailyKey(day), won, difficulty: o.difficulty, size: o.size, turn, kills: 3, losses: 1, when: `${day}T12:00:00.000Z` };
+  };
+  const career = [entry('2026-12-09', true), entry('2026-12-10', false), entry('2026-12-12', true, 15), entry('2026-12-13', true),
+    { ...entry('2026-12-11', true), game: gameKey(createGame({ seed: 7 })) }];
+  const o12 = dailyChallenge('2026-12-12');
+  const records = [{ game: dailyKey('2026-12-12'), score: 900, won: true, turn: 15, seed: o12.seed, difficulty: o12.difficulty,
+    size: o12.size, faction: o12.faction, fog: true, when: '2026-12-12T12:00:00.000Z', gameVersion: '' }];
+  const week = dailyWeek(today, records, career);
+  assert.deepEqual(week.map((r) => r.status), ['open', 'won', 'lost', 'open', 'won', 'won', 'open'], 'an unrelated game counts for no day');
+  assert.deepEqual(week[4].result, { played: 1, won: true, best: 900, bestTurn: 15 });
+  assert.equal(dailyWeekTip(week[4]), `Sat 12 Dec: ${dailyText('2026-12-12')}. 🏆 Won in round 15 · best score 900.`);
+  assert.equal(dailyWeekTip(week[2]), `Thu 10 Dec: ${dailyText('2026-12-10')}. Not won yet.`);
+  assert.equal(dailyStatus(null), 'open');
+  // streak: today open → counted from yesterday (12th, 13th); the 11th breaks it, the 9th alone is 1
+  assert.deepEqual(dailyStreak(today, career), { current: 2, best: 2 });
+  assert.equal(dailyStreakText({ current: 2, best: 2 }), '🔥 Daily streak: 2 days won in a row.');
+  // winning today extends it
+  const withToday = addCareer(career, entry(today, true)).list;
+  assert.deepEqual(dailyStreak(today, withToday), { current: 3, best: 3 });
+  assert.equal(dailyWeek(today, [], withToday)[6].status, 'won');
+  // a missed day played later fills the gap (the 11th won late), losing today's doesn't break it while yesterday holds
+  const filled = addCareer(withToday, { ...entry('2026-12-11', true), when: '2026-12-14T15:00:00.000Z' }).list;
+  assert.deepEqual(dailyStreak(today, filled), { current: 4, best: 4 }, '11–14; the 10th was lost');
+  // two days later with nothing new: the streak is gone, the best stays
+  assert.deepEqual(dailyStreak('2026-12-16', withToday), { current: 0, best: 3 });
+  assert.equal(dailyStreakText({ current: 0, best: 3 }), 'Best daily streak: 3 days. Win today\'s to start a new one.');
+  assert.equal(dailyStreakText({ current: 1, best: 4 }), '🔥 Daily streak: 1 day won in a row (best 4).');
+  assert.equal(dailyStreakText({ current: 0, best: 0 }), '');
+  assert.equal(dailyStreakText(null), '');
+  // a lost day only: no streak; junk career
+  assert.deepEqual(dailyStreak(today, [entry('2026-12-13', false)]), { current: 0, best: 0 });
+  assert.deepEqual(dailyStreak(today, 'junk'), { current: 0, best: 0 });
+  // wins older than the counted window are ignored
+  assert.deepEqual(dailyStreak('2028-01-01', [entry('2026-12-13', true)]), { current: 0, best: 0 });
+  // every day of the week starts its own recognised game
+  for (const row of empty) assert.equal(dailyOf(createGame(dailyChallenge(row.day)), today), row.day);
 });
