@@ -213,6 +213,7 @@ Check off `[x]` when done. Add new ideas to the end of the relevant phase or to 
 
 ## Phase 39 – sharing (own improvements)
 - [x] Share result (📋): under the score of a finished game a button puts a few lines of text to paste to a friend – the day's challenge (or the map number, so they can play the same game), victory or defeat with the round and par, map size, factions, difficulty, fog, points, units destroyed / cities taken / units lost, and a strip of up to 10 squares for how the strength of the armies went (🟩 ahead, 🟨 even, 🟥 behind); copied to the clipboard when the browser allows, else shown selected to copy by hand; nothing is sent anywhere
+- [x] Challenge codes (🎯): a short typo-checked code ("HEX-4242-shfh7x") holds a whole game – map number, size, both factions, difficulty, fog / events / seasons; the shared result carries it (as a `#play=` link when the page is on the web); pasting a code, a link or a friend's whole shared text into the map number field shows their game with "▶ Play this game" (Start game plays it too), a link opens the dialog with it ready; the dialog shows the current game's code; the dialog's choices and saved preferences stay untouched
 
 ## Ideas (unordered)
 - Diplomacy with multiple AIs

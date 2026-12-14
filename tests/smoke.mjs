@@ -784,6 +784,48 @@ try {
     throw new Error(`past challenge start: ${JSON.stringify(past)}`);
   }
 
+  // challenge codes: the dialog shows this game's code; a friend's pasted share text shows their game and plays it
+  await page.click('#new-game');
+  await page.waitForSelector('#new-game-dialog[open]');
+  const friend = await page.evaluate(async () => {
+    const g = await import('./src/game.js');
+    const o = { seed: 4242, size: 'small', faction: 'horde', aiFaction: 'forest', difficulty: 'easy', fog: false, happenings: true, seasons: false };
+    return { o, code: g.challengeCode(o), text: g.challengeText(o), mine: g.challengeCode(g.challengeOf(window.__game.getState())),
+      shown: document.getElementById('challenge-current').textContent, box: document.getElementById('challenge-box').hidden };
+  });
+  if (friend.shown !== `This game's challenge code: ${friend.mine}` || !friend.box) throw new Error(`challenge code in the dialog: ${JSON.stringify(friend)}`);
+  await page.fill('#seed-input', `Hex Realm – map 4242 ☠ Defeat in round 9 🎯 Play the same game: ${friend.code} 🟥🟥`);
+  await page.waitForSelector('#challenge-box:not([hidden])');
+  await page.evaluate(() => document.getElementById('challenge-box').scrollIntoView({ block: 'center' }));
+  const info = await page.textContent('#challenge-info');
+  if (!info.startsWith(friend.text)) throw new Error(`challenge info: ${info}`);
+  await page.screenshot({ path: 'artifacts/screenshot-challenge.png' });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.evaluate(() => document.getElementById('challenge-box').scrollIntoView({ block: 'center' }));
+  if (await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)) throw new Error('challenge box: sideways scroll on a phone');
+  await page.screenshot({ path: 'artifacts/screenshot-challenge-mobile.png' });
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.click('#challenge-start');
+  await page.waitForFunction(() => window.__game.getState().seed === 4242, null, { timeout: 2000 }).catch(() => {});
+  const played = await page.evaluate(async (o) => {
+    const g = await import('./src/game.js');
+    const s = window.__game.getState();
+    return { same: g.gameKey(s) === g.gameKey(g.createGame(o)), open: document.getElementById('new-game-dialog').open,
+      prefs: JSON.parse(localStorage.getItem('game123-prefs') || '{}') };
+  }, friend.o);
+  if (!played.same || played.open || played.prefs.difficulty !== 'hard') throw new Error(`challenge start: ${JSON.stringify(played)}`);
+  // a challenge link opens the dialog with the game ready (the address is cleaned); "Start game" plays it
+  const linkCode = await page.evaluate(async () => (await import('./src/game.js')).challengeCode({ seed: 77, size: 'medium', faction: 'forest', aiFaction: 'kingdom', difficulty: 'normal', fog: true, happenings: false, seasons: true }));
+  await page.goto('about:blank'); // a fresh load (a hash-only change of the same address wouldn't reload)
+  await page.goto(`${url}#play=${linkCode}`);
+  await page.waitForSelector('#new-game-dialog[open]');
+  const linked = await page.evaluate(() => ({ value: document.getElementById('seed-input').value, box: document.getElementById('challenge-box').hidden, hash: location.hash }));
+  if (linked.value !== linkCode || linked.box || linked.hash) throw new Error(`challenge link: ${JSON.stringify(linked)}`);
+  await page.click('#start-game');
+  await page.waitForFunction(() => window.__game.getState().seed === 77, null, { timeout: 2000 }).catch(() => {});
+  const fromLink = await page.evaluate(() => { const s = window.__game.getState(); return { seed: s.seed, f: s.factions.join('/'), events: s.happenings, open: document.getElementById('new-game-dialog').open }; });
+  if (fromLink.seed !== 77 || fromLink.f !== 'forest/kingdom' || fromLink.events || fromLink.open) throw new Error(`challenge link start: ${JSON.stringify(fromLink)}`);
+
   // heroes: a unit promoted to Veteran by a kill gets a name, shown in the unit panel and the army list
   await page.evaluate(() => window.__game.newGame(31, { happenings: false, fog: false }));
   await page.evaluate(() => window.__game.nextUnit());
@@ -929,14 +971,14 @@ try {
     const box = document.getElementById('share-text');
     return {
       value: box.value,
-      expected: g.shareText(window.__game.getState(), { today: g.dailyDay(), version: GAME_VERSION }),
+      expected: g.shareText(window.__game.getState(), { today: g.dailyDay(), version: GAME_VERSION, url: location.href.split('#')[0] }),
       visible: !box.hidden && box.offsetHeight > 0,
       selected: box.selectionEnd - box.selectionStart === box.value.length,
       status: document.getElementById('share-status').textContent,
     };
   });
   if (!shared.value || shared.value !== shared.expected || !shared.visible || !shared.selected
-    || !/^Hex Realm v[\d.]+ – map 7\n🏆 Victory in round \d+/.test(shared.value) || !/[🟩🟨🟥]{2,}$/u.test(shared.value) || !/paste|Copy/.test(shared.status)) {
+    || !/^Hex Realm v[\d.]+ – map 7\n🏆 Victory in round \d+/.test(shared.value) || !/[🟩🟨🟥]{2,}$/u.test(shared.value) || !/\n🎯 Play the same game: http:\/\/[^\n]+#play=HEX-7-[a-z]{4}\d[a-z]\n/.test(shared.value) || !/paste|Copy/.test(shared.status)) {
     throw new Error(`share result: ${JSON.stringify(shared)}`);
   }
   await page.evaluate(() => document.querySelector('#stats .share').scrollIntoView({ block: 'center' }));

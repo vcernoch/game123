@@ -16,6 +16,7 @@ import {
   addMedals, cleanMedals, medalRows, medalSummary, medalBannerText, addCareer, cleanCareer, careerEntry, careerSummary, careerLines, careerBannerText,
   dailyDay, dailyChallenge, dailyOf, dailyDate, dailyText, dailyResult, dailyResultText,
   dailyWeek, dailyWeekTip, dailyStreak, dailyStreakText, shareText,
+  challengeOf, challengeCode, parseChallenge, challengeLink, challengeText,
 } from './game.js';
 import { createAnimator } from './anim.js';
 import { decideTap } from './input.js';
@@ -1293,7 +1294,7 @@ function scoreHtml() {
 // Puts the share text of the finished game under the button, selected, and copies it to the clipboard when
 // the browser allows; otherwise the player copies it by hand.
 async function shareResult() {
-  const text = shareText(state, { today: dailyDay(), version: GAME_VERSION });
+  const text = shareText(state, { today: dailyDay(), version: GAME_VERSION, url: pageUrl() });
   if (!text) return;
   const box = $('share-text');
   box.value = text;
@@ -1698,7 +1699,7 @@ function savePrefs(prefs) {
   try { localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)); } catch { /* no storage */ }
 }
 
-function newGame({ firstVisit = false } = {}) {
+function newGame({ firstVisit = false, challenge = null } = {}) {
   if (busy()) return;
   const dlg = $('new-game-dialog');
   const form = dlg.querySelector('form');
@@ -1711,8 +1712,11 @@ function newGame({ firstVisit = false } = {}) {
   form.elements.faction.value = FACTIONS[prefs.faction] ? prefs.faction : 'kingdom';
   form.elements.size.value = MAP_SIZES[prefs.size] ? prefs.size : 'medium';
   $('new-game-warning').hidden = firstVisit || state.winner !== null;
-  form.elements.seed.value = '';
+  form.elements.seed.value = challenge ? challengeCode(challenge) : '';
   $('seed-current').textContent = `This map: ${state.seed}`;
+  const code = challengeCode(challengeOf(state));
+  $('challenge-current').textContent = code ? `This game's challenge code: ${code}` : '';
+  showChallenge();
   const today = dailyDay();
   const records = readRecords();
   const career = readCareer();
@@ -1720,7 +1724,29 @@ function newGame({ firstVisit = false } = {}) {
   showDailyWeek(dailyWeek(today, records, career));
   $('daily-streak').textContent = dailyStreakText(dailyStreak(today, career));
   dlg.showModal();
+  if (challenge) {
+    $('challenge-box').scrollIntoView({ block: 'center' });
+    $('challenge-start').focus();
+  }
 }
+
+// The page's own address when it is on the web (challenge links make sense only then).
+function pageUrl() {
+  return /^https?:$/.test(location.protocol) ? location.href.split('#')[0] : null;
+}
+
+// The map number field takes a number or a friend's challenge code (or their whole shared text / link): a valid
+// code shows what game it is with a button to play it; anything else that isn't a map number is refused.
+function showChallenge() {
+  const input = $('seed-input');
+  const text = input.value.trim();
+  const o = parseChallenge(text);
+  $('challenge-box').hidden = !o;
+  $('challenge-info').textContent = o ? `${challengeText(o)}. Exactly their map and settings – the choices above don't apply.` : '';
+  input.setCustomValidity(o || parseSeed(text).ok ? '' : 'Enter a map number (up to 9 digits) or a challenge code.');
+}
+$('seed-input').addEventListener('input', showChallenge);
+$('challenge-start').addEventListener('click', () => $('new-game-dialog').close('challenge'));
 
 // The challenge week: one button per day (oldest first) marked won / lost / open; a press starts that day's game.
 const DAILY_MARKS = { won: '🏆', lost: '✗', open: '·' };
@@ -1763,8 +1789,13 @@ function startNewGame(options) {
 
 $('new-game-dialog').addEventListener('close', () => {
   const dlg = $('new-game-dialog');
-  if (dlg.returnValue !== 'start') return;
   const form = dlg.querySelector('form');
+  // a friend's challenge: exactly their game; the dialog's choices and saved preferences are left alone
+  if (dlg.returnValue === 'challenge' || dlg.returnValue === 'start') {
+    const challenge = parseChallenge(form.elements.seed.value);
+    if (challenge) { startNewGame(challenge); return; }
+  }
+  if (dlg.returnValue !== 'start') return;
   const options = {
     difficulty: form.elements.difficulty.value,
     fog: form.elements.fog.checked,
@@ -2620,4 +2651,10 @@ updateSightings(state, 0);
 resize();
 draw();
 // first visit (no saved game): the new game dialog acts as the main menu
-if (!hadSave) newGame({ firstVisit: true });
+// a challenge link (…#play=HEX-…) opens the new game dialog with the friend's game ready; the address is cleaned
+// so a reload doesn't ask again
+const linked = parseChallenge(decodeURIComponent(location.hash || ''));
+if (linked) {
+  try { history.replaceState(null, '', location.pathname + location.search); } catch { /* keep the hash */ }
+  newGame({ firstVisit: !hadSave, challenge: linked });
+} else if (!hadSave) newGame({ firstVisit: true });

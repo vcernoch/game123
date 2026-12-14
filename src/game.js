@@ -4,7 +4,7 @@ import { generateMap, hasRiverEdge } from './map.js';
 import {
   TERRAIN, UNIT_TYPES, PLAYERS, ECONOMY, VISION, DIFFICULTY, BUILDINGS, BUILDING_EFFECTS, RANKS, XP, ROAD_COST, RIVER, FLANK, HIGH_GROUND, CHARGE, SKIRMISH, PURSUIT, INSPIRE,
   FACTIONS, NO_FACTION, MAP_SIZES, HAPPENINGS, FORTIFY, TERRITORY, RESOURCES,
-  UPGRADES, UPGRADE, DISBAND, SIGHTINGS, RUINS, EXPLORE, PILLAGE, SACK, BOUNTY, REPAIR, ROADWORK, TIMBER, PLANTING, FARMS, SENTRY, VOLLEY, FORCED_MARCH, ANIM_SPEEDS, HEROES, MILESTONES, ADVISOR, COMBAT, GROWTH, TRADE, UNREST, FOCUS, LEVY, PERKS, SEASONS, LEDGER, OUTLOOK, EXPOSURE, HEAL_FORECAST, REST_SPOT, SIEGE, BREACH, STOCKADE, BEACON, OVERWATCH, COVER, STRIKES, SAVE_SLOTS, TURN_HISTORY, PINS, CITY_LIST, MAP_KEY, SCORE, RECORDS, MEDALS, CAREER, DAILY, SHARE,
+  UPGRADES, UPGRADE, DISBAND, SIGHTINGS, RUINS, EXPLORE, PILLAGE, SACK, BOUNTY, REPAIR, ROADWORK, TIMBER, PLANTING, FARMS, SENTRY, VOLLEY, FORCED_MARCH, ANIM_SPEEDS, HEROES, MILESTONES, ADVISOR, COMBAT, GROWTH, TRADE, UNREST, FOCUS, LEVY, PERKS, SEASONS, LEDGER, OUTLOOK, EXPOSURE, HEAL_FORECAST, REST_SPOT, SIEGE, BREACH, STOCKADE, BEACON, OVERWATCH, COVER, STRIKES, SAVE_SLOTS, TURN_HISTORY, PINS, CITY_LIST, MAP_KEY, SCORE, RECORDS, MEDALS, CAREER, DAILY, SHARE, CHALLENGE,
 } from './rules.js';
 import { createRng } from './rng.js';
 
@@ -6223,7 +6223,7 @@ export function strengthStrip(history, player = 0) {
 
 // The share text of a finished game for the player (null while it goes on). `today` ("YYYY-MM-DD") lets a
 // day's challenge be named as such; `version` is the game version. Pure.
-export function shareText(state, { today = null, version = '' } = {}) {
+export function shareText(state, { today = null, version = '', url = null } = {}) {
   const score = gameScore(state, 0);
   if (!score) return null;
   const st = state.stats || emptyStats();
@@ -6243,5 +6243,86 @@ export function shareText(state, { today = null, version = '' } = {}) {
   const result = score.won ? `🏆 Victory in round ${state.turn} (par ${score.par})` : `☠ Defeat in round ${state.turn}`;
   const tally = [`🏅 ${score.total} point${score.total === 1 ? '' : 's'}`, `⚔ ${n(st.kills)} destroyed`,
     `🏰 ${n(st.captures)} taken`, `✝ ${n(st.losses)} lost`].join(' · ');
-  return [title, result, settings, tally, strengthStrip(state.history, 0)].filter(Boolean).join('\n');
+  const code = challengeCode(challengeOf(state));
+  const play = code ? `🎯 Play the same game: ${challengeLink(code, url) || code}` : null;
+  return [title, result, settings, tally, play, strengthStrip(state.history, 0)].filter(Boolean).join('\n');
+}
+
+// ---------- challenge codes ----------
+
+const codeLetter = (table, id) => (Object.hasOwn(table, id) ? table[id] : null);
+const codeId = (table, letter) => Object.keys(table).find((id) => table[id] === letter) || null;
+const codeCheck = (body) => String.fromCharCode(97 + (hashText(`hex-realm-code|${body}`) % 26));
+
+// The createGame options that start this very game again from a challenge code, or null when the game can't be
+// told in one (a custom map size, an old game without factions, an odd seed). Pure.
+export function challengeOf(state) {
+  if (!state || !Number.isInteger(state.seed) || state.seed < 0 || state.seed > CHALLENGE.maxSeed) return null;
+  const size = sizeId(state);
+  if (!size || !Array.isArray(state.cities) || state.cities.length !== MAP_SIZES[size].neutralCities + PLAYERS.length) return null;
+  const [faction, aiFaction] = Array.isArray(state.factions) ? state.factions : [];
+  if (!codeLetter(CHALLENGE.factions, faction) || !codeLetter(CHALLENGE.factions, aiFaction)) return null;
+  return {
+    seed: state.seed,
+    size,
+    faction,
+    aiFaction,
+    difficulty: DIFFICULTY[state.difficulty] ? state.difficulty : 'normal',
+    fog: state.fog !== false,
+    happenings: !!state.happenings,
+    seasons: !!state.seasons,
+  };
+}
+
+// "HEX-4242-smhfh7q" for createGame options (null when something can't be coded). Pure.
+export function challengeCode(o) {
+  if (!o || !Number.isInteger(o.seed) || o.seed < 0 || o.seed > CHALLENGE.maxSeed) return null;
+  const letters = [codeLetter(CHALLENGE.sizes, o.size), codeLetter(CHALLENGE.factions, o.faction),
+    codeLetter(CHALLENGE.factions, o.aiFaction), codeLetter(CHALLENGE.difficulties, o.difficulty)];
+  if (letters.includes(null)) return null;
+  const rules = (o.fog !== false ? 1 : 0) + (o.happenings ? 2 : 0) + (o.seasons ? 4 : 0);
+  const body = `${CHALLENGE.prefix}-${o.seed}-${letters.join('')}${rules}`;
+  return `${body}${codeCheck(body)}`;
+}
+
+// The first valid challenge code anywhere in a text (a bare code, a link or a whole pasted share message;
+// any letter case) as createGame options, else null. A code with a wrong check letter is no code. Pure.
+export function parseChallenge(text) {
+  const re = new RegExp(`${CHALLENGE.prefix}-(\\d{1,9})-([a-z]{4}[0-7])([a-z])`, 'gi');
+  for (const m of String(text ?? '').matchAll(re)) {
+    const seed = Number(m[1]);
+    const letters = m[2].toLowerCase();
+    const body = `${CHALLENGE.prefix}-${seed}-${letters}`;
+    if (m[1] !== String(seed) || codeCheck(body) !== m[3].toLowerCase()) continue;
+    const o = {
+      seed,
+      size: codeId(CHALLENGE.sizes, letters[0]),
+      faction: codeId(CHALLENGE.factions, letters[1]),
+      aiFaction: codeId(CHALLENGE.factions, letters[2]),
+      difficulty: codeId(CHALLENGE.difficulties, letters[3]),
+      fog: (Number(letters[4]) & 1) !== 0,
+      happenings: (Number(letters[4]) & 2) !== 0,
+      seasons: (Number(letters[4]) & 4) !== 0,
+    };
+    if (o.size && o.faction && o.aiFaction && o.difficulty && MAP_SIZES[o.size] && FACTIONS[o.faction]
+      && FACTIONS[o.aiFaction] && DIFFICULTY[o.difficulty]) return o;
+  }
+  return null;
+}
+
+// A link to the game page that opens the challenge ("https://…/game123/#play=HEX-…"); null for a page that isn't
+// on the web (a file) or a missing code. Pure.
+export function challengeLink(code, pageUrl) {
+  if (!code || typeof pageUrl !== 'string' || !/^https?:\/\/[^\s#]+/i.test(pageUrl)) return null;
+  return `${pageUrl.split('#')[0]}#${CHALLENGE.hashKey}=${code}`;
+}
+
+// "map 4242 · Small map · Horde vs Forest Folk · Hard · no fog · no events · no seasons" for challenge options.
+export function challengeText(o) {
+  if (!o || !MAP_SIZES[o.size]) return '';
+  return [`map ${o.seed}`, `${MAP_SIZES[o.size].name} map`,
+    `${(FACTIONS[o.faction] || NO_FACTION).name} vs ${(FACTIONS[o.aiFaction] || NO_FACTION).name}`,
+    (DIFFICULTY[o.difficulty] || DIFFICULTY.normal).name,
+    o.fog === false ? 'no fog' : null, o.happenings ? null : 'no events', o.seasons ? null : 'no seasons',
+  ].filter(Boolean).join(' · ');
 }

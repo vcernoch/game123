@@ -154,6 +154,12 @@ fieldset .seed-row + small { margin-left: 0; }
 .daily-day.today { outline: 2px solid #d4af37; outline-offset: 1px; }
 .daily-row small.daily-streak { flex: 1 1 100%; }
 .daily-row small.daily-streak:empty { display: none; }
+.challenge-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 8px 0 0; padding: 8px 10px; border: 1px solid #2f6b5a; border-radius: 8px; background: rgba(55, 212, 160, 0.08); }
+.challenge-row[hidden] { display: none; }
+.challenge-row small { flex: 1 1 180px; min-width: 0; margin: 0; color: var(--muted, #aab); overflow-wrap: anywhere; }
+.challenge-row button { flex: none; }
+fieldset small.challenge-current { display: block; margin: 4px 0 0; overflow-wrap: anywhere; }
+fieldset small.challenge-current:empty { display: none; }
 .dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 12px; }
 .dialog-actions button[value="load"] { order: -1; margin-right: auto; }
 @media (max-width: 760px) {

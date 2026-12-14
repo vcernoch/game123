@@ -292,6 +292,18 @@ export const DAILY = { sizes: ['small', 'medium', 'medium', 'large'], difficulti
 // green when the player's army was at least `ahead` times the enemy's, red when the enemy's was, else yellow.
 export const SHARE = { strip: 10, ahead: 1.25 };
 
+// Challenge code: a whole game's settings in one short, typo-checked code a friend can paste ("HEX-4242-smhfh7q"):
+// prefix, map number, then one letter each for map size, the player's faction, the AI's faction and difficulty,
+// a digit for the rules (fog 1 + events 2 + seasons 4) and a check letter. A page link carries it after `#play=`.
+export const CHALLENGE = {
+  prefix: 'HEX',
+  hashKey: 'play',
+  maxSeed: 999999999,
+  sizes: { small: 's', medium: 'm', large: 'l' },
+  factions: { kingdom: 'k', horde: 'h', forest: 'f' },
+  difficulties: { easy: 'e', normal: 'n', hard: 'h' },
+};
+
 // Minimap (phone, zoomed map): width in CSS pixels and how much a tile in the fog is darkened (0–1).
 export const MINIMAP = { width: 150, fogDim: 0.45 };
 

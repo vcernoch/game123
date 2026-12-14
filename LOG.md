@@ -2,6 +2,17 @@
 
 Newest entry on top. Format: date – what was done – test status – questions for Vladimír.
 
+## 2026-12-14 – Challenge codes (v0.93.0)
+- **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.93.0) is ahead of `main` (v0.37.0) – please merge it.
+- Starting state green (206 logic tests + smoke).
+- Phase 39 (sharing), second own improvement. The shared result named only the map number, but the same number gives a different game with another size, faction, difficulty or rules – a friend had to set five things by hand to really play "the same game". Now one code carries all of it. Works offline, nothing is sent anywhere: the code lives in the text or the link's `#` fragment.
+- `CHALLENGE` in `rules.js` (prefix, hash key, letters for sizes / factions / difficulties). In `game.js`: `challengeOf(state)` (createGame options of this very game, null for a custom size, a game without factions or an odd city count), `challengeCode(options)` → `HEX-<seed>-<size><faction><ai><difficulty><rules digit><check letter>` (FNV check letter catches typos), `parseChallenge(text)` (first valid code anywhere in a text, any case; a bare code, a link or a whole pasted message), `challengeLink(code, pageUrl)` (only http(s) pages), `challengeText(options)`. `shareText` gets a `url` option and a "🎯 Play the same game: <link or code>" line before the strip.
+- UI: the map number field takes a number or a code (validated by hand now instead of `pattern`; letters that are neither are still refused); a valid code shows a "🎯 A friend's challenge" box under the field with what game it is and "▶ Play this game" – Start game plays it too; a page opened with `#play=HEX-…` opens the dialog with the code filled in and the box in view, and cleans the address. The dialog shows "This game's challenge code". Dialog choices and saved preferences are left alone, like the daily challenge. Help text updated.
+- Test change: the exact share text in the "share result" logic test now includes the new challenge line (the expected text grew, nothing was relaxed); the smoke test's expected share text passes the page URL like the game does and checks the link line.
+- No state structure change (`state.version` stays 44), no rule or AI change, nothing new in localStorage.
+- Tests: +1 logic (round trip for every size × faction pair × difficulty × rule set, the same tiles and game key from a code, daily challenge code, links / pasted text / lower case, typos and wrong check letters refused, leading zeros, junk, first valid code wins, games without a code, links only for web pages, texts). Smoke test: the dialog shows the current game's code, a pasted share text shows the friend's box and plays exactly that game without touching the preferences, fits a phone, a `#play=` link opens the dialog ready and Start game plays it (`artifacts/screenshot-challenge.png`, `artifacts/screenshot-challenge-mobile.png`).
+- Status: `npm run check` green (207 logic tests + smoke).
+
 ## 2026-12-14 – Share result (v0.92.0)
 - **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.92.0) is ahead of `main` (v0.37.0) – please merge it.
 - Starting state green (205 logic tests + smoke).

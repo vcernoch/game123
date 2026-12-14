@@ -54,6 +54,8 @@ import { dailyDay, dailyChallenge, dailyKey, dailyOf, dailyDate, dailyText, dail
 import { dailyWeekday, dailyStatus, dailyWeek, dailyWeekTip, dailyStreak, dailyStreakText } from '../src/game.js';
 import { DAILY, DIFFICULTY } from '../src/rules.js';
 import { strengthStrip, shareText } from '../src/game.js';
+import { challengeOf, challengeCode, parseChallenge, challengeLink, challengeText } from '../src/game.js';
+import { CHALLENGE } from '../src/rules.js';
 import { SHARE, SCORE } from '../src/rules.js';
 import { sortieBonus } from '../src/game.js';
 import { scoreAttack } from '../src/ai.js';
@@ -10565,8 +10567,12 @@ test('share result', () => {
     `🏆 Victory in round 14 (par ${SCORE.par.small})`,
     'Small map · Horde vs Forest Folk · Hard',
     `🏅 ${score.total} points · ⚔ 6 destroyed · 🏰 2 taken · ✝ 1 lost`,
+    `🎯 Play the same game: ${challengeCode(challengeOf(game))}`,
     '🟨🟩🟩',
   ].join('\n'));
+  // on a web page the code comes as a link
+  assert.match(shareText(game, { url: 'https://example.org/hex/#x' }),
+    new RegExp(`\n🎯 Play the same game: https://example\\.org/hex/#play=${challengeCode(challengeOf(game))}\n`));
   // a lost game without fog, no version, a single turn of history and an old game without factions
   Object.assign(game, { winner: 1, fog: false, history: h([[3, 9]]), factions: [null, null], stats: undefined });
   assert.equal(shareText(game), [
@@ -10588,4 +10594,68 @@ test('share result', () => {
   assert.match(shareText(daily, { today: '2026-12-20' }), new RegExp(`^Hex Realm – map ${daily.seed}`), 'too old: the map number');
   assert.match(shareText(daily), /– map /, 'no day given');
   assert.ok(shareText(daily, { today: day }).includes(dailyText(day).split(' · ')[0]), 'map size named');
+});
+
+test('challenge codes', () => {
+  const opts = { seed: 4242, size: 'small', difficulty: 'hard', faction: 'horde', aiFaction: 'forest' };
+  const game = createGame(opts);
+  const before = JSON.stringify(game);
+  const o = challengeOf(game);
+  assert.equal(JSON.stringify(game), before, 'pure');
+  assert.deepEqual(o, { ...opts, fog: true, happenings: true, seasons: true });
+  const code = challengeCode(o);
+  assert.match(code, /^HEX-4242-shfh7[a-z]$/);
+  // the code starts exactly the same game, also from a link, a pasted message or in other letter case
+  assert.deepEqual(parseChallenge(code), o);
+  assert.equal(JSON.stringify(createGame(parseChallenge(code))), JSON.stringify(createGame(o)));
+  assert.deepEqual(parseChallenge(`Hex Realm – map 4242\n🎯 Play the same game: https://a.b/#play=${code}\n🟩`), o);
+  assert.deepEqual(parseChallenge(code.toLowerCase()), o);
+  // every size, faction pair, difficulty and rule set round-trips and gives the same game key
+  for (const size of Object.keys(MAP_SIZES)) for (const faction of Object.keys(FACTIONS)) for (const aiFaction of Object.keys(FACTIONS)) {
+    for (const difficulty of Object.keys(DIFFICULTY)) for (let r = 0; r < 8; r++) {
+      const x = { seed: 999999999 - r, size, faction, aiFaction, difficulty, fog: !!(r & 1), happenings: !!(r & 2), seasons: !!(r & 4) };
+      assert.deepEqual(parseChallenge(challengeCode(x)), x);
+    }
+  }
+  for (const seed of [0, 7, 123456789]) {
+    const g = createGame({ seed, size: 'large', fog: false, happenings: false, seasons: true, faction: 'forest' });
+    const back = createGame(parseChallenge(challengeCode(challengeOf(g))));
+    assert.equal(gameKey(back), gameKey(g));
+    assert.deepEqual(back.tiles, g.tiles);
+  }
+  // typos and junk are no code
+  const typo = code.replace('4242', '4243');
+  assert.equal(parseChallenge(typo), null, 'check letter catches a changed number');
+  assert.equal(parseChallenge(code.slice(0, -1) + (code.endsWith('a') ? 'b' : 'a')), null, 'wrong check letter');
+  assert.equal(parseChallenge(code.replace('-4242-', '-04242-')), null, 'leading zero');
+  assert.equal(parseChallenge('HEX-1-zzzz7a'), null);
+  for (const junk of [null, undefined, '', '4242', 42, 'HEX-', 'HEX-1234567890-smkn7a']) assert.equal(parseChallenge(junk), null);
+  // the first valid code in a text wins, an invalid one before it is skipped
+  const other = challengeCode({ ...o, seed: 5 });
+  assert.equal(parseChallenge(`${typo} ${other} ${code}`).seed, 5);
+  // games that can't be told in a code
+  assert.equal(challengeOf(createGame({ seed: 5, cols: 9, rows: 7 })), null, 'custom size');
+  assert.equal(challengeOf({ ...game, factions: [null, null] }), null, 'old game without factions');
+  assert.equal(challengeOf({ ...game, seed: 1e10 }), null);
+  assert.equal(challengeOf({ ...game, cities: game.cities.slice(1) }), null, 'odd city count');
+  assert.equal(challengeOf(null), null);
+  assert.equal(challengeOf({ ...game, difficulty: 'weird' }).difficulty, 'normal');
+  assert.equal(challengeCode(null), null);
+  assert.equal(challengeCode({ ...o, size: 'huge' }), null);
+  assert.equal(challengeCode({ ...o, seed: -1 }), null);
+  assert.equal(challengeCode({ ...o, faction: 'toString' }), null);
+  // the daily challenge has a code too
+  const daily = dailyChallenge('2026-12-13');
+  assert.equal(gameKey(createGame(parseChallenge(challengeCode(daily)))), dailyKey('2026-12-13'));
+  // links only for pages on the web, the old fragment replaced
+  assert.equal(challengeLink(code, 'https://vcernoch.github.io/game123/?x=1#old'), `https://vcernoch.github.io/game123/?x=1#${CHALLENGE.hashKey}=${code}`);
+  assert.equal(challengeLink(code, 'http://127.0.0.1:8080/'), `http://127.0.0.1:8080/#play=${code}`);
+  assert.equal(challengeLink(code, 'file:///home/x/index.html'), null);
+  assert.equal(challengeLink(null, 'https://a.b/'), null);
+  assert.equal(challengeLink(code, null), null);
+  // the description
+  assert.equal(challengeText(o), 'map 4242 · Small map · Horde vs Forest Folk · Hard');
+  assert.equal(challengeText({ ...o, fog: false, happenings: false, seasons: false }),
+    'map 4242 · Small map · Horde vs Forest Folk · Hard · no fog · no events · no seasons');
+  assert.equal(challengeText(null), '');
 });
