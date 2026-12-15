@@ -2,6 +2,17 @@
 
 Newest entry on top. Format: date – what was done – test status – questions for Vladimír.
 
+## 2026-12-15 – Patrol (v0.96.0)
+- **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.96.0) is ahead of `main` (v0.37.0) – please merge it.
+- Starting state green (209 logic tests + smoke).
+- Phase 39 was done, so a new Phase 40 (standing orders), own improvement. Guarding a border or a road between two cities meant moving the same unit by hand every turn; move orders ended on arrival. Now a patrol does it, and a sighting stops it so the player decides.
+- `PATROL` in `rules.js` (`minDistance` 2). In `game.js`: a patrol is a looping move order – `unit.goto = { q, r, patrol: { q, r } }` – so every action that already cancels a move order cancels a patrol too. `followOrder` turns the order round at the far end (`'turned'`) and when an own unit stands on the post; `patrolProblem` (not your turn / off the map / too close / foreign city / no known way), `setPatrol`, `onPatrol`. `runOrders` marks patrol rows (`patrol: true`); `activeUnits` skips patrolling units; `unitStatus` gives a new `'patrol'` status (army list "on patrol"); `unitSummary.patrol`. `stateProblem` now validates `unit.goto` (and its `patrol`).
+- UI: "🔁 Patrol" in the unit panel (or `;`) starts picking, a tap on the far end sends the unit (`decideTap` → `patrol` / `patrolCancel` with the reason shown in the panel); "🔁 On patrol" + "✖ End patrol"; a small blue two-arrow badge on the unit; the start-of-turn bar says "ended its patrol: enemy in sight". Help text and shortcut overlay updated. The AI doesn't patrol.
+- State structure: `state.version` 46 (optional `goto.patrol`), trivial migration.
+- Tests adjusted (not weakened): the army overview's expected counts gained `patrol: 0`; the keyboard test used `;` as its example of an unused key – it now uses `/` and checks that `;` starts a patrol; the smoke beacon check scrolls back to the top before hovering, because the taller unit panel pushes the beacon button below the fold and pressing it scrolled the page.
+- Tests: +1 logic (out and back with turning, Tab skips, summary, own unit on the post, enemy ends it, manual move / cancel, fortify and watch cleared, every refusal, fog, map picking, save validation, migration). Smoke test: button → picking → click on a tile 2 turns away sets off the patrol, the panel shows it (`artifacts/screenshot-patrol.png`).
+- Status: `npm run check` green (210 logic tests + smoke).
+
 ## 2026-12-14 – Masons mend breached walls (v0.95.0)
 - **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.95.0) is ahead of `main` (v0.37.0) – please merge it.
 - Starting state green (208 logic tests + smoke).

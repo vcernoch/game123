@@ -217,5 +217,8 @@ Check off `[x]` when done. Add new ideas to the end of the relevant phase or to 
 - [x] Challenge codes (🎯): a short typo-checked code ("HEX-4242-shfh7x") holds a whole game – map number, size, both factions, difficulty, fog / events / seasons; the shared result carries it (as a `#play=` link when the page is on the web); pasting a code, a link or a friend's whole shared text into the map number field shows their game with "▶ Play this game" (Start game plays it too), a link opens the dialog with it ready; the dialog shows the current game's code; the dialog's choices and saved preferences stay untouched
 - [x] A friend's result to beat (🥊): a friend's whole shared text pasted into the new game dialog also brings their result (points, victory or defeat, round) – the challenge box shows it, the game keeps it (`state.rival`, kept in saves) and the side panel reminds you; at the end the banner and the statistics say whether you beat it (equal points: the sooner victory wins) and your own shared text answers them ("🥊 Beat your 1180 by 120!")
 
+## Phase 40 – standing orders (own improvements)
+- [x] Patrol (🔁 / ;): a unit walks back and forth between where it stands and a known tile 2+ tiles away (picked on the map after the panel button), by itself at the start of each turn like a move order; it never takes a foreign city, turns round when an own unit stands on its far post, Tab / the end-turn reminder skip it, the army list says "on patrol"; an enemy in sight or any other order ends it (the bar says so); a badge on the unit
+
 ## Ideas (unordered)
 - Diplomacy with multiple AIs

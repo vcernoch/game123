@@ -37,6 +37,8 @@ import {
   pickPerk, learnPerks, fellTimber, plantSaplings, layFarm, farmGoals,
 } from '../src/ai.js';
 import { decideTap } from '../src/input.js';
+import { setPatrol, patrolProblem, onPatrol } from '../src/game.js';
+import { PATROL } from '../src/rules.js';
 import { SHORTCUTS, keyAction, recruitKey } from '../src/keys.js';
 import { chartSvg, summaryRows, hallOfFameHtml, timelineHtml } from '../src/stats.js';
 import { soundFor, createLimiter, createSound, SOUND_NAMES } from '../src/sound.js';
@@ -1228,6 +1230,114 @@ test('move orders: interrupted by an enemy, cancelled by manual actions, no rout
   assert.equal(migrateState(old).version, STATE_VERSION);
 });
 
+test('patrol: a unit walks between two posts for ever, Tab skips it, enemies and manual actions end it', () => {
+  const base = createGame({ seed: 31, fog: false });
+  base.units = base.units.filter((x) => x.owner === 0);
+  const pick = (s) => {
+    const u = s.units.find((x) => x.type === 'warrior');
+    const t = Object.values(s.tiles).find((x) => !cityAt(s, x.q, x.r) && !unitAt(s, x.q, x.r) && isPassable(s, x.q, x.r)
+      && planRoute(s, u, x.q, x.r) && planRoute(s, u, x.q, x.r).turns === 2);
+    return { u, t };
+  };
+  let s = cloneState(base);
+  let { u, t } = pick(s);
+  const home = { q: u.q, r: u.r };
+  assert.equal(patrolProblem(s, u, t.q, t.r), '');
+  assert.equal(setPatrol(s, u.id, t.q, t.r), 'moved');
+  assert.deepEqual(u.goto, { q: t.q, r: t.r, patrol: home });
+  assert.ok(onPatrol(u));
+  assert.equal(unitStatus(s, u), 'patrol');
+  assert.ok(!activeUnits(s, 0).includes(u), 'Tab and the end-turn reminder skip a patrolling unit');
+  assert.notEqual(nextActiveUnit(s, 0)?.id, u.id);
+  assert.equal(unitSummary(s, u).patrol, true);
+  assert.equal(unitSummary(s, u).marching, false);
+  // out to the far post, turn round, back home, turn round again
+  const results = [];
+  for (let i = 0; i < 4; i++) {
+    endTurn(s); endTurn(s);
+    const out = runOrders(s, 0);
+    assert.equal(out.length, 1);
+    assert.equal(out[0].patrol, true);
+    results.push(out[0].result);
+  }
+  assert.deepEqual(results, ['turned', 'moved', 'turned', 'moved']);
+  assert.ok(onPatrol(u), 'the patrol goes on');
+  assert.equal(stateProblem(JSON.parse(JSON.stringify(s))), null, 'a patrol survives a save');
+  // after turning at home it heads for the far post again
+  s = cloneState(base);
+  ({ u, t } = pick(s));
+  setPatrol(s, u.id, t.q, t.r);
+  endTurn(s); endTurn(s);
+  assert.equal(runOrders(s, 0)[0].result, 'turned');
+  assert.ok(u.q === t.q && u.r === t.r);
+  assert.deepEqual(u.goto, { q: home.q, r: home.r, patrol: { q: t.q, r: t.r } });
+  // an own unit standing on the far post makes the patrol turn round there instead of giving up
+  s = cloneState(base);
+  ({ u, t } = pick(s));
+  setPatrol(s, u.id, t.q, t.r);
+  s.units.push({ id: 800, type: 'warrior', owner: 0, q: t.q, r: t.r, hp: 10, movesLeft: 0, hasAttacked: false, xp: 0, sentry: 'watch' });
+  endTurn(s); endTurn(s);
+  const r1 = runOrders(s, 0).find((o) => o.unitId === u.id);
+  assert.notEqual(r1.result, 'blocked');
+  assert.ok(onPatrol(u) && !(u.q === t.q && u.r === t.r), 'it turned round short of the taken post and patrols on');
+  assert.ok(distance(u, home) < distance(u, t), 'back towards home');
+  // an enemy in sight ends the patrol where the unit stands
+  s = cloneState(base);
+  ({ u, t } = pick(s));
+  setPatrol(s, u.id, t.q, t.r);
+  endTurn(s); endTurn(s);
+  const spot = neighbors(u.q, u.r).find((n) => isPassable(s, n.q, n.r) && !unitAt(s, n.q, n.r) && !cityAt(s, n.q, n.r));
+  s.units.push({ id: 700, type: 'warrior', owner: 1, q: spot.q, r: spot.r, hp: 10, movesLeft: 0, hasAttacked: true, xp: 0 });
+  const at = { q: u.q, r: u.r };
+  assert.deepEqual(runOrders(s, 0)[0], { unitId: u.id, result: 'interrupted', patrol: true });
+  assert.ok(!u.goto && u.q === at.q && u.r === at.r);
+  // a manual move or cancelOrder ends it; a fortified or watching unit leaves its post when sent
+  s = cloneState(base);
+  ({ u, t } = pick(s));
+  u.fortified = true;
+  u.sentry = 'watch';
+  setPatrol(s, u.id, t.q, t.r);
+  assert.ok(!u.fortified && !u.sentry);
+  endTurn(s); endTurn(s);
+  const [k] = reachable(s, u).keys();
+  const [mq, mr] = k.split(',').map(Number);
+  moveUnit(s, u.id, mq, mr);
+  assert.ok(!u.goto);
+  ({ t } = pick(s));
+  if (t && !patrolProblem(s, u, t.q, t.r)) { setPatrol(s, u.id, t.q, t.r); cancelOrder(s, u.id); assert.ok(!u.goto); }
+  // refusals
+  s = cloneState(base);
+  u = s.units.find((x) => x.type === 'warrior');
+  const near = neighbors(u.q, u.r).find((n) => isPassable(s, n.q, n.r) && !unitAt(s, n.q, n.r));
+  assert.match(patrolProblem(s, u, near.q, near.r), new RegExp(`at least ${PATROL.minDistance} tiles`));
+  assert.equal(setPatrol(s, u.id, near.q, near.r), null);
+  const foreign = s.cities.find((c) => c.owner !== 0);
+  assert.equal(patrolProblem(s, u, foreign.q, foreign.r), 'a patrol doesn\'t enter foreign cities');
+  assert.equal(patrolProblem(s, u, 99, 99), 'off the map');
+  const s2 = cloneState(s);
+  s2.current = 1;
+  assert.equal(patrolProblem(s2, s2.units.find((x) => x.id === u.id), t.q, t.r), 'not now');
+  // with fog only known land can be a post
+  const f = createGame({ seed: 31 });
+  const fu = f.units.find((x) => x.owner === 0);
+  const known = exploredTiles(f, 0);
+  const unknown = Object.values(f.tiles).find((x) => !known.has(key(x.q, x.r)) && isPassable(f, x.q, x.r));
+  assert.equal(patrolProblem(f, fu, unknown.q, unknown.r), 'no known way there');
+  // picking the far end on the map: a good tile patrols, anything else leaves the picking with the reason
+  s = cloneState(base);
+  ({ u, t } = pick(s));
+  assert.deepEqual(decideTap(s, { selectedId: u.id, patrolUnitId: u.id, confirm: true }, t.q, t.r), { type: 'patrol', unitId: u.id, q: t.q, r: t.r });
+  assert.deepEqual(decideTap(s, { selectedId: u.id, patrolUnitId: u.id }, near.q, near.r),
+    { type: 'patrolCancel', reason: patrolProblem(s, u, near.q, near.r) });
+  // save validation and migration
+  const bad = JSON.parse(JSON.stringify(base));
+  bad.units[0].goto = { q: 1, r: 1, patrol: { q: 'x', r: 0 } };
+  assert.match(stateProblem(bad), /bad move order/);
+  const old = createGame({ seed: 2 });
+  old.version = 45;
+  assert.equal(migrateState(old).version, STATE_VERSION);
+});
+
 test('move orders: a tap on a far known tile gives an order (touch needs confirmation)', () => {
   const s = createGame({ seed: 31, fog: false });
   const u = s.units.find((x) => x.owner === 0 && x.type === 'warrior');
@@ -1371,7 +1481,8 @@ test('keyboard shortcuts: one table for keys and the overlay', () => {
   });
   assert.equal(keyAction(String(types.length + 1)), null);
   assert.equal(keyAction('q').type, 'strikePlan');
-  assert.equal(keyAction(';'), null); // was 'u' – U now restarts the turn, and every letter has a job
+  assert.equal(keyAction('/'), null); // ';' (once the sample of an unused key) now starts a patrol, and every letter has a job
+  assert.deepEqual(keyAction(';'), { type: 'patrol' });
   // every entry has overlay text, and no key is claimed by two entries
   for (const sc of SHORTCUTS) assert.ok(sc.keys && sc.text);
   for (const [k, shift] of [['Tab', false], ['Enter', false], ['Enter', true], ['f', false], ['x', false], ['g', false], ['w', false], ['a', false], ['u', false], ['1', false], ['?', true]]) {
@@ -2296,7 +2407,7 @@ test('army overview lists own units by status with a fog-safe location', async (
   assert.equal(unitStatus(s, d), 'ready');
   ov = armyOverview(s, 0);
   assert.deepEqual(ov.rows.map((r) => r.id), [d.id, c.id, a.id, b.id], 'ready → marching → fortified → done');
-  assert.deepEqual(ov.counts, { ready: 1, marching: 1, fortified: 1, sentry: 0, done: 1 });
+  assert.deepEqual(ov.counts, { ready: 1, marching: 1, fortified: 1, patrol: 0, sentry: 0, done: 1 });
   // the ready list agrees with Tab
   assert.deepEqual(ov.rows.filter((r) => r.status === 'ready').map((r) => r.id), activeUnits(s, 0).map((u) => u.id));
   const row = ov.rows.find((r) => r.id === c.id);

@@ -3,7 +3,7 @@
 // and only a second tap on the same tile performs the action.
 import { key } from './hex.js';
 import {
-  getUnit, unitAt, cityAt, reachable, attackTargets, visibleTiles, exploredTiles, planRoute, canRally, canSwap,
+  getUnit, unitAt, cityAt, reachable, attackTargets, visibleTiles, exploredTiles, planRoute, canRally, canSwap, patrolProblem,
 } from './game.js';
 
 // ctx = { selectedId, pending: {q,r}|null, viewer, confirm, rallyCityId, swapUnitId }
@@ -12,6 +12,8 @@ import {
 // swapUnitId: the player is picking a unit to swap places with – a tap on a neighbour that can swap
 // does it ({ type: 'swap', unitId, otherId }), any other tap leaves the picking ({ type: 'swapCancel' }).
 // Picking is an explicit mode, so the swap needs no touch confirmation.
+// patrolUnitId: the player is picking the far end of that unit's patrol – a tile it can patrol to gives
+// { type: 'patrol', unitId, q, r }, any other tap leaves the picking ({ type: 'patrolCancel', reason }).
 // pinKind: pin mode is on with that pin kind chosen – every tap is { type: 'pin', q, r, kind } (placing,
 // changing or taking away a pin needs no confirmation: it is only a note and another tap undoes it).
 // Returns one of these actions:
@@ -21,11 +23,16 @@ import {
 //   { type: 'select', unitId|null, cityId|null } | { type: 'none' }
 export function decideTap(state, ctx, q, r) {
   if (!state.tiles[key(q, r)] || state.winner !== null) return { type: 'none' };
-  const { selectedId, pending, viewer = 0, confirm = false, rallyCityId = null, swapUnitId = null, pinKind = null } = ctx;
+  const { selectedId, pending, viewer = 0, confirm = false, rallyCityId = null, swapUnitId = null, pinKind = null, patrolUnitId = null } = ctx;
   if (pinKind !== null) return { type: 'pin', q, r, kind: pinKind };
   if (rallyCityId !== null) {
     const rc = state.cities.find((c) => c.id === rallyCityId);
     return canRally(state, rc, q, r) ? { type: 'rally', cityId: rallyCityId, q, r } : { type: 'rallyCancel' };
+  }
+  if (patrolUnitId !== null) {
+    const pu = getUnit(state, patrolUnitId);
+    const reason = pu && pu.owner === viewer ? patrolProblem(state, pu, q, r) : 'not now';
+    return reason ? { type: 'patrolCancel', reason } : { type: 'patrol', unitId: pu.id, q, r };
   }
   if (swapUnitId !== null) {
     const su = getUnit(state, swapUnitId);

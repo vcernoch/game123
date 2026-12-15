@@ -477,6 +477,9 @@ export const SIGHTINGS = { maxAge: 3 };
 // as `ruinBonus` extra tiles. The order stops when an enemy comes within `enemyRadius` or nothing is left.
 export const EXPLORE = { ruinBonus: 6, enemyRadius: 2, legsPerTurn: 3 };
 
+// Patrol: a looping move order between the unit's tile and a known tile at least `minDistance` away.
+export const PATROL = { minDistance: 2 };
+
 // Wall volley: at the end of its owner's turn a city with walls shoots the weakest enemy unit within
 // `range` for `damage` HP (no counterattack). It never takes a unit below `minHp` – walls harass
 // besiegers, they don't finish them off.

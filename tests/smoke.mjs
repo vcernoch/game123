@@ -1946,6 +1946,45 @@ try {
   const unswapped = await page.evaluate((id) => { const u = window.__game.getState().units.find((x) => x.id === id); return [u.q, u.r]; }, swap.a.id);
   if (unswapped[0] !== swap.a.q || unswapped[1] !== swap.a.r) throw new Error('swap: undo did not put the units back');
 
+  // patrol: the panel button starts picking, a click on a known tile 2 turns away sends the unit and the
+  // panel shows the patrol
+  const pat = await page.evaluate(async () => {
+    const g = await import('./src/game.js');
+    const rnd = await import('./src/render.js');
+    window.__game.newGame(31, { fog: false, happenings: false });
+    const st = window.__game.getState();
+    const enemy = st.units.filter((u) => u.owner === 1);
+    const u = st.units.find((x) => x.owner === 0 && x.type === 'warrior');
+    st.units = st.units.filter((x) => x.owner !== 0 || x.id === u.id);
+    const hexDist = (a, b) => Math.max(Math.abs(a.q - b.q), Math.abs(a.r - b.r), Math.abs(a.q + a.r - b.q - b.r));
+    const t = Object.values(st.tiles).find((x) => !g.patrolProblem(st, u, x.q, x.r) && !g.cityAt(st, x.q, x.r)
+      && g.planRoute(st, u, x.q, x.r).turns === 2 && enemy.every((e) => hexDist(e, x) > 4));
+    if (!t) return { error: 'no far post' };
+    window.__game.refresh();
+    const rect = document.getElementById('board').getBoundingClientRect();
+    const k = rect.width / rnd.canvasSize(st).w;
+    const at = (p) => { const cc = rnd.tileCenter(p.q, p.r); return { x: rect.left + cc.x * k, y: rect.top + cc.y * k }; };
+    return { id: u.id, home: { q: u.q, r: u.r }, t: { q: t.q, r: t.r }, u: at(u), far: at(t) };
+  });
+  if (pat.error) throw new Error(`patrol: ${pat.error}`);
+  await page.mouse.click(pat.u.x, pat.u.y);
+  await page.click('#info button[data-patrol]');
+  if ((await page.evaluate(() => window.__game.patrolPicking())) !== pat.id) throw new Error('patrol: picking did not start');
+  if (!(await page.textContent('#info')).includes('Tap the far end of the patrol')) throw new Error('patrol: panel does not show the picking');
+  await page.mouse.click(pat.far.x, pat.far.y);
+  await page.waitForFunction(() => !window.__game.isBusy(), null, { timeout: 10000 });
+  const patrolled = await page.evaluate((id) => {
+    const st = window.__game.getState();
+    const u = st.units.find((x) => x.id === id);
+    return { goto: u.goto, q: u.q, r: u.r, picking: window.__game.patrolPicking(), panel: document.getElementById('info').textContent };
+  }, pat.id);
+  if (!patrolled.goto || !patrolled.goto.patrol || patrolled.goto.q !== pat.t.q || patrolled.goto.patrol.q !== pat.home.q || patrolled.goto.patrol.r !== pat.home.r) {
+    throw new Error(`patrol: no patrol order ${JSON.stringify(patrolled)}`);
+  }
+  if (patrolled.picking !== null || (patrolled.q === pat.home.q && patrolled.r === pat.home.r)) throw new Error(`patrol: did not set off ${JSON.stringify(patrolled)}`);
+  if (!patrolled.panel.includes('On patrol') || !patrolled.panel.includes('End patrol')) throw new Error('patrol: panel does not show the patrol');
+  await page.screenshot({ path: 'artifacts/screenshot-patrol.png' });
+
   // road building: a warrior next to the capital builds a road with the panel button, the tile panel names it
   const road = await page.evaluate(async () => {
     const g = await import('./src/game.js');
@@ -2190,7 +2229,17 @@ try {
   }, fire);
   if (lit.beacon !== true || lit.gold !== 3 || !lit.log.includes('lit a beacon') || !lit.watched) throw new Error(`beacon: ${JSON.stringify(lit)}`);
   await page.keyboard.press('Escape');
-  await page.mouse.move(fire.x, fire.y);
+  // the taller unit panel (patrol button) pushes the beacon button below the fold, so pressing it scrolls
+  // the page – scroll back and measure the tile again
+  const fireAt = await page.evaluate(async (p) => {
+    window.scrollTo(0, 0);
+    const rnd = await import('./src/render.js');
+    const rect = document.getElementById('board').getBoundingClientRect();
+    const k = rect.width / rnd.canvasSize(window.__game.getState()).w;
+    const c = rnd.tileCenter(p.q, p.r);
+    return { x: rect.left + c.x * k, y: rect.top + c.y * k };
+  }, fire);
+  await page.mouse.move(fireAt.x, fireAt.y);
   if (!(await page.textContent('#info')).includes('beacon (the land\'s owner sees 3 tiles around)')) throw new Error('beacon: the tile panel does not mention it');
   await page.screenshot({ path: 'artifacts/screenshot-beacon.png' });
 

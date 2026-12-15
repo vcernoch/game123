@@ -4,7 +4,7 @@ import { generateMap, hasRiverEdge } from './map.js';
 import {
   TERRAIN, UNIT_TYPES, PLAYERS, ECONOMY, VISION, DIFFICULTY, BUILDINGS, BUILDING_EFFECTS, RANKS, XP, ROAD_COST, RIVER, FLANK, HIGH_GROUND, CHARGE, SKIRMISH, PURSUIT, INSPIRE,
   FACTIONS, NO_FACTION, MAP_SIZES, HAPPENINGS, FORTIFY, TERRITORY, RESOURCES,
-  UPGRADES, UPGRADE, DISBAND, SIGHTINGS, RUINS, EXPLORE, PILLAGE, SACK, BOUNTY, REPAIR, ROADWORK, TIMBER, PLANTING, FARMS, SENTRY, VOLLEY, FORCED_MARCH, ANIM_SPEEDS, HEROES, MILESTONES, ADVISOR, COMBAT, GROWTH, TRADE, UNREST, FOCUS, LEVY, PERKS, SEASONS, LEDGER, OUTLOOK, EXPOSURE, HEAL_FORECAST, REST_SPOT, SIEGE, BREACH, STOCKADE, BEACON, OVERWATCH, COVER, STRIKES, SAVE_SLOTS, TURN_HISTORY, PINS, CITY_LIST, MAP_KEY, SCORE, RECORDS, MEDALS, CAREER, DAILY, SHARE, CHALLENGE, RIVAL,
+  UPGRADES, UPGRADE, DISBAND, SIGHTINGS, RUINS, EXPLORE, PATROL, PILLAGE, SACK, BOUNTY, REPAIR, ROADWORK, TIMBER, PLANTING, FARMS, SENTRY, VOLLEY, FORCED_MARCH, ANIM_SPEEDS, HEROES, MILESTONES, ADVISOR, COMBAT, GROWTH, TRADE, UNREST, FOCUS, LEVY, PERKS, SEASONS, LEDGER, OUTLOOK, EXPOSURE, HEAL_FORECAST, REST_SPOT, SIEGE, BREACH, STOCKADE, BEACON, OVERWATCH, COVER, STRIKES, SAVE_SLOTS, TURN_HISTORY, PINS, CITY_LIST, MAP_KEY, SCORE, RECORDS, MEDALS, CAREER, DAILY, SHARE, CHALLENGE, RIVAL,
 } from './rules.js';
 import { createRng } from './rng.js';
 
@@ -136,7 +136,7 @@ function countStat(state, name, player) {
   state.stats[name][player]++;
 }
 
-export const STATE_VERSION = 45;
+export const STATE_VERSION = 46;
 
 // Converts a saved state of an older version to the current one; returns null for an unknown format.
 export function migrateState(s) {
@@ -324,6 +324,10 @@ export function migrateState(s) {
   if (s.version === 44) {
     s.rival = null; // a friend's result to beat arrived in version 45 – older games have none
     s.version = 45;
+  }
+  if (s.version === 45) {
+    // patrols arrived in version 46 – a move order without `patrol` is a plain one
+    s.version = 46;
   }
   return s.version === STATE_VERSION ? s : null;
 }
@@ -2024,9 +2028,14 @@ function enemyInSight(state, unit, radius = EXPLORE.enemyRadius) {
 // Result: 'arrived' | 'moved' | 'blocked' (no way – order cancelled) | 'interrupted' (enemy in sight –
 // order cancelled so the player decides) | 'idle' (no moves left).
 export function followOrder(state, unit) {
-  const goal = unit.goto;
+  let goal = unit.goto;
   if (!goal) return 'idle';
   if (unit.movesLeft <= 0) return 'idle';
+  if (goal.patrol) {
+    // a patrol whose end post is taken by another own unit turns round instead of giving up
+    const there = unitAt(state, goal.q, goal.r);
+    if (there && there.id !== unit.id && there.owner === unit.owner) goal = turnPatrol(unit);
+  }
   const route = planRoute(state, unit, goal.q, goal.r);
   if (!route) { delete unit.goto; return 'blocked'; }
   const reach = reachable(state, unit);
@@ -2039,10 +2048,54 @@ export function followOrder(state, unit) {
   moveUnit(state, unit.id, stop.q, stop.r);
   const u = getUnit(state, unit.id);
   if (!u) return 'blocked';
-  if (u.q === goal.q && u.r === goal.r) return 'arrived';
+  if (u.q === goal.q && u.r === goal.r && !goal.patrol) return 'arrived';
   if (enemyInSight(state, u)) return 'interrupted';
   u.goto = goal;
+  if (u.q === goal.q && u.r === goal.r) { turnPatrol(u); return 'turned'; }
   return 'moved';
+}
+
+// ---------- patrol ----------
+// A patrol is a looping move order: unit.goto = { q, r, patrol: { q, r } } – the unit walks to (q, r)
+// like on any move order, and at that end it turns round towards the other end (`patrol`), for ever.
+// Like other orders it walks only over land the player knows, stops (and the patrol ends) when an enemy
+// comes in sight, and any manual action cancels it. Tab and the end-turn reminder skip a patrolling unit.
+
+// Swaps the ends of the unit's patrol; returns the new goal.
+function turnPatrol(unit) {
+  const g = unit.goto;
+  unit.goto = { q: g.patrol.q, r: g.patrol.r, patrol: { q: g.q, r: g.r } };
+  return unit.goto;
+}
+
+// Is the unit on patrol?
+export function onPatrol(unit) {
+  return !!(unit && unit.goto && unit.goto.patrol);
+}
+
+// Why the unit can't patrol between where it stands and (q, r), or '' when it can. The far end must be
+// a known tile a move order could reach, not a foreign city (a patrol never captures) and at least
+// PATROL.minDistance tiles away.
+export function patrolProblem(state, unit, q, r) {
+  if (!unit || unit.owner !== state.current || state.winner !== null) return 'not now';
+  if (!state.tiles[key(q, r)]) return 'off the map';
+  if (distance(unit, { q, r }) < PATROL.minDistance) return `the other end must be at least ${PATROL.minDistance} tiles away`;
+  const city = cityAt(state, q, r);
+  if (city && city.owner !== unit.owner && exploredTiles(state, unit.owner).has(key(q, r))) return 'a patrol doesn\'t enter foreign cities';
+  if (!planRoute(state, unit, q, r)) return 'no known way there';
+  return '';
+}
+
+// Sends the unit patrolling between where it stands and (q, r) and starts walking right away.
+// Returns the result of followOrder, or null when it can't.
+export function setPatrol(state, unitId, q, r) {
+  const unit = getUnit(state, unitId);
+  if (patrolProblem(state, unit, q, r)) return null;
+  delete unit.fortified;
+  delete unit.sentry;
+  delete unit.explore;
+  unit.goto = { q, r, patrol: { q: unit.q, r: unit.r } };
+  return followOrder(state, unit);
 }
 
 // At the start of a player's turn: units on watch wake up when needed ('alert' / 'healed', see
@@ -2052,13 +2105,14 @@ export function runOrders(state, player) {
   const out = checkSentries(state, player);
   for (const unit of state.units.filter((u) => u.owner === player && (u.goto || u.explore))) {
     if (state.winner !== null) break;
+    const patrol = onPatrol(unit) ? { patrol: true } : {};
     if (enemyInSight(state, unit)) {
       delete unit.goto;
       delete unit.explore;
-      out.push({ unitId: unit.id, result: 'interrupted' });
+      out.push({ unitId: unit.id, result: 'interrupted', ...patrol });
       continue;
     }
-    out.push({ unitId: unit.id, result: unit.explore ? followExplore(state, unit) : followOrder(state, unit) });
+    out.push({ unitId: unit.id, result: unit.explore ? followExplore(state, unit) : followOrder(state, unit), ...patrol });
   }
   return out;
 }
@@ -2193,7 +2247,7 @@ export function followExplore(state, unit) {
 // Own units that can still move or attack, sorted by id. Fortified units and units on watch are left
 // alone (like sleeping units); they can still be selected by clicking. Used by Tab and by the end-turn reminder.
 export function activeUnits(state, player) {
-  const canAct = (u) => !u.fortified && !u.sentry && (u.movesLeft > 0 || attackTargets(state, u).length > 0);
+  const canAct = (u) => !u.fortified && !u.sentry && !onPatrol(u) && (u.movesLeft > 0 || attackTargets(state, u).length > 0);
   return state.units.filter((u) => u.owner === player && canAct(u)).sort((a, b) => a.id - b.id);
 }
 
@@ -2211,8 +2265,9 @@ export const ARMY_STATUS = {
   ready:     { order: 0, label: 'ready' },
   marching:  { order: 1, label: 'marching' },
   fortified: { order: 2, label: 'fortified' },
-  sentry:    { order: 3, label: 'on watch' },
-  done:      { order: 4, label: 'done' },
+  patrol:    { order: 3, label: 'on patrol' },
+  sentry:    { order: 4, label: 'on watch' },
+  done:      { order: 5, label: 'done' },
 };
 
 // What a unit is doing this turn: ready (can still move or attack), marching (has a move order and no
@@ -2220,6 +2275,7 @@ export const ARMY_STATUS = {
 export function unitStatus(state, unit) {
   if (unit.fortified) return 'fortified';
   if (unit.sentry) return 'sentry';
+  if (onPatrol(unit)) return 'patrol';
   if (unit.movesLeft > 0 || attackTargets(state, unit).length > 0) return 'ready'; // same rule as activeUnits / Tab
   return unit.goto || unit.explore ? 'marching' : 'done';
 }
@@ -2785,7 +2841,8 @@ export function unitSummary(state, unit) {
     forcedMarch: !!unit.marched,
     hitAndRun: !!unit.raided,
     pursuit: !!pursuitTile(state, unit),
-    marching: !!unit.goto,
+    marching: !!unit.goto && !onPatrol(unit),
+    patrol: onPatrol(unit),
     exploring: !!unit.explore,
     sentry: unit.sentry || null,
     aiming: !!unit.overwatch,
@@ -6023,6 +6080,8 @@ export function stateProblem(s) {
     if (u.marched !== undefined && u.marched !== true) return `unit ${u.id} has a bad forced march`;
     if (u.raided !== undefined && u.raided !== true) return `unit ${u.id} has a bad hit and run`;
     if (u.pursuit !== undefined && !(u.pursuit && isInt(u.pursuit.q) && isInt(u.pursuit.r) && distance(u, u.pursuit) === 1)) return `unit ${u.id} has a bad pursuit`;
+    if (u.goto !== undefined && !(u.goto && isInt(u.goto.q) && isInt(u.goto.r) && s.tiles[key(u.goto.q, u.goto.r)]
+      && (u.goto.patrol === undefined || (u.goto.patrol && isInt(u.goto.patrol.q) && isInt(u.goto.patrol.r) && s.tiles[key(u.goto.patrol.q, u.goto.patrol.r)])))) return `unit ${u.id} has a bad move order`;
     if (u.sentry !== undefined && u.sentry !== 'watch' && u.sentry !== 'heal') return `unit ${u.id} has a bad watch order`;
     if (u.overwatch !== undefined && !(u.overwatch === true && OVERWATCH.types.includes(u.type))) return `unit ${u.id} has a bad aim`;
     if (u.perks !== undefined && !(Array.isArray(u.perks) && u.perks.length < RANKS.length && new Set(u.perks).size === u.perks.length

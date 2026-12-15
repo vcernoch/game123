@@ -1704,6 +1704,34 @@ function drawCompass(ctx, x, y) {
   ctx.fill();
 }
 
+// Small patrol badge: a light disc with two arrows chasing each other round.
+function drawPatrol(ctx, x, y) {
+  ctx.beginPath();
+  ctx.arc(x, y, 5.5, 0, Math.PI * 2);
+  ctx.fillStyle = '#e4eefc';
+  ctx.fill();
+  ctx.lineWidth = 1.2;
+  ctx.strokeStyle = 'rgba(0,0,0,0.75)';
+  ctx.stroke();
+  ctx.strokeStyle = '#2f5fa8';
+  ctx.fillStyle = '#2f5fa8';
+  ctx.lineWidth = 1.2;
+  for (const turn of [0, Math.PI]) {
+    ctx.beginPath();
+    ctx.arc(x, y, 3, turn + 0.3, turn + Math.PI - 0.5);
+    ctx.stroke();
+    const a = turn + Math.PI - 0.5;
+    const ex = x + 3 * Math.cos(a);
+    const ey = y + 3 * Math.sin(a);
+    ctx.beginPath();
+    ctx.moveTo(ex - 1.6 * Math.cos(a - 0.9), ey - 1.6 * Math.sin(a - 0.9));
+    ctx.lineTo(ex + 1.8 * Math.cos(a + Math.PI / 2), ey + 1.8 * Math.sin(a + Math.PI / 2));
+    ctx.lineTo(ex + 1.6 * Math.cos(a - 0.9 + Math.PI), ey + 1.6 * Math.sin(a - 0.9 + Math.PI));
+    ctx.closePath();
+    ctx.fill();
+  }
+}
+
 // Small eye (sentry): a light disc with a dark eye; green-tinted while resting until healed.
 function drawEye(ctx, x, y, heal) {
   ctx.beginPath();
@@ -1760,6 +1788,8 @@ function drawUnit(ctx, u, x, y, selected, active) {
   if (u.marched) drawBoot(ctx, x + 11, y + 10);
   // exploring: a small compass at the bottom left
   if (u.explore) drawCompass(ctx, x - 11, y + 10);
+  // on patrol: two curved arrows at the bottom left (a patrol has no explore or watch order)
+  if (u.goto && u.goto.patrol) drawPatrol(ctx, x - 11, y + 10);
   // taking aim: a crosshair at the top right
   if (u.overwatch) drawAimBadge(ctx, x + 11, y - 9);
   // on watch: a small eye at the bottom left (a unit on watch has no explore order)
