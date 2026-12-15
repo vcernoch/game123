@@ -4,7 +4,7 @@ import { generateMap, hasRiverEdge } from './map.js';
 import {
   TERRAIN, UNIT_TYPES, PLAYERS, ECONOMY, VISION, DIFFICULTY, BUILDINGS, BUILDING_EFFECTS, RANKS, XP, ROAD_COST, RIVER, FLANK, HIGH_GROUND, CHARGE, SKIRMISH, PURSUIT, INSPIRE,
   FACTIONS, NO_FACTION, MAP_SIZES, HAPPENINGS, FORTIFY, TERRITORY, RESOURCES,
-  UPGRADES, UPGRADE, DISBAND, SIGHTINGS, RUINS, EXPLORE, PATROL, PILLAGE, SACK, BOUNTY, REPAIR, ROADWORK, TIMBER, PLANTING, FARMS, SENTRY, VOLLEY, FORCED_MARCH, ANIM_SPEEDS, HEROES, MILESTONES, ADVISOR, COMBAT, GROWTH, TRADE, UNREST, FOCUS, LEVY, PERKS, SEASONS, LEDGER, OUTLOOK, EXPOSURE, HEAL_FORECAST, REST_SPOT, SIEGE, BREACH, STOCKADE, BEACON, OVERWATCH, COVER, STRIKES, SAVE_SLOTS, TURN_HISTORY, PINS, CITY_LIST, MAP_KEY, SCORE, RECORDS, MEDALS, CAREER, DAILY, SHARE, CHALLENGE, RIVAL,
+  UPGRADES, UPGRADE, DISBAND, SIGHTINGS, RUINS, EXPLORE, PATROL, FOLLOW, PILLAGE, SACK, BOUNTY, REPAIR, ROADWORK, TIMBER, PLANTING, FARMS, SENTRY, VOLLEY, FORCED_MARCH, ANIM_SPEEDS, HEROES, MILESTONES, ADVISOR, COMBAT, GROWTH, TRADE, UNREST, FOCUS, LEVY, PERKS, SEASONS, LEDGER, OUTLOOK, EXPOSURE, HEAL_FORECAST, REST_SPOT, SIEGE, BREACH, STOCKADE, BEACON, OVERWATCH, COVER, STRIKES, SAVE_SLOTS, TURN_HISTORY, PINS, CITY_LIST, MAP_KEY, SCORE, RECORDS, MEDALS, CAREER, DAILY, SHARE, CHALLENGE, RIVAL,
 } from './rules.js';
 import { createRng } from './rng.js';
 
@@ -136,7 +136,7 @@ function countStat(state, name, player) {
   state.stats[name][player]++;
 }
 
-export const STATE_VERSION = 46;
+export const STATE_VERSION = 47;
 
 // Converts a saved state of an older version to the current one; returns null for an unknown format.
 export function migrateState(s) {
@@ -328,6 +328,10 @@ export function migrateState(s) {
   if (s.version === 45) {
     // patrols arrived in version 46 – a move order without `patrol` is a plain one
     s.version = 46;
+  }
+  if (s.version === 46) {
+    // follow orders arrived in version 47 – a move order without `follow` is a plain one
+    s.version = 47;
   }
   return s.version === STATE_VERSION ? s : null;
 }
@@ -2030,6 +2034,7 @@ function enemyInSight(state, unit, radius = EXPLORE.enemyRadius) {
 export function followOrder(state, unit) {
   let goal = unit.goto;
   if (!goal) return 'idle';
+  if (goal.follow !== undefined) return followLeader(state, unit);
   if (unit.movesLeft <= 0) return 'idle';
   if (goal.patrol) {
     // a patrol whose end post is taken by another own unit turns round instead of giving up
@@ -2098,14 +2103,116 @@ export function setPatrol(state, unitId, q, r) {
   return followOrder(state, unit);
 }
 
+// ---------- follow ----------
+// A follow order is a move order that chases another own unit: unit.goto = { q, r, follow: leaderId },
+// where (q, r) is where the leader stood when the follower last looked. Being a move order, every manual
+// action that cancels one cancels this too. The follower walks (over known land, never into a foreign
+// city) to the cheapest free tile next to its leader: right after the leader moves (moveFollowers) and at
+// the start of each turn after the other orders. An enemy in sight at the start of a turn ends it, like
+// any order; so does the leader's death.
+
+// Id of the unit this one follows, or null.
+export function followingId(unit) {
+  return unit && unit.goto && unit.goto.follow !== undefined ? unit.goto.follow : null;
+}
+
+// Own units following the given one, by id.
+export function followersOf(state, leader) {
+  if (!leader) return [];
+  return state.units.filter((u) => followingId(u) === leader.id).sort((a, b) => a.id - b.id);
+}
+
+// The tile next to the leader the follower should head for: { q, r, path } with the cheapest known route,
+// its own tile ({ q, r, path: null }) when it already stands next to the leader, or null when none.
+export function escortSpot(state, unit, leader) {
+  if (distance(unit, leader) <= 1) return { q: unit.q, r: unit.r, path: null };
+  let best = null;
+  for (const n of neighbors(leader.q, leader.r)) {
+    if (!state.tiles[key(n.q, n.r)] || unitAt(state, n.q, n.r)) continue;
+    const city = cityAt(state, n.q, n.r);
+    if (city && city.owner !== unit.owner) continue; // following never captures
+    const route = planRoute(state, unit, n.q, n.r);
+    if (!route) continue;
+    const cost = route.path.slice(1).reduce((sum, p, i) => sum + stepCost(state, route.path[i], p, unit), 0);
+    if (!best || cost < best.cost || (cost === best.cost && (n.q - best.q || n.r - best.r) < 0)) best = { q: n.q, r: n.r, path: route.path, cost };
+  }
+  return best && { q: best.q, r: best.r, path: best.path };
+}
+
+// Why the unit can't follow `leader`, or '' when it can.
+export function followProblem(state, unit, leader) {
+  if (!unit || unit.owner !== state.current || state.winner !== null) return 'not now';
+  if (!leader || leader.owner !== unit.owner) return 'pick a unit of yours to follow';
+  if (leader.id === unit.id) return 'a unit can\'t follow itself';
+  if (followingId(leader) !== null) return 'that unit follows another one itself';
+  if (followersOf(state, unit).length) return 'other units follow this one – it leads its column';
+  if (followersOf(state, leader).length >= FOLLOW.maxFollowers) return `a unit can lead at most ${FOLLOW.maxFollowers} followers`;
+  if (!escortSpot(state, unit, leader)) return 'no known way to a free tile next to it';
+  return '';
+}
+
+// Orders the unit to follow `leaderId` and catches up at once. Returns the result of followLeader,
+// or null when it can't.
+export function setFollow(state, unitId, leaderId) {
+  const unit = getUnit(state, unitId);
+  const leader = getUnit(state, leaderId);
+  if (followProblem(state, unit, leader)) return null;
+  delete unit.fortified;
+  delete unit.sentry;
+  delete unit.explore;
+  unit.goto = { q: leader.q, r: leader.r, follow: leader.id };
+  return followLeader(state, unit);
+}
+
+// One catch-up of a follower. Result: 'with' (already next to the leader), 'moved' (walked towards it),
+// 'idle' (no moves left), 'lost' (the leader is gone – order ended), 'blocked' (no way – order ended).
+export function followLeader(state, unit) {
+  const goal = unit.goto;
+  const leader = getUnit(state, goal.follow);
+  if (!leader || leader.owner !== unit.owner) { delete unit.goto; return 'lost'; }
+  const order = { q: leader.q, r: leader.r, follow: leader.id };
+  unit.goto = order;
+  const spot = escortSpot(state, unit, leader);
+  if (spot && !spot.path) return 'with';
+  if (unit.movesLeft <= 0) return 'idle';
+  if (!spot) { delete unit.goto; return 'blocked'; }
+  const reach = reachable(state, unit);
+  let stop = null;
+  for (let i = spot.path.length - 1; i > 0; i--) {
+    const p = spot.path[i];
+    const city = cityAt(state, p.q, p.r);
+    if (reach.has(key(p.q, p.r)) && !(city && city.owner !== unit.owner)) { stop = p; break; }
+  }
+  if (!stop) return 'idle'; // nothing in reach this turn (e.g. held by a zone of control) – try again later
+  moveUnit(state, unit.id, stop.q, stop.r);
+  const u = getUnit(state, unit.id);
+  if (!u) return 'lost';
+  const last = state.events[state.events.length - 1];
+  if (last && last.type === 'move' && last.unitId === u.id) last.follow = leader.id; // undo knows it rode along
+  u.goto = order; // moveUnit cancels orders
+  return 'moved';
+}
+
+// After the leader moved during its owner's turn: its followers with moves left catch up.
+// Returns [{ unitId, result }].
+export function moveFollowers(state, leaderId) {
+  const leader = getUnit(state, leaderId);
+  if (!leader || leader.owner !== state.current || state.winner !== null) return [];
+  return followersOf(state, leader).map((u) => ({ unitId: u.id, result: followLeader(state, u) }));
+}
+
 // At the start of a player's turn: units on watch wake up when needed ('alert' / 'healed', see
 // checkSentries), then units with orders walk on. An enemy already in sight stops the order before
 // moving. Returns [{ unitId, result }].
 export function runOrders(state, player) {
   const out = checkSentries(state, player);
-  for (const unit of state.units.filter((u) => u.owner === player && (u.goto || u.explore))) {
+  // followers go last, so they catch up with where their leaders' own orders took them
+  const ordered = state.units.filter((u) => u.owner === player && (u.goto || u.explore))
+    .sort((a, b) => (followingId(a) !== null) - (followingId(b) !== null));
+  for (const unit of ordered) {
     if (state.winner !== null) break;
-    const patrol = onPatrol(unit) ? { patrol: true } : {};
+    if (!getUnit(state, unit.id) || !(unit.goto || unit.explore)) continue;
+    const patrol = onPatrol(unit) ? { patrol: true } : followingId(unit) !== null ? { follow: true } : {};
     if (enemyInSight(state, unit)) {
       delete unit.goto;
       delete unit.explore;
@@ -2247,7 +2354,7 @@ export function followExplore(state, unit) {
 // Own units that can still move or attack, sorted by id. Fortified units and units on watch are left
 // alone (like sleeping units); they can still be selected by clicking. Used by Tab and by the end-turn reminder.
 export function activeUnits(state, player) {
-  const canAct = (u) => !u.fortified && !u.sentry && !onPatrol(u) && (u.movesLeft > 0 || attackTargets(state, u).length > 0);
+  const canAct = (u) => !u.fortified && !u.sentry && !onPatrol(u) && followingId(u) === null && (u.movesLeft > 0 || attackTargets(state, u).length > 0);
   return state.units.filter((u) => u.owner === player && canAct(u)).sort((a, b) => a.id - b.id);
 }
 
@@ -2266,8 +2373,9 @@ export const ARMY_STATUS = {
   marching:  { order: 1, label: 'marching' },
   fortified: { order: 2, label: 'fortified' },
   patrol:    { order: 3, label: 'on patrol' },
-  sentry:    { order: 4, label: 'on watch' },
-  done:      { order: 5, label: 'done' },
+  follow:    { order: 4, label: 'following' },
+  sentry:    { order: 5, label: 'on watch' },
+  done:      { order: 6, label: 'done' },
 };
 
 // What a unit is doing this turn: ready (can still move or attack), marching (has a move order and no
@@ -2276,6 +2384,7 @@ export function unitStatus(state, unit) {
   if (unit.fortified) return 'fortified';
   if (unit.sentry) return 'sentry';
   if (onPatrol(unit)) return 'patrol';
+  if (followingId(unit) !== null) return 'follow';
   if (unit.movesLeft > 0 || attackTargets(state, unit).length > 0) return 'ready'; // same rule as activeUnits / Tab
   return unit.goto || unit.explore ? 'marching' : 'done';
 }
@@ -2324,8 +2433,10 @@ export function armyOverview(state, player) {
 export function isUndoableMove(before, after, events, viewer) {
   if (after.winner !== null || before.current !== viewer || after.current !== viewer) return false;
   // a single move, or the two moves of a swap
-  const isSwap = events.length === 2 && events.every((e) => e.type === 'move' && e.swap !== undefined);
-  if (!isSwap && (events.length !== 1 || events[0].type !== 'move')) return false;
+  // (followers that rode along after the move don't stop an undo: it puts them back too)
+  const own = events.filter((e) => !(e.type === 'move' && e.follow !== undefined));
+  const isSwap = own.length === 2 && own.every((e) => e.type === 'move' && e.swap !== undefined);
+  if (!isSwap && (own.length !== 1 || own[0].type !== 'move')) return false;
   if (exploredTiles(after, viewer).size !== exploredTiles(before, viewer).size) return false;
   const wasVisible = visibleTiles(before, viewer);
   for (const k of visibleTiles(after, viewer)) {
@@ -2841,8 +2952,9 @@ export function unitSummary(state, unit) {
     forcedMarch: !!unit.marched,
     hitAndRun: !!unit.raided,
     pursuit: !!pursuitTile(state, unit),
-    marching: !!unit.goto && !onPatrol(unit),
+    marching: !!unit.goto && !onPatrol(unit) && followingId(unit) === null,
     patrol: onPatrol(unit),
+    following: followingId(unit),
     exploring: !!unit.explore,
     sentry: unit.sentry || null,
     aiming: !!unit.overwatch,
@@ -6081,7 +6193,8 @@ export function stateProblem(s) {
     if (u.raided !== undefined && u.raided !== true) return `unit ${u.id} has a bad hit and run`;
     if (u.pursuit !== undefined && !(u.pursuit && isInt(u.pursuit.q) && isInt(u.pursuit.r) && distance(u, u.pursuit) === 1)) return `unit ${u.id} has a bad pursuit`;
     if (u.goto !== undefined && !(u.goto && isInt(u.goto.q) && isInt(u.goto.r) && s.tiles[key(u.goto.q, u.goto.r)]
-      && (u.goto.patrol === undefined || (u.goto.patrol && isInt(u.goto.patrol.q) && isInt(u.goto.patrol.r) && s.tiles[key(u.goto.patrol.q, u.goto.patrol.r)])))) return `unit ${u.id} has a bad move order`;
+      && (u.goto.patrol === undefined || (u.goto.patrol && isInt(u.goto.patrol.q) && isInt(u.goto.patrol.r) && s.tiles[key(u.goto.patrol.q, u.goto.patrol.r)]))
+      && (u.goto.follow === undefined || (isInt(u.goto.follow) && u.goto.follow !== u.id && u.goto.patrol === undefined)))) return `unit ${u.id} has a bad move order`;
     if (u.sentry !== undefined && u.sentry !== 'watch' && u.sentry !== 'heal') return `unit ${u.id} has a bad watch order`;
     if (u.overwatch !== undefined && !(u.overwatch === true && OVERWATCH.types.includes(u.type))) return `unit ${u.id} has a bad aim`;
     if (u.perks !== undefined && !(Array.isArray(u.perks) && u.perks.length < RANKS.length && new Set(u.perks).size === u.perks.length

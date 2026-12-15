@@ -2,6 +2,17 @@
 
 Newest entry on top. Format: date – what was done – test status – questions for Vladimír.
 
+## 2026-12-15 – Follow (v0.97.0)
+- **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.97.0) is ahead of `main` (v0.37.0) – please merge it.
+- Starting state green (210 logic tests + smoke).
+- Phase 40 (standing orders), second own improvement. Moving a slow catapult or a wounded archer together with its escort meant two moves every turn; now the escort keeps next to its leader by itself.
+- `FOLLOW` in `rules.js` (`maxFollowers` 3). In `game.js`: a follow order is a move order – `unit.goto = { q, r, follow: leaderId }` – so every action that already cancels a move order cancels it too. `followingId`, `followersOf`, `escortSpot` (cheapest known free tile next to the leader, never a foreign city), `followProblem` (not now / not own / itself / the leader follows someone / this unit leads / column full / no way), `setFollow`, `followLeader` ('with' / 'moved' / 'idle' / 'lost' / 'blocked'; never stops on a foreign city on the way), `moveFollowers` (after the leader's move). `runOrders` runs followers after the other orders and marks their rows `follow: true`; `activeUnits` skips followers; new army status `'follow'` ("following"); `unitSummary.following`. Follower move events carry `follow`, and `isUndoableMove` ignores them, so a leader's move with its column riding along stays undoable. `stateProblem` validates `goto.follow`.
+- UI: "🔁 Patrol" and "🐾 Follow" now share one button row (the panel doesn't grow); `'` or the button starts picking, a tap on an own unit sets the order (`decideTap` → `follow` / `followCancel` with the reason). Followers catch up after the leader's click move, move order and swap. Panels: "🐾 Following the Warrior (next to it)" + "✖ Stop following", the leader shows "🐾 Followed by Archer". Footprints badge on the unit; start-of-turn bar says when a follow ended (enemy in sight, leader lost, no way). Help text and shortcut overlay updated. The AI doesn't use it.
+- State structure: `state.version` 47 (optional `goto.follow`), trivial migration.
+- Tests adjusted (not weakened): the army overview's expected counts gained `follow: 0`.
+- Tests: +1 logic (stays when adjacent, rides along after the leader's move and stays undoable, keeps up over a 3-turn march with followers last, sightings end it, lost leader, manual move / cancel / fortify cleared, every refusal, never a foreign city, map picking, save validation, migration). Smoke test: archer's button → picking → click on the warrior sets the order, the panel shows it; the warrior moves by click and the archer rides along, the leader's panel names it (`artifacts/screenshot-follow.png`).
+- Status: `npm run check` green (211 logic tests + smoke).
+
 ## 2026-12-15 – Patrol (v0.96.0)
 - **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.96.0) is ahead of `main` (v0.37.0) – please merge it.
 - Starting state green (209 logic tests + smoke).

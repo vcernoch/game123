@@ -480,6 +480,11 @@ export const EXPLORE = { ruinBonus: 6, enemyRadius: 2, legsPerTurn: 3 };
 // Patrol: a looping move order between the unit's tile and a known tile at least `minDistance` away.
 export const PATROL = { minDistance: 2 };
 
+// Follow: a standing order to keep next to another own unit (an escort for a catapult, a column on the
+// march). The follower catches up when its leader moves and at the start of each turn. A column has one
+// leader – a follower can't lead, a leader can't follow. `maxFollowers` keeps columns small.
+export const FOLLOW = { maxFollowers: 3 };
+
 // Wall volley: at the end of its owner's turn a city with walls shoots the weakest enemy unit within
 // `range` for `damage` HP (no counterattack). It never takes a unit below `minHp` – walls harass
 // besiegers, they don't finish them off.

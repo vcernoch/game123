@@ -21,6 +21,8 @@ export const SHORTCUTS = [
   { keys: 'X', text: 'send the selected unit exploring the fog on its own', action: () => ({ type: 'explore' }), match: (k) => k === 'x' || k === 'X' },
   { keys: ';', text: 'patrol: then tap the far end – the selected unit walks back and forth by itself each turn until an enemy shows up',
     action: () => ({ type: 'patrol' }), match: (k) => k === ';' },
+  { keys: "'", text: 'follow: then tap a unit of yours – the selected unit keeps next to it, catching up whenever it moves',
+    action: () => ({ type: 'follow' }), match: (k) => k === "'" },
   { keys: 'P', text: 'pillage the enemy resource or burn the enemy farm under the selected unit (gold for you, a loss for its owner)', action: () => ({ type: 'pillage' }),
     match: (k) => k === 'p' || k === 'P' },
   { keys: 'R', text: 'repair a pillaged resource of yours under the selected unit (costs a little gold)', action: () => ({ type: 'repair' }),

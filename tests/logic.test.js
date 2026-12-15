@@ -38,6 +38,8 @@ import {
 } from '../src/ai.js';
 import { decideTap } from '../src/input.js';
 import { setPatrol, patrolProblem, onPatrol } from '../src/game.js';
+import { setFollow, followProblem, followingId, followersOf, escortSpot, followLeader, moveFollowers } from '../src/game.js';
+import { FOLLOW } from '../src/rules.js';
 import { PATROL } from '../src/rules.js';
 import { SHORTCUTS, keyAction, recruitKey } from '../src/keys.js';
 import { chartSvg, summaryRows, hallOfFameHtml, timelineHtml } from '../src/stats.js';
@@ -1230,6 +1232,131 @@ test('move orders: interrupted by an enemy, cancelled by manual actions, no rout
   assert.equal(migrateState(old).version, STATE_VERSION);
 });
 
+test('follow: a unit keeps next to its leader, catches up after its moves and each turn, ends on sightings and loss', () => {
+  const base = createGame({ seed: 31, fog: false });
+  base.units = base.units.filter((x) => x.owner === 0);
+  const fresh = () => {
+    const s = cloneState(base);
+    const lead = s.units.find((x) => x.type === 'warrior');
+    const tail = s.units.find((x) => x.type === 'archer');
+    return { s, lead, tail };
+  };
+  // a far target for the leader: two turns away, not a city
+  const far = (s, u) => Object.values(s.tiles).find((x) => !cityAt(s, x.q, x.r) && !unitAt(s, x.q, x.r) && isPassable(s, x.q, x.r)
+    && planRoute(s, u, x.q, x.r) && planRoute(s, u, x.q, x.r).turns === 3);
+  let { s, lead, tail } = fresh();
+  assert.equal(distance(lead, tail), 1);
+  assert.equal(followProblem(s, tail, lead), '');
+  assert.equal(setFollow(s, tail.id, lead.id), 'with', 'already next to it: stays put');
+  assert.equal(followingId(tail), lead.id);
+  assert.deepEqual(followersOf(s, lead).map((u) => u.id), [tail.id]);
+  assert.equal(unitStatus(s, tail), 'follow');
+  assert.ok(!activeUnits(s, 0).includes(tail), 'Tab skips a follower');
+  assert.equal(unitSummary(s, tail).following, lead.id);
+  assert.equal(unitSummary(s, tail).marching, false);
+  drainEvents(s);
+  // the leader moves → the follower rides along at once, and the move stays undoable
+  const before = cloneState(s);
+  const [k] = [...reachable(s, lead).entries()].sort((a, b) => b[1] - a[1]).map((e) => e[0])
+    .filter((kk) => { const [q, r] = kk.split(',').map(Number); return !cityAt(s, q, r); });
+  const [mq, mr] = k.split(',').map(Number);
+  moveUnit(s, lead.id, mq, mr);
+  const rode = moveFollowers(s, lead.id);
+  assert.deepEqual(rode.map((o) => o.result), ['moved']);
+  assert.ok(distance(tail, lead) <= 1, 'caught up');
+  assert.equal(followingId(tail), lead.id, 'still following after its own move');
+  assert.ok(state_events_ok(s.events, tail.id));
+  assert.ok(isUndoableMove(before, s, s.events, 0), 'a move with its column riding along can be undone');
+  // a long march: the leader walks on its order, the follower comes after at the start of each turn
+  ({ s, lead, tail } = fresh());
+  setFollow(s, tail.id, lead.id);
+  const t = far(s, lead);
+  setOrder(s, lead.id, t.q, t.r);
+  moveFollowers(s, lead.id);
+  for (let i = 0; i < 4; i++) {
+    endTurn(s); endTurn(s);
+    const out = runOrders(s, 0);
+    assert.equal(out[out.length - 1].unitId, tail.id, 'followers go after the other orders');
+    assert.equal(out[out.length - 1].follow, true);
+    assert.ok(distance(tail, lead) <= 2, 'the follower keeps up');
+  }
+  assert.ok(lead.q === t.q && lead.r === t.r);
+  assert.ok(distance(tail, lead) <= 1);
+  assert.equal(followingId(tail), lead.id);
+  assert.equal(stateProblem(JSON.parse(JSON.stringify(s))), null, 'a follow order survives a save');
+  // an enemy in sight at the start of a turn ends it where the follower stands
+  ({ s, lead, tail } = fresh());
+  setFollow(s, tail.id, lead.id);
+  endTurn(s); endTurn(s);
+  const spot = neighbors(tail.q, tail.r).find((n) => isPassable(s, n.q, n.r) && !unitAt(s, n.q, n.r) && !cityAt(s, n.q, n.r));
+  s.units.push({ id: 700, type: 'warrior', owner: 1, q: spot.q, r: spot.r, hp: 10, movesLeft: 0, hasAttacked: true, xp: 0 });
+  const at = { q: tail.q, r: tail.r };
+  assert.deepEqual(runOrders(s, 0).find((o) => o.unitId === tail.id), { unitId: tail.id, result: 'interrupted', follow: true });
+  assert.ok(followingId(tail) === null && tail.q === at.q && tail.r === at.r);
+  // the leader falls → 'lost'
+  ({ s, lead, tail } = fresh());
+  setFollow(s, tail.id, lead.id);
+  s.units = s.units.filter((x) => x.id !== lead.id);
+  assert.equal(followLeader(s, tail), 'lost');
+  assert.equal(tail.goto, undefined);
+  // a manual move, fortify or cancelOrder ends it; a fortified or watching unit leaves its post when told
+  ({ s, lead, tail } = fresh());
+  tail.fortified = true;
+  setFollow(s, tail.id, lead.id);
+  assert.ok(!tail.fortified);
+  const [tk] = reachable(s, tail).keys();
+  const [tq, tr] = tk.split(',').map(Number);
+  moveUnit(s, tail.id, tq, tr);
+  assert.equal(followingId(tail), null);
+  setFollow(s, tail.id, lead.id);
+  cancelOrder(s, tail.id);
+  assert.equal(followingId(tail), null);
+  // refusals: itself, an enemy, a follower can't lead, a leader can't follow, the column is full, not now
+  ({ s, lead, tail } = fresh());
+  assert.equal(followProblem(s, tail, tail), 'a unit can\'t follow itself');
+  const foe = { id: 701, type: 'warrior', owner: 1, q: 5, r: 0, hp: 10, movesLeft: 0, hasAttacked: true, xp: 0 };
+  s.units.push(foe);
+  assert.equal(followProblem(s, tail, foe), 'pick a unit of yours to follow');
+  assert.equal(followProblem(s, tail, null), 'pick a unit of yours to follow');
+  setFollow(s, tail.id, lead.id);
+  const third = spawnUnit(s, 'warrior', 0, at.q, at.r);
+  const extra = third || s.units[s.units.length - 1];
+  assert.equal(followProblem(s, extra, tail), 'that unit follows another one itself');
+  assert.equal(followProblem(s, lead, extra), 'other units follow this one – it leads its column');
+  for (let i = 0; i < FOLLOW.maxFollowers - 1; i++) s.units.push({ id: 710 + i, type: 'warrior', owner: 0, q: 0, r: 0, hp: 10, movesLeft: 0, hasAttacked: false, xp: 0, goto: { q: lead.q, r: lead.r, follow: lead.id } });
+  assert.match(followProblem(s, extra, lead), new RegExp(`at most ${FOLLOW.maxFollowers}`));
+  const s2 = cloneState(s);
+  s2.current = 1;
+  assert.equal(followProblem(s2, getUnit(s2, extra.id), getUnit(s2, lead.id)), 'not now');
+  // a follower never heads for a foreign city next to its leader
+  ({ s, lead, tail } = fresh());
+  const city = s.cities.find((c) => c.owner !== 0);
+  const nextTo = neighbors(city.q, city.r).find((n) => isPassable(s, n.q, n.r) && !unitAt(s, n.q, n.r));
+  lead.q = nextTo.q; lead.r = nextTo.r;
+  const es = escortSpot(s, tail, lead);
+  assert.ok(es && !(es.q === city.q && es.r === city.r));
+  // picking the leader on the map
+  ({ s, lead, tail } = fresh());
+  assert.deepEqual(decideTap(s, { selectedId: tail.id, followUnitId: tail.id, confirm: true }, lead.q, lead.r), { type: 'follow', unitId: tail.id, leaderId: lead.id });
+  assert.deepEqual(decideTap(s, { selectedId: tail.id, followUnitId: tail.id }, tail.q, tail.r), { type: 'followCancel', reason: 'a unit can\'t follow itself' });
+  assert.deepEqual(decideTap(s, { selectedId: tail.id, followUnitId: tail.id }, 5, 5).type, 'followCancel');
+  // save validation and migration
+  const bad = JSON.parse(JSON.stringify(base));
+  bad.units[0].goto = { q: 1, r: 1, follow: 'x' };
+  assert.match(stateProblem(bad), /bad move order/);
+  bad.units[0].goto = { q: 1, r: 1, follow: bad.units[0].id };
+  assert.match(stateProblem(bad), /bad move order/);
+  const old = createGame({ seed: 2 });
+  old.version = 46;
+  assert.equal(migrateState(old).version, STATE_VERSION);
+});
+
+// every follower move event carries the leader it rode along with
+function state_events_ok(events, followerId) {
+  const mine = events.filter((e) => e.type === 'move' && e.unitId === followerId);
+  return mine.length > 0 && mine.every((e) => e.follow !== undefined);
+}
+
 test('patrol: a unit walks between two posts for ever, Tab skips it, enemies and manual actions end it', () => {
   const base = createGame({ seed: 31, fog: false });
   base.units = base.units.filter((x) => x.owner === 0);
@@ -2407,7 +2534,7 @@ test('army overview lists own units by status with a fog-safe location', async (
   assert.equal(unitStatus(s, d), 'ready');
   ov = armyOverview(s, 0);
   assert.deepEqual(ov.rows.map((r) => r.id), [d.id, c.id, a.id, b.id], 'ready → marching → fortified → done');
-  assert.deepEqual(ov.counts, { ready: 1, marching: 1, fortified: 1, patrol: 0, sentry: 0, done: 1 });
+  assert.deepEqual(ov.counts, { ready: 1, marching: 1, fortified: 1, patrol: 0, follow: 0, sentry: 0, done: 1 });
   // the ready list agrees with Tab
   assert.deepEqual(ov.rows.filter((r) => r.status === 'ready').map((r) => r.id), activeUnits(s, 0).map((u) => u.id));
   const row = ov.rows.find((r) => r.id === c.id);

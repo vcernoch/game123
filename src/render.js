@@ -1732,6 +1732,23 @@ function drawPatrol(ctx, x, y) {
   }
 }
 
+// Small follow badge: a light disc with two footprints one behind the other.
+function drawFollow(ctx, x, y) {
+  ctx.beginPath();
+  ctx.arc(x, y, 5.5, 0, Math.PI * 2);
+  ctx.fillStyle = '#f3e7cf';
+  ctx.fill();
+  ctx.lineWidth = 1.2;
+  ctx.strokeStyle = 'rgba(0,0,0,0.75)';
+  ctx.stroke();
+  ctx.fillStyle = '#7a4f1d';
+  for (const [dx, dy] of [[-1.7, 1.4], [1.7, -1.4]]) {
+    ctx.beginPath();
+    ctx.ellipse(x + dx, y + dy, 1.2, 2, 0.5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
 // Small eye (sentry): a light disc with a dark eye; green-tinted while resting until healed.
 function drawEye(ctx, x, y, heal) {
   ctx.beginPath();
@@ -1790,6 +1807,8 @@ function drawUnit(ctx, u, x, y, selected, active) {
   if (u.explore) drawCompass(ctx, x - 11, y + 10);
   // on patrol: two curved arrows at the bottom left (a patrol has no explore or watch order)
   if (u.goto && u.goto.patrol) drawPatrol(ctx, x - 11, y + 10);
+  // following another unit: footprints at the bottom left (a follow order is a move order of its own)
+  if (u.goto && u.goto.follow !== undefined) drawFollow(ctx, x - 11, y + 10);
   // taking aim: a crosshair at the top right
   if (u.overwatch) drawAimBadge(ctx, x + 11, y - 9);
   // on watch: a small eye at the bottom left (a unit on watch has no explore order)

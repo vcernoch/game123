@@ -6,7 +6,7 @@ import {
   rankOf, rankMult, buildingCost, inspiredUnits, bountyFor, unitMove, factionOf, riverDefense, givesCover, flankers, zocTiles, threatTiles, enemyReach, reachText, strikePlan, strikeText, carryOutStrikes, carryOutText, exportGame, importGame, saveFileName, slotRecord, readSlot, slotText, slotKey, turnCheckpoint, restartCheck, restartText, turnHistory, historyEntries, rewindCheck, historyText, parseSeed, restartOptions,
   upgradeOptions, upgradeUnit, canDisband, disbandRefund, disbandUnit, chargeReady, movesAfterAttack, pursuesInto,
   updateSightings, lastSeen, lastSeenAt, lastSeenText, armyOverview, ARMY_STATUS, ruinBelieved,
-  canExplore, setExplore, setPatrol, onPatrol, canPillage, pillageKind, pillage, isPillaged, pillageTurnsLeft, canRepair, repair,
+  canExplore, setExplore, setPatrol, onPatrol, setFollow, followingId, followersOf, moveFollowers, canPillage, pillageKind, pillage, isPillaged, pillageTurnsLeft, canRepair, repair,
   rallyPath, setRally, clearRally, swapPartners, swapUnits, canBuildRoad, buildRoad, canFell, fellForest, canPlant, plantForest, saplingRoundsLeft, canFarm, buildFarm, farmCities, canStockade, buildStockade, canBeacon, lightBeacon, beaconReveals, beaconSight, beaconAlarms, alarmText, timelineFor, adviseTurn, suggestRecruit, growthText, tradeText, tradeRoute, unrestText, breachText, wallRepairCost, wallRepairProblem, repairWalls, siegeText, siegePlan, siegePlanText, focusOf, focusText, setFocus, levy, levyProblem, setRecruitOrder, clearRecruitOrder, recruitOrderText, enemyTurnReplay,
   perkAttackMult, perkOptions, perkChoices, perkText, learnPerk, seasonInfo, seasonStarted, riverCrossCost, frostBound, frostLoss, harvestGold, winterCamp, campSaves, incomeLedger, lostText, sackRisk,
   attackOutlook, attackOutlooks, outlookText, moveExposure, exposureText, healForecast, healText, healAt, restSpot, restText,
@@ -26,7 +26,7 @@ import { GAME_VERSION, GAME_DATE } from './version.js';
 import { runAITurn } from './ai.js';
 import { SHORTCUTS, keyAction, recruitKey } from './keys.js';
 import { render, renderMinimap, canvasSize, pickHex, tileCenter, drawKeySample } from './render.js';
-import { key, neighbors } from './hex.js';
+import { key, neighbors, distance } from './hex.js';
 import {
   UNIT_TYPES, TERRAIN, PLAYERS, DIFFICULTY, BUILDINGS, RANKS, FACTIONS, MAP_SIZES, MINIMAP, RIVER, HAPPENINGS, FORTIFY, FORCED_MARCH, TERRITORY, ECONOMY, RESOURCES, HIGH_GROUND, CHARGE, INSPIRE, RUINS, PILLAGE, REPAIR, ROADWORK, TIMBER, PLANTING, FARMS, STOCKADE, BEACON, SENTRY, FOCUS, LEVY, PERKS, SEASONS, LEDGER, OUTLOOK, BREACH, OVERWATCH, COVER, SAVE_SLOTS, PINS,
 } from './rules.js';
@@ -52,7 +52,9 @@ let pending = null;        // touch: target awaiting confirmation by a second ta
 let rallyPick = null;      // id of the city whose rally point the player is picking on the map
 let swapPick = null;       // id of the unit that is picking a neighbour to swap places with
 let patrolPick = null;     // id of the unit whose patrol's far end the player is picking on the map
-let patrolStatus = '';     // why the last patrol pick was refused (shown in the unit panel until the next pick)
+let patrolStatus = '';
+let followPick = null;     // id of the unit for which the player is picking a unit to follow
+let followStatus = '';     // why the last follow pick was refused (shown in the unit panel until the next pick)     // why the last patrol pick was refused (shown in the unit panel until the next pick)
 let pinMode = null;        // pin mode: the pin kind a tap places (null = off)
 let pinChoice = 'attack';  // the pin kind chosen last, for the next time pin mode is turned on
 let pinStatus = '';        // what the last pin tap did (shown in the pin panel)
@@ -557,15 +559,29 @@ function updateHud() {
       html += '<p class="order">🔁 On patrol – walks between its two posts each turn until an enemy shows up</p>';
       if (!busy()) html += '<button data-cancel-order class="secondary wide-btn">✖ End patrol</button>';
     }
-    if (u.owner === 0 && !busy() && state.current === 0 && state.winner === null && !onPatrol(u)) {
+    const leader = u.owner === 0 && followingId(u) !== null ? getUnit(state, followingId(u)) : null;
+    if (leader) {
+      const d = distance(u, leader);
+      html += `<p class="order">🐾 Following the ${esc(leader.name || UNIT_TYPES[leader.type].name)} (${d <= 1 ? 'next to it' : `${d} tiles away`}) – catches up whenever it moves</p>`;
+      if (!busy()) html += '<button data-cancel-order class="secondary wide-btn">✖ Stop following</button>';
+    }
+    const column = u.owner === 0 ? followersOf(state, u) : [];
+    if (column.length) html += `<p class="order">🐾 Followed by ${column.map((f) => esc(f.name || UNIT_TYPES[f.type].name)).join(', ')}</p>`;
+    // standing orders: patrol and follow side by side (one row, so the panel doesn't grow)
+    if (u.owner === 0 && !busy() && state.current === 0 && state.winner === null && !onPatrol(u) && !leader) {
+      const patrolBtn = '<button data-patrol class="secondary" title="Walk back and forth between here and a tile you pick, by itself each turn, until an enemy shows up (;)">🔁 Patrol</button>';
+      const followBtn = column.length ? '' : '<button data-follow class="secondary" title="Keep next to a unit of yours you pick, catching up whenever it moves (\')">🐾 Follow</button>';
       if (patrolPick === u.id) {
         html += '<p class="order">🔁 Tap the far end of the patrol – a known tile at least 2 tiles away</p><button data-patrol class="secondary wide-btn">✖ Cancel patrol</button>';
+      } else if (followPick === u.id) {
+        html += '<p class="order">🐾 Tap the unit of yours this one should follow</p><button data-follow class="secondary wide-btn">✖ Cancel follow</button>';
       } else {
-        html += '<button data-patrol class="secondary wide-btn" title="Walk back and forth between here and a tile you pick, by itself each turn, until an enemy shows up (;)">🔁 Patrol</button>';
+        html += `<div class="row-btns">${patrolBtn}${followBtn}</div>`;
       }
       if (patrolStatus) html += `<p class="hint">${esc(patrolStatus)}</p>`;
+      if (followStatus) html += `<p class="hint">${esc(followStatus)}</p>`;
     }
-    if (u.goto && u.owner === 0 && !onPatrol(u)) {
+    if (u.goto && u.owner === 0 && !onPatrol(u) && !leader && followingId(u) === null) {
       const r = planRoute(state, u, u.goto.q, u.goto.r);
       html += `<p class="order">➜ Marching to a target${r ? ` · ${r.turns} turn${r.turns === 1 ? '' : 's'}` : ''}</p>`;
       if (!busy()) html += '<button data-cancel-order class="secondary wide-btn">✖ Cancel order</button>';
@@ -867,7 +883,7 @@ function togglePins() {
   pinMode = pinMode ? null : pinChoice;
   pinStatus = '';
   rallyPick = null;
-  swapPick = null; patrolPick = null;
+  swapPick = null; patrolPick = null; followPick = null;
   pending = null;
   updatePinButton();
   sound.play('click');
@@ -949,7 +965,7 @@ function startRallyPick() {
   const city = state.cities.find((c) => c.id === selectedCityId);
   if (!city || city.owner !== 0) return;
   rallyPick = rallyPick === city.id ? null : city.id;
-  swapPick = null; patrolPick = null;
+  swapPick = null; patrolPick = null; followPick = null;
   pending = null;
   sound.play('click');
   draw();
@@ -960,7 +976,7 @@ function startRallyPick() {
 function startSwapPick() {
   if (busy() || state.winner !== null || state.current !== 0) return;
   const u = selectedUnit();
-  if (swapPick !== null) { swapPick = null; patrolPick = null; draw(); return; }
+  if (swapPick !== null) { swapPick = null; patrolPick = null; followPick = null; draw(); return; }
   if (!u || u.owner !== 0) return;
   const partners = swapPartners(state, u);
   if (!partners.length) return;
@@ -976,6 +992,8 @@ function startSwapPick() {
 function doSwap(unitId, otherId) {
   const before = cloneState(state);
   if (!swapUnits(state, unitId, otherId)) { draw(); return; }
+  moveFollowers(state, unitId);
+  moveFollowers(state, otherId);
   if (isUndoableMove(before, state, state.events, 0)) undoStack.push(cloneState(before));
   else undoStack = [];
   const u = getUnit(state, unitId);
@@ -1044,7 +1062,7 @@ function updateCities() {
 function selectFromCities(id) {
   const city = state.cities.find((c) => c.id === id);
   if (busy() || !city) return;
-  pending = null; rallyPick = null; swapPick = null; patrolPick = null;
+  pending = null; rallyPick = null; swapPick = null; patrolPick = null; followPick = null;
   const u = unitAt(state, city.q, city.r);
   selectedId = u && u.owner === 0 ? u.id : null;
   selectedCityId = city.id;
@@ -1210,7 +1228,7 @@ function selectFromTip(btn) {
   const target = getUnit(state, Number(btn.dataset.tipTarget) || 0);
   pending = null;
   rallyPick = null;
-  swapPick = null; patrolPick = null;
+  swapPick = null; patrolPick = null; followPick = null;
   const city = cityId ? state.cities.find((c) => c.id === cityId) : null;
   const q = Number(btn.dataset.tipQ);
   const r = Number(btn.dataset.tipR);
@@ -1229,7 +1247,7 @@ function selectFromArmy(id) {
   if (busy() || !u || u.owner !== 0) return;
   pending = null;
   rallyPick = null;
-  swapPick = null; patrolPick = null;
+  swapPick = null; patrolPick = null; followPick = null;
   selectedId = u.id;
   const city = cityAt(state, u.q, u.r);
   selectedCityId = city ? city.id : null;
@@ -1393,20 +1411,28 @@ function onClick(ev) {
   const p = canvasPoint(ev);
   const hex = pickHex(p.x, p.y);
   const touch = lastPointer === 'touch' || lastPointer === 'pen';
-  const act = decideTap(state, { selectedId, pending, viewer: 0, confirm: touch, rallyCityId: rallyPick, swapUnitId: swapPick, pinKind: pinMode, patrolUnitId: patrolPick }, hex.q, hex.r);
+  const act = decideTap(state, { selectedId, pending, viewer: 0, confirm: touch, rallyCityId: rallyPick, swapUnitId: swapPick, pinKind: pinMode, patrolUnitId: patrolPick, followUnitId: followPick }, hex.q, hex.r);
   pending = null;
   if (act.type === 'none') return;
   if (act.type === 'pin') { pinTap(act.q, act.r, act.kind); return; }
   if (act.type === 'patrol' || act.type === 'patrolCancel') {
-    patrolPick = null;
+    patrolPick = null; followPick = null;
     if (touch) hover = null;
     if (act.type === 'patrol') { doPatrol(act.unitId, act.q, act.r); return; }
     patrolStatus = act.reason ? `No patrol: ${act.reason}.` : '';
     draw();
     return;
   }
+  if (act.type === 'follow' || act.type === 'followCancel') {
+    followPick = null;
+    if (touch) hover = null;
+    if (act.type === 'follow') { doFollow(act.unitId, act.leaderId); return; }
+    followStatus = act.reason ? `No follow: ${act.reason}.` : '';
+    draw();
+    return;
+  }
   if (act.type === 'swap' || act.type === 'swapCancel') {
-    swapPick = null; patrolPick = null;
+    swapPick = null; patrolPick = null; followPick = null;
     if (touch) hover = null;
     if (act.type === 'swap') doSwap(act.unitId, act.otherId);
     else draw();
@@ -1415,7 +1441,7 @@ function onClick(ev) {
   if (act.type === 'rally' || act.type === 'rallyCancel') {
     if (act.type === 'rally' && setRally(state, act.cityId, act.q, act.r)) { sound.play('fortify'); save(); }
     rallyPick = null;
-    swapPick = null; patrolPick = null;
+    swapPick = null; patrolPick = null; followPick = null;
     if (touch) hover = null;
     draw();
     return;
@@ -1439,6 +1465,7 @@ function onClick(ev) {
   if (act.type === 'goto') {
     const before = cloneState(state);
     const result = setOrder(state, act.unitId, act.q, act.r);
+    moveFollowers(state, act.unitId);
     undoStack = [];
     if (touch) hover = null;
     if (result === 'interrupted') showNotice([], [orderText(getUnit(state, act.unitId), result)]);
@@ -1448,6 +1475,7 @@ function onClick(ev) {
   if (act.type === 'move') {
     const before = cloneState(state);
     moveUnit(state, act.unitId, act.q, act.r);
+    moveFollowers(state, act.unitId); // its column catches up (undone together with the move)
     // copy: the animation replays events directly on `before`, so it would mutate it
     if (isUndoableMove(before, state, state.events, 0)) undoStack.push(cloneState(before));
     else undoStack = [];
@@ -1460,6 +1488,7 @@ function onClick(ev) {
   selectedId = act.unitId;
   selectedCityId = act.cityId;
   patrolStatus = '';
+  followStatus = '';
   if (touch) hover = null;
   draw();
 }
@@ -1532,7 +1561,7 @@ function showTooltip(ev, hex) {
 
 function unitTipText(u) {
   const s = unitSummary(state, u);
-  const tags = [s.rank !== RANKS[0].name ? s.rank : '', s.fortified ? 'fortified' : '', s.forcedMarch ? 'forced march' : '', s.hitAndRun ? 'hit and run' : '', s.pursuit ? 'can pursue' : '', s.marching ? 'marching' : '', s.patrol && s.owner === 0 ? 'on patrol' : '', s.exploring ? 'exploring' : '', s.sentry && s.owner === 0 ? (s.sentry === 'heal' ? 'resting' : 'on watch') : '', s.aiming ? 'taking aim' : ''].filter(Boolean);
+  const tags = [s.rank !== RANKS[0].name ? s.rank : '', s.fortified ? 'fortified' : '', s.forcedMarch ? 'forced march' : '', s.hitAndRun ? 'hit and run' : '', s.pursuit ? 'can pursue' : '', s.marching ? 'marching' : '', s.patrol && s.owner === 0 ? 'on patrol' : '', s.following !== null && s.owner === 0 ? 'following' : '', s.exploring ? 'exploring' : '', s.sentry && s.owner === 0 ? (s.sentry === 'heal' ? 'resting' : 'on watch') : '', s.aiming ? 'taking aim' : ''].filter(Boolean);
   if (s.kills) tags.push(`${s.kills} kill${s.kills === 1 ? '' : 's'}`);
   tags.push(...s.perks.map((p) => PERKS.kinds[p].name.toLowerCase()));
   if (s.bounty) tags.push(`bounty ${s.bounty} gold`);
@@ -1611,7 +1640,7 @@ function doEndTurn(force = false) {
   selectedId = null;
   selectedCityId = null;
   rallyPick = null;
-  swapPick = null; patrolPick = null;
+  swapPick = null; patrolPick = null; followPick = null;
   $('tooltip').hidden = true;
   pending = null;
   enemyReplay = null;
@@ -1656,7 +1685,7 @@ function doEndTurn(force = false) {
     if (walked.length) await anim.play(beforeOrders, walked);
     aiRunning = false;
     keepTurnStart();
-    const stopped = orders.filter((o) => ['interrupted', 'blocked', 'done', 'alert', 'beacon', 'healed'].includes(o.result))
+    const stopped = orders.filter((o) => ['interrupted', 'blocked', 'lost', 'done', 'alert', 'beacon', 'healed'].includes(o.result))
       .map((o) => orderText(getUnit(state, o.unitId), o.result, o));
     const alarms = state.winner === null && state.current === 0 ? beaconAlarms(state, 0).map((a) => alarmText(state, a)) : [];
     showNotice(happened, [...grew, ...alarms, ...stopped], report, seasonNews());
@@ -1680,6 +1709,8 @@ function orderText(unit, result, order = {}) {
   if (result === 'done') return `${name} has explored all the land it can reach.`;
   if (result === 'alert') return `${name} on watch spotted an enemy nearby.`;
   if (result === 'healed') return `${name} is fully healed and ready.`;
+  if (result === 'lost') return `${name} lost the unit it followed – order ended.`;
+  if (order.follow) return result === 'interrupted' ? `${name} stopped following: enemy in sight.` : `${name} can't get through – follow ended.`;
   if (order.patrol) return result === 'interrupted' ? `${name} ended its patrol: enemy in sight.` : `${name} can't get through – patrol ended.`;
   return result === 'interrupted' ? `${name} stopped its march: enemy in sight.` : `${name} can't get through – order cancelled.`;
 }
@@ -2068,7 +2099,7 @@ $('treasury').addEventListener('click', (ev) => {
   if (!row || busy()) return;
   const city = state.cities.find((c) => c.id === Number(row.dataset.ledgerCity));
   if (!city || city.owner !== 0) return;
-  pending = null; rallyPick = null; swapPick = null; patrolPick = null;
+  pending = null; rallyPick = null; swapPick = null; patrolPick = null; followPick = null;
   const u = unitAt(state, city.q, city.r);
   selectedId = u && u.owner === 0 ? u.id : null;
   selectedCityId = city.id;
@@ -2134,6 +2165,7 @@ $('info').addEventListener('click', (ev) => {
   if (perkBtn) { perkSelected(perkBtn.dataset.perk); return; }
   if (ev.target.closest('button[data-explore]')) { exploreSelected(); return; }
   if (ev.target.closest('button[data-patrol]')) { startPatrolPick(); return; }
+  if (ev.target.closest('button[data-follow]')) { startFollowPick(); return; }
   if (ev.target.closest('button[data-sentry]')) { sentrySelected(); return; }
   if (ev.target.closest('button[data-pillage]')) { pillageSelected(); return; }
   if (ev.target.closest('button[data-repair]')) { repairSelected(); return; }
@@ -2179,6 +2211,7 @@ window.addEventListener('keydown', (ev) => {
   else if (act.type === 'march') marchSelected();
   else if (act.type === 'explore') exploreSelected();
   else if (act.type === 'patrol') startPatrolPick();
+  else if (act.type === 'follow') startFollowPick();
   else if (act.type === 'sentry') sentrySelected();
   else if (act.type === 'pillage') pillageSelected();
   else if (act.type === 'repair') repairSelected();
@@ -2206,8 +2239,9 @@ window.addEventListener('keydown', (ev) => {
   else if (act.type === 'escape') {
     if (busy()) { anim.skip(); return; }
     if (pinMode) { togglePins(); return; }
-    if (swapPick !== null) { swapPick = null; patrolPick = null; draw(); return; }
-    if (patrolPick !== null) { patrolPick = null; draw(); return; }
+    if (swapPick !== null) { swapPick = null; patrolPick = null; followPick = null; draw(); return; }
+    if (patrolPick !== null) { patrolPick = null; followPick = null; draw(); return; }
+    if (followPick !== null) { followPick = null; draw(); return; }
     if (rallyPick !== null) { rallyPick = null; draw(); return; }
     selectedId = null; selectedCityId = null; pending = null; draw();
   }
@@ -2219,7 +2253,7 @@ async function replayEnemyTurn() {
   if (replaying) { anim.skip(); return; }
   if (busy() || !enemyReplay) return;
   replaying = true;
-  selectedId = null; selectedCityId = null; pending = null; rallyPick = null; swapPick = null; patrolPick = null;
+  selectedId = null; selectedCityId = null; pending = null; rallyPick = null; swapPick = null; patrolPick = null; followPick = null;
   $('tooltip').hidden = true;
   const speed = anim.speed;
   if (!speed) anim.speed = 1;
@@ -2298,7 +2332,7 @@ function selectNextUnit() {
   if (busy() || state.winner !== null) return;
   pending = null;
   rallyPick = null;
-  swapPick = null; patrolPick = null;
+  swapPick = null; patrolPick = null; followPick = null;
   const cur = selectedUnit();
   const next = nextActiveUnit(state, 0, cur && cur.owner === 0 ? cur.id : null);
   selectedId = next ? next.id : null;
@@ -2455,7 +2489,7 @@ function startPatrolPick() {
   if (busy() || state.winner !== null || state.current !== 0) return;
   const u = selectedUnit();
   patrolStatus = '';
-  if (patrolPick !== null) { patrolPick = null; draw(); return; }
+  if (patrolPick !== null) { patrolPick = null; followPick = null; draw(); return; }
   if (!u || u.owner !== 0 || onPatrol(u)) return;
   rallyPick = null;
   swapPick = null;
@@ -2463,6 +2497,33 @@ function startPatrolPick() {
   patrolPick = u.id;
   sound.play('click');
   draw();
+}
+
+// Starts (or cancels) picking the unit the selected one should follow (' / panel button).
+function startFollowPick() {
+  if (busy() || state.winner !== null || state.current !== 0) return;
+  const u = selectedUnit();
+  followStatus = '';
+  if (followPick !== null) { followPick = null; draw(); return; }
+  if (!u || u.owner !== 0 || followingId(u) !== null || onPatrol(u) || followersOf(state, u).length) return;
+  rallyPick = null;
+  swapPick = null;
+  patrolPick = null;
+  pending = null;
+  followPick = u.id;
+  sound.play('click');
+  draw();
+}
+
+// Orders a unit to follow another; it catches up right away, animated. The follower stays selected.
+function doFollow(unitId, leaderId) {
+  const before = cloneState(state);
+  const result = setFollow(state, unitId, leaderId);
+  if (result === null) { draw(); return; }
+  undoStack = [];
+  sound.play('fortify');
+  if (result === 'blocked') showNotice([], [orderText(getUnit(state, unitId), result, { follow: true })]);
+  afterAction(before);
 }
 
 // Sends a unit patrolling to (q, r) and back; it walks right away, animated.
@@ -2629,7 +2690,7 @@ function restartTurn() {
   selectedCityId = null;
   pending = null;
   rallyPick = null;
-  swapPick = null; patrolPick = null;
+  swapPick = null; patrolPick = null; followPick = null;
   $('tooltip').hidden = true;
   sound.play('click');
   save();
@@ -2680,6 +2741,7 @@ window.__game = {
   rallyPicking: () => rallyPick,
   swapPicking: () => swapPick,
   patrolPicking: () => patrolPick,
+  followPicking: () => followPick,
   pinMode: () => pinMode,
   togglePins,
   isBusy: busy,

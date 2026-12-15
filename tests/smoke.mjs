@@ -1985,6 +1985,66 @@ try {
   if (!patrolled.panel.includes('On patrol') || !patrolled.panel.includes('End patrol')) throw new Error('patrol: panel does not show the patrol');
   await page.screenshot({ path: 'artifacts/screenshot-patrol.png' });
 
+  // follow: the archer's panel button starts picking, a click on the warrior makes it follow; then the
+  // warrior moves by click and the archer rides along next to it
+  const fol = await page.evaluate(async () => {
+    const rnd = await import('./src/render.js');
+    window.__game.newGame(31, { fog: false, happenings: false });
+    const st = window.__game.getState();
+    const lead = st.units.find((x) => x.owner === 0 && x.type === 'warrior');
+    const tail = st.units.find((x) => x.owner === 0 && x.type === 'archer');
+    window.__game.refresh();
+    const rect = document.getElementById('board').getBoundingClientRect();
+    const k = rect.width / rnd.canvasSize(st).w;
+    const at = (p) => { const cc = rnd.tileCenter(p.q, p.r); return { x: rect.left + cc.x * k, y: rect.top + cc.y * k }; };
+    return { lead: lead.id, tail: tail.id, leadAt: at(lead), tailAt: at(tail) };
+  });
+  await page.mouse.click(fol.tailAt.x, fol.tailAt.y);
+  await page.click('#info button[data-follow]');
+  if ((await page.evaluate(() => window.__game.followPicking())) !== fol.tail) throw new Error('follow: picking did not start');
+  if (!(await page.textContent('#info')).includes('Tap the unit of yours this one should follow')) throw new Error('follow: panel does not show the picking');
+  await page.mouse.click(fol.leadAt.x, fol.leadAt.y);
+  await page.waitForFunction(() => !window.__game.isBusy(), null, { timeout: 10000 });
+  const following = await page.evaluate((id) => {
+    const u = window.__game.getState().units.find((x) => x.id === id);
+    return { goto: u.goto, picking: window.__game.followPicking(), panel: document.getElementById('info').textContent };
+  }, fol.tail);
+  if (!following.goto || following.goto.follow !== fol.lead || following.picking !== null) throw new Error(`follow: no follow order ${JSON.stringify(following)}`);
+  if (!following.panel.includes('Following the Warrior') || !following.panel.includes('Stop following')) throw new Error(`follow: panel does not show it ${following.panel}`);
+  // the leader marches two tiles away from the capital – the archer comes along
+  const step = await page.evaluate(async (ids) => {
+    const g = await import('./src/game.js');
+    const rnd = await import('./src/render.js');
+    const st = window.__game.getState();
+    const lead = st.units.find((x) => x.id === ids.lead);
+    const hexDist = (a, b) => Math.max(Math.abs(a.q - b.q), Math.abs(a.r - b.r), Math.abs(a.q + a.r - b.q - b.r));
+    const tail = st.units.find((x) => x.id === ids.tail);
+    const [kk] = [...g.reachable(st, lead).keys()].filter((kx) => {
+      const [q, r] = kx.split(',').map(Number);
+      return !g.cityAt(st, q, r) && hexDist({ q, r }, tail) >= 2;
+    });
+    if (!kk) return { error: 'no tile for the leader' };
+    const [q, r] = kk.split(',').map(Number);
+    const rect = document.getElementById('board').getBoundingClientRect();
+    const k = rect.width / rnd.canvasSize(st).w;
+    const at = (p) => { const cc = rnd.tileCenter(p.q, p.r); return { x: rect.left + cc.x * k, y: rect.top + cc.y * k }; };
+    return { t: { q, r }, leadAt: at(lead), to: at({ q, r }) };
+  }, fol);
+  if (step.error) throw new Error(`follow: ${step.error}`);
+  await page.mouse.click(step.leadAt.x, step.leadAt.y);
+  await page.mouse.click(step.to.x, step.to.y);
+  await page.waitForFunction(() => !window.__game.isBusy(), null, { timeout: 10000 });
+  const rode = await page.evaluate((ids) => {
+    const st = window.__game.getState();
+    const lead = st.units.find((x) => x.id === ids.lead);
+    const tail = st.units.find((x) => x.id === ids.tail);
+    const hexDist = (a, b) => Math.max(Math.abs(a.q - b.q), Math.abs(a.r - b.r), Math.abs(a.q + a.r - b.q - b.r));
+    return { d: hexDist(lead, tail), lead: [lead.q, lead.r], follow: tail.goto && tail.goto.follow, panel: document.getElementById('info').textContent };
+  }, fol);
+  if (rode.lead[0] !== step.t.q || rode.lead[1] !== step.t.r || rode.d > 1 || rode.follow !== fol.lead) throw new Error(`follow: the archer did not ride along ${JSON.stringify(rode)}`);
+  if (!rode.panel.includes('Followed by Archer')) throw new Error(`follow: leader panel does not name its column ${rode.panel}`);
+  await page.screenshot({ path: 'artifacts/screenshot-follow.png' });
+
   // road building: a warrior next to the capital builds a road with the panel button, the tile panel names it
   const road = await page.evaluate(async () => {
     const g = await import('./src/game.js');
