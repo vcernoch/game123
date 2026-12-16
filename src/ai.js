@@ -6,10 +6,10 @@ import {
   threatTiles, cityAt, upgradeOptions, upgradeUnit, ruinBelieved, canPillage, pillage, isPillaged, repair, pillageTurnsLeft, territoryOwner,
   swapPartners, swapUnits, canBuildRoad, buildRoad, roadLinks, canFell, fellForest, canPlant, plantForest, canFarm, buildFarm, farmCities, growthRate, citySize, tradeTargets, cutsAt, cityUnrest,
   focusOf, setFocus, citySieged, gateSpots, encirclers, cityEncircled, isPassable, canLevy, levy, marchReach, forceMarch, canWithdraw, pursuitTile, perkOptions, learnPerk, frostBound, campSaves, bountyFor, restHp, wallsStand, canStockade, buildStockade, canBeacon, lightBeacon, beaconReveals,
-  canAim, takeAim, focusTarget, carryOutStrikes, gangUpRisk, moveExposure, wallRepairCost, repairWalls,
+  canAim, takeAim, focusTarget, carryOutStrikes, gangUpRisk, moveExposure, wallRepairCost, repairWalls, escortSpot, screenable,
 } from './game.js';
 export { gateSpots }; // the siege planner shares it with the player's view
-import { UNIT_TYPES, TERRAIN, ROADWORK, TIMBER, PLANTING, FARMS, GROWTH, FOCUS, LEVY, FORCED_MARCH, PURSUIT, PERKS, SEASONS, SIEGE, BREACH, STOCKADE, BEACON, TERRITORY, OVERWATCH, AI_FOCUS } from './rules.js';
+import { UNIT_TYPES, TERRAIN, ROADWORK, TIMBER, PLANTING, FARMS, GROWTH, FOCUS, LEVY, FORCED_MARCH, PURSUIT, PERKS, SEASONS, SIEGE, BREACH, STOCKADE, BEACON, TERRITORY, OVERWATCH, AI_FOCUS, AI_ESCORT } from './rules.js';
 
 // What the AI knows about the map. On hard it sees everything, otherwise only what it has explored and sees.
 export function aiKnowledge(state, me) {
@@ -31,6 +31,7 @@ export function runAITurn(state) {
   const danger = dangerMap(state, me, know);
   focusFire(state, me, know, garrisons);
   if (state.winner !== null) return;
+  const escorts = escortPairs(state, me, know, garrisons); // escort id -> charge id
   // archers and catapults go first so melee units can finish weakened targets (focus fire)
   const ids = state.units
     .filter((u) => u.owner === me)
@@ -55,7 +56,9 @@ export function runAITurn(state) {
       if (plan) continue;
       if (tryBestAttack(state, unit)) continue;
       if (pillage(state, unit.id) || repair(state, unit.id)) continue; // already standing on an enemy / own pillaged resource
-      moveTowardsGoal(state, unit, danger.get());
+      const charge = escorts.has(id) && getUnit(state, escorts.get(id));
+      if (charge) guardCharge(state, unit, charge, know); // an escort keeps by its catapult or archer instead
+      else moveTowardsGoal(state, unit, danger.get());
       const after = getUnit(state, id);
       if (after && !tryBestAttack(state, after) && !pillage(state, after.id)) repair(state, after.id);
     }
@@ -79,6 +82,69 @@ export function runAITurn(state) {
   layFarm(state, me, know);
   setFocuses(state, me, know);
   learnPerks(state, me); // units promoted in this turn's fights
+}
+
+// ---------- escorts ----------
+// Catapults and archers near a visible enemy get a melee bodyguard that screens them (AI_ESCORT, SCREEN).
+// Returns a Map escort id -> charge id; empty on Easy, on the other player's turn or after the game. Pure.
+export function escortPairs(state, me, know = aiKnowledge(state, me), garrisons = new Map()) {
+  const pairs = new Map();
+  if (!difficultyOf(state, me).escort || state.current !== me || state.winner !== null) return pairs;
+  const mine = state.units.filter((u) => u.owner === me);
+  const enemies = state.units.filter((u) => u.owner !== me && know.sees(u.q, u.r));
+  if (!enemies.length) return pairs;
+  const nearest = (u) => Math.min(...enemies.map((e) => distance(e, u)));
+  const inOwnCity = (u) => { const c = cityAt(state, u.q, u.r); return !!c && c.owner === me; };
+  const charges = mine
+    .filter((u) => screenable(u) && !garrisons.has(u.id) && !inOwnCity(u) && nearest(u) <= AI_ESCORT.danger)
+    .sort((a, b) => (b.type === 'catapult') - (a.type === 'catapult') || nearest(a) - nearest(b) || a.id - b.id);
+  for (const charge of charges) {
+    if (pairs.size >= AI_ESCORT.max) break;
+    let best = null;
+    for (const u of mine) {
+      const t = UNIT_TYPES[u.type];
+      if (t.range !== 1 || t.noCapture || pairs.has(u.id) || garrisons.has(u.id) || isWounded(u)) continue;
+      const d = distance(u, charge);
+      if (d > AI_ESCORT.reach) continue;
+      const bd = best && UNIT_TYPES[best.u.type].def;
+      if (!best || d < best.d || (d === best.d && (t.def > bd || (t.def === bd && u.id < best.u.id)))) best = { u, d };
+    }
+    if (best) pairs.set(best.u.id, charge.id);
+  }
+  return pairs;
+}
+
+// Where the escort should go this turn: the free tile next to its charge that is closest to the nearest visible
+// enemy (staying wins a tie), else the farthest reachable step of the way there. { q, r }, or null to stay.
+// Foreign cities are never entered – an escort doesn't wander off to capture. Pure.
+export function escortTile(state, unit, charge, know = aiKnowledge(state, unit.owner)) {
+  const enemies = state.units.filter((u) => u.owner !== unit.owner && know.sees(u.q, u.r));
+  const near = (p) => (enemies.length ? Math.min(...enemies.map((e) => distance(e, p))) : 0);
+  const foreign = (p) => { const c = cityAt(state, p.q, p.r); return !!c && c.owner !== unit.owner; };
+  const reach = unit.movesLeft > 0 ? reachable(state, unit) : new Map();
+  let best = distance(unit, charge) === 1 ? { q: unit.q, r: unit.r, d: near(unit), cost: 0, stay: true } : null;
+  for (const n of neighbors(charge.q, charge.r)) {
+    const k = key(n.q, n.r);
+    if (!reach.has(k) || foreign(n)) continue;
+    const d = near(n);
+    const cost = reach.get(k);
+    if (!best || d < best.d || (d === best.d && !best.stay && cost < best.cost)) best = { q: n.q, r: n.r, d, cost };
+  }
+  if (best) return best.stay ? null : { q: best.q, r: best.r };
+  if (!reach.size) return null;
+  const spot = escortSpot(state, unit, charge);
+  if (!spot || !spot.path) return null;
+  for (let i = spot.path.length - 1; i > 0; i--) {
+    const p = spot.path[i];
+    if (reach.has(key(p.q, p.r)) && !foreign(p)) return { q: p.q, r: p.r };
+  }
+  return null;
+}
+
+// The escort's move (when it had no strike to make): step into place next to its charge.
+function guardCharge(state, unit, charge, know) {
+  const to = escortTile(state, unit, charge, know);
+  if (to) moveUnit(state, unit.id, to.q, to.r);
 }
 
 // Units that keep out of focus fire: garrisons (they hold their city) and wounded units with an enemy near

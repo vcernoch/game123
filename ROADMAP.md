@@ -220,6 +220,7 @@ Check off `[x]` when done. Add new ideas to the end of the relevant phase or to 
 ## Phase 40 – standing orders (own improvements)
 - [x] Patrol (🔁 / ;): a unit walks back and forth between where it stands and a known tile 2+ tiles away (picked on the map after the panel button), by itself at the start of each turn like a move order; it never takes a foreign city, turns round when an own unit stands on its far post, Tab / the end-turn reminder skip it, the army list says "on patrol"; an enemy in sight or any other order ends it (the bar says so); a badge on the unit
 - [x] Follow (🐾 / '): a unit picks another own unit to escort – it walks to the cheapest free tile next to it right after the leader moves (undoable together) and at the start of each turn after the other orders; never takes a foreign city, Tab skips it, the army list says "following"; one leader per column, at most 3 followers; an enemy in sight at the start of a turn, the leader's death or any other order ends it; footprints badge on the unit
+- [x] Screen and AI escorts (🛡): an archer or catapult with an own melee unit (not a scout) next to it defends +25 % against melee attacks and counterattacks – attack preview, combat breakdown, tooltip and unit panel show it; on Normal and Hard the AI gives its catapults and archers near a visible enemy a melee bodyguard (catapults first, at most 2 a turn) that steps next to its charge on the side facing the enemy when it has no strike to make
 
 ## Ideas (unordered)
 - Diplomacy with multiple AIs

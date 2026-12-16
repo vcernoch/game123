@@ -1783,7 +1783,16 @@ try {
   if (!(await page.textContent('#info')).includes('Pillage (+6 gold)')) throw new Error('pillage: no button in the unit panel');
   await page.click('#info button[data-pillage]');
   await page.waitForFunction(() => !window.__game.isBusy(), null, { timeout: 5000 });
-  await page.mouse.click(raid.horses.x, raid.horses.y);
+  // the panel of the first raider may have scrolled the page – measure the horses tile again
+  const horsesAt = await page.evaluate(async (h) => {
+    const rnd = await import('./src/render.js');
+    window.scrollTo(0, 0);
+    const rect = document.getElementById('board').getBoundingClientRect();
+    const k = rect.width / rnd.canvasSize(window.__game.getState()).w;
+    const c = rnd.tileCenter(h.q, h.r);
+    return { x: rect.left + c.x * k, y: rect.top + c.y * k };
+  }, raid.horses);
+  await page.mouse.click(horsesAt.x, horsesAt.y);
   await page.keyboard.press('p');
   await page.waitForFunction(() => !window.__game.isBusy(), null, { timeout: 5000 });
   await page.keyboard.press('Escape');
@@ -2000,6 +2009,10 @@ try {
     return { lead: lead.id, tail: tail.id, leadAt: at(lead), tailAt: at(tail) };
   });
   await page.mouse.click(fol.tailAt.x, fol.tailAt.y);
+  // screen: the archer starts next to the warrior, so its panel says it is screened
+  const screenPanel = await page.textContent('#info');
+  if (!screenPanel.includes('🛡 Screened by a Warrior: +25 % defense against melee')) throw new Error(`screen: archer panel does not show it ${screenPanel}`);
+  await page.screenshot({ path: 'artifacts/screenshot-screen.png' });
   await page.click('#info button[data-follow]');
   if ((await page.evaluate(() => window.__game.followPicking())) !== fol.tail) throw new Error('follow: picking did not start');
   if (!(await page.textContent('#info')).includes('Tap the unit of yours this one should follow')) throw new Error('follow: panel does not show the picking');

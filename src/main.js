@@ -3,7 +3,7 @@ import {
   createGame, reachable, attackTargets, moveUnit, attack, buyUnit, endTurn,
   unitAt, cityAt, getUnit, incomeOf, previewAttack, combatBreakdown, combatLines, tileAt, pathTo, nextActiveUnit, cityInfo,
   cloneState, drainEvents, migrateState, logFor, turnReport, reportText, reportIsBad, isUndoableMove, canFortify, fortify, canForceMarch, forceMarch, marchReach, canSentry, sentry, SENTRY_TEXT, animSpeedOf, nextAnimSpeed, activeUnits, territoryOwner, cityResources, unitSummary, planRoute, setOrder, runOrders, cancelOrder, visibleTiles, exploredTiles, build, unitCost, hasBuilding,
-  rankOf, rankMult, buildingCost, inspiredUnits, bountyFor, unitMove, factionOf, riverDefense, givesCover, flankers, zocTiles, threatTiles, enemyReach, reachText, strikePlan, strikeText, carryOutStrikes, carryOutText, exportGame, importGame, saveFileName, slotRecord, readSlot, slotText, slotKey, turnCheckpoint, restartCheck, restartText, turnHistory, historyEntries, rewindCheck, historyText, parseSeed, restartOptions,
+  rankOf, rankMult, buildingCost, inspiredUnits, bountyFor, unitMove, factionOf, riverDefense, givesCover, screenable, screenGuard, guardName, flankers, zocTiles, threatTiles, enemyReach, reachText, strikePlan, strikeText, carryOutStrikes, carryOutText, exportGame, importGame, saveFileName, slotRecord, readSlot, slotText, slotKey, turnCheckpoint, restartCheck, restartText, turnHistory, historyEntries, rewindCheck, historyText, parseSeed, restartOptions,
   upgradeOptions, upgradeUnit, canDisband, disbandRefund, disbandUnit, chargeReady, movesAfterAttack, pursuesInto,
   updateSightings, lastSeen, lastSeenAt, lastSeenText, armyOverview, ARMY_STATUS, ruinBelieved,
   canExplore, setExplore, setPatrol, onPatrol, setFollow, followingId, followersOf, moveFollowers, canPillage, pillageKind, pillage, isPillaged, pillageTurnsLeft, canRepair, repair,
@@ -28,7 +28,7 @@ import { SHORTCUTS, keyAction, recruitKey } from './keys.js';
 import { render, renderMinimap, canvasSize, pickHex, tileCenter, drawKeySample } from './render.js';
 import { key, neighbors, distance } from './hex.js';
 import {
-  UNIT_TYPES, TERRAIN, PLAYERS, DIFFICULTY, BUILDINGS, RANKS, FACTIONS, MAP_SIZES, MINIMAP, RIVER, HAPPENINGS, FORTIFY, FORCED_MARCH, TERRITORY, ECONOMY, RESOURCES, HIGH_GROUND, CHARGE, INSPIRE, RUINS, PILLAGE, REPAIR, ROADWORK, TIMBER, PLANTING, FARMS, STOCKADE, BEACON, SENTRY, FOCUS, LEVY, PERKS, SEASONS, LEDGER, OUTLOOK, BREACH, OVERWATCH, COVER, SAVE_SLOTS, PINS,
+  UNIT_TYPES, TERRAIN, PLAYERS, DIFFICULTY, BUILDINGS, RANKS, FACTIONS, MAP_SIZES, MINIMAP, RIVER, HAPPENINGS, FORTIFY, FORCED_MARCH, TERRITORY, ECONOMY, RESOURCES, HIGH_GROUND, CHARGE, INSPIRE, RUINS, PILLAGE, REPAIR, ROADWORK, TIMBER, PLANTING, FARMS, STOCKADE, BEACON, SENTRY, FOCUS, LEVY, PERKS, SEASONS, LEDGER, OUTLOOK, BREACH, OVERWATCH, COVER, SCREEN, SAVE_SLOTS, PINS,
 } from './rules.js';
 
 const SAVE_KEY = 'game123-save';
@@ -169,6 +169,18 @@ function inspireLine(u) {
   return `<p class="inspire">Inspires ${who} (+${Math.round(INSPIRE.defBonus * 100)} % defense)</p>`;
 }
 
+// "🛡 Screened by a Warrior …" for an own archer or catapult (or how to screen it).
+function screenLine(u) {
+  if (u.owner !== 0 || !screenable(u)) return '';
+  const pct = Math.round(SCREEN.defBonus * 100);
+  const guard = screenGuard(state, u);
+  if (guard) return `<p class="screen">🛡 Screened by ${esc(guardName(guard))}: +${pct} % defense against melee</p>`;
+  // the hint only when it matters: a visible enemy melee unit within 3 tiles
+  const vis = visibleTiles(state, 0);
+  const rush = state.units.some((e) => e.owner !== u.owner && UNIT_TYPES[e.type].range === 1 && distance(e, u) <= 3 && vis.has(key(e.q, e.r)));
+  return rush ? `<p class="hint">🛡 Unscreened: a melee unit of yours next to it would add +${pct} % defense against melee</p>` : '';
+}
+
 // "💰 Bounty on its head: 6 gold" for a named hero (own: what the enemy earns; enemy: what you earn).
 function bountyLine(u) {
   const gold = bountyFor(u);
@@ -195,6 +207,8 @@ function attackLabel(attacker, target, preview) {
   if (preview.stockade) label += ` · target behind a stockade (defense +${Math.round(preview.stockade * 100)} %)`;
   if (preview.cover) label += ` · 🌲 target in cover (defense +${Math.round(preview.cover * 100)} % against shots)`;
   if (preview.counterCover) label += ` · 🌲 your cover blunts the shot back`;
+  if (preview.screen) label += ` · 🛡 target screened (defense +${Math.round(preview.screen * 100)} % against melee)`;
+  if (preview.counterScreen) label += ` · 🛡 your screen blunts the blow back`;
   if (preview.inspired) label += ` · target inspired (defense +${Math.round(preview.inspired * 100)} %)`;
   const keep = preview.dies ? 0 : movesAfterAttack(state, attacker);
   if (keep > 0) label += ` · then ${fmt(keep)} move to pull back`;
@@ -553,7 +567,7 @@ function updateHud() {
     html += `<h3>${u.name ? `<span class="hero">${esc(u.name)}</span> ` : ''}${t.name} <span class="tag" style="background:${PLAYERS[u.owner].color}">${PLAYERS[u.owner].name}</span></h3>
       <p>HP ${u.hp}/${t.hp} · Attack ${fmt(t.atk * rankMult(u) * perkAttackMult(u))} · Defense ${fmt(t.def * rankMult(u))} · Range ${t.range}</p>
       <p>Move ${fmt(u.movesLeft)}/${unitMove(state, u)}${u.fortified ? '' : u.hasAttacked ? (u.movesLeft > 0 ? ' · already attacked' : ' · done for this turn') : ''}${chargeReady(state, u) ? ` · <span class="charge">charge ready (+${Math.round(CHARGE.atkBonus * 100)} %)</span>` : ''}</p>
-      <p>${rankLine(u)}</p>${perkText(u) ? `<p class="perks">Perks: ${perkText(u)}</p>` : ''}${inspireLine(u)}${bountyLine(u)}${outlookLine(u)}${reachLine(u)}${strikeLine(u)}${healLine(u)}${restLine(u)}${frostLine(u)}${t.desc ? `<p class="hint">${t.desc}</p>` : ''}`;
+      <p>${rankLine(u)}</p>${perkText(u) ? `<p class="perks">Perks: ${perkText(u)}</p>` : ''}${inspireLine(u)}${screenLine(u)}${bountyLine(u)}${outlookLine(u)}${reachLine(u)}${strikeLine(u)}${healLine(u)}${restLine(u)}${frostLine(u)}${t.desc ? `<p class="hint">${t.desc}</p>` : ''}`;
     if (u.owner === 0 && !busy() && state.current === 0 && perkChoices(u)) html += perkPanel(u);
     if (onPatrol(u) && u.owner === 0) {
       html += '<p class="order">🔁 On patrol – walks between its two posts each turn until an enemy shows up</p>';

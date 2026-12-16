@@ -187,6 +187,7 @@ fieldset small.challenge-current:empty { display: none; }
 .order { color: #ffe27a; }
 .charge { color: #ffb74d; font-weight: 600; }
 .inspire { color: #f2c94c; }
+.screen { color: #8fc1e3; }
 .bounty { color: #ffe27a; }
 .outlook { color: #ffd98a; }
 .reach { color: #cfd6e4; }

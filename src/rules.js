@@ -100,9 +100,9 @@ export const NO_FACTION = { name: '—', desc: '' };
 // seesAll: AI ignores the fog of war; incomeBonus: extra gold per turn; startGold: extra gold at the start;
 // caution: how much the AI hesitates to attack (higher = more cautious, plays worse).
 export const DIFFICULTY = {
-  easy:   { name: 'Easy',      seesAll: false, incomeBonus: -2, startGold: -10, caution: 1.6, focusFire: false, evade: false },
-  normal: { name: 'Normal',    seesAll: false, incomeBonus: 0,  startGold: 0,   caution: 1,   focusFire: true,  evade: true },
-  hard:   { name: 'Hard',      seesAll: true,  incomeBonus: 3,  startGold: 10,  caution: 0.8, focusFire: true,  evade: true },
+  easy:   { name: 'Easy',      seesAll: false, incomeBonus: -2, startGold: -10, caution: 1.6, focusFire: false, evade: false, escort: false },
+  normal: { name: 'Normal',    seesAll: false, incomeBonus: 0,  startGold: 0,   caution: 1,   focusFire: true,  evade: true,  escort: true },
+  hard:   { name: 'Hard',      seesAll: true,  incomeBonus: 3,  startGold: 10,  caution: 0.8, focusFire: true,  evade: true,  escort: true },
 };
 // AI focus fire (difficulty `focusFire`): before its units act one by one, the AI looks for visible enemy units
 // that 2 to ADVISOR.focusMax of its units can destroy together this turn without losing one (the player's strike
@@ -114,6 +114,12 @@ export const DIFFICULTY = {
 // could destroy them together (the player's gang-up warning) step back to its refuge tile, or fortify when that
 // alone keeps them alive.
 export const AI_FOCUS = { maxKills: 3, maxEvades: 3, evadeTries: 4 };
+// AI escorts (difficulty `escort`): before its units act, the AI pairs each of its catapults and archers that
+// stands outside its own cities with a visible enemy within `danger` tiles with its nearest fit melee unit (not a
+// scout, a garrison or a wounded unit) within `reach` tiles – catapults first, at most `max` pairs a turn. The
+// ranged units move first; an escort with no strike to make then steps to the free tile next to its charge that
+// is closest to the enemy (it screens the charge, see SCREEN) instead of chasing its own goal.
+export const AI_ESCORT = { danger: 4, reach: 3, max: 2 };
 
 // Roads: a step from a road tile to another road tile costs only this many movement points.
 export const ROAD_COST = 0.5;
@@ -432,6 +438,11 @@ export const FARMS = { gold: 5, perCity: 2, aiReserve: 18 };
 export const COMBAT = { damage: 4, counter: 3 };
 
 export const COVER = { terrain: ['forest'], defBonus: 0.25 };
+
+// Screen: an archer or catapult with an own melee unit (range 1, not a scout) next to it defends `defBonus`
+// better against melee units (range 1) – their attacks and their counterattacks; the bodyguard catches the rush.
+// Shots from other archers and catapults are unaffected. It adds to the other situational defense bonuses.
+export const SCREEN = { defBonus: 0.25 };
 
 export const STOCKADE = { gold: 6, defBonus: 0.25, razeGold: 2, aiReserve: 14, aiThreat: 3, aiRaid: 0.97 };
 

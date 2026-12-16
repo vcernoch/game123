@@ -2,6 +2,20 @@
 
 Newest entry on top. Format: date – what was done – test status – questions for Vladimír.
 
+## 2026-12-16 – Screen and AI escorts (v0.98.0)
+- **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.98.0) is ahead of `main` (v0.37.0) – please merge it.
+- Starting state green (211 logic tests + smoke).
+- Phase 40 (standing orders), third own improvement. The Follow order let a warrior walk next to a catapult, but standing there did nothing for the catapult (defense 1) – a horseman could still ride in and smash it. Now a bodyguard matters, and the AI uses one too.
+- I first tried the AI escorts alone: in 60 AI-vs-AI games (one side escorting, the other not) results and ranged-unit losses stayed within noise, because the guard gave no rule benefit. So the screen rule came first, escorts on top.
+- `SCREEN` in `rules.js` (`defBonus` 0.25). In `game.js`: `screenable` (range > 1), `screenGuard` (own melee non-scout neighbour, lowest id), `screenBonus` (only against a melee attacker – attacks and counterattacks; shots unaffected), `guardName`. Added to `defenseValue`'s situational sum, `previewAttack` (`screen`, `counterScreen`), the combat breakdown ("screened by a Warrior +25 %") and `unitSummary` notes (tooltip).
+- AI: `AI_ESCORT` in `rules.js` (`danger` 4, `reach` 3, `max` 2) and difficulty flag `escort` (Normal, Hard). `escortPairs` in `ai.js` pairs catapults (first) and archers outside own cities with a visible enemy within 4 with the nearest fit melee unit within 3 (spearman over warrior on a tie; not garrisons, wounded or scouts). In the unit loop an escort still makes its strikes, pillages and repairs as before, but instead of `moveTowardsGoal` it steps via `escortTile` to the free tile next to its charge closest to the enemy (never a foreign city), or as far along the way as it can.
+- UI: attack preview "🛡 target screened (defense +25 % against melee)" / "🛡 your screen blunts the blow back"; unit panel of an own archer/catapult "🛡 Screened by a Warrior: +25 % defense against melee", or an "Unscreened" hint only when a visible enemy melee unit is within 3 tiles. Help text updated.
+- Balance (60 AI-vs-AI games, Normal, 300 half-turns max, screen on for both): no escorts 30 : 28 (2 stalemates); side 0 escorting 30 : 27 (3); side 1 escorting 31 : 26 (3) – within noise; the escorting side's ranged losses per unit-turn changed ±15 % in either direction. Known limitation: like flanking, the attack preview counts a guard hidden in the fog.
+- No state structure change (`state.version` stays 47).
+- Test adjusted (not weakened): the smoke pillage check clicked the second raider at a screen position measured before the first raider's (now taller) panel scrolled the page; it now scrolls back and measures the tile again.
+- Tests: +2 logic (screen: no guard / scout / own warrior, melee vs shot vs no attacker, exact defense factor, preview, breakdown, tooltip, counter-screen, enemy catapult, names; AI escorts: pairing, best side, stay, step on the way, no moves, every exclusion, Easy, priority and cap, a real AI turn ends with the warrior screening the catapult). Smoke test: the starting archer's panel shows it is screened (`artifacts/screenshot-screen.png`).
+- Status: `npm run check` green (213 logic tests + smoke).
+
 ## 2026-12-15 – Follow (v0.97.0)
 - **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.97.0) is ahead of `main` (v0.37.0) – please merge it.
 - Starting state green (210 logic tests + smoke).

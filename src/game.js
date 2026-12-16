@@ -4,7 +4,7 @@ import { generateMap, hasRiverEdge } from './map.js';
 import {
   TERRAIN, UNIT_TYPES, PLAYERS, ECONOMY, VISION, DIFFICULTY, BUILDINGS, BUILDING_EFFECTS, RANKS, XP, ROAD_COST, RIVER, FLANK, HIGH_GROUND, CHARGE, SKIRMISH, PURSUIT, INSPIRE,
   FACTIONS, NO_FACTION, MAP_SIZES, HAPPENINGS, FORTIFY, TERRITORY, RESOURCES,
-  UPGRADES, UPGRADE, DISBAND, SIGHTINGS, RUINS, EXPLORE, PATROL, FOLLOW, PILLAGE, SACK, BOUNTY, REPAIR, ROADWORK, TIMBER, PLANTING, FARMS, SENTRY, VOLLEY, FORCED_MARCH, ANIM_SPEEDS, HEROES, MILESTONES, ADVISOR, COMBAT, GROWTH, TRADE, UNREST, FOCUS, LEVY, PERKS, SEASONS, LEDGER, OUTLOOK, EXPOSURE, HEAL_FORECAST, REST_SPOT, SIEGE, BREACH, STOCKADE, BEACON, OVERWATCH, COVER, STRIKES, SAVE_SLOTS, TURN_HISTORY, PINS, CITY_LIST, MAP_KEY, SCORE, RECORDS, MEDALS, CAREER, DAILY, SHARE, CHALLENGE, RIVAL,
+  UPGRADES, UPGRADE, DISBAND, SIGHTINGS, RUINS, EXPLORE, PATROL, FOLLOW, PILLAGE, SACK, BOUNTY, REPAIR, ROADWORK, TIMBER, PLANTING, FARMS, SENTRY, VOLLEY, FORCED_MARCH, ANIM_SPEEDS, HEROES, MILESTONES, ADVISOR, COMBAT, GROWTH, TRADE, UNREST, FOCUS, LEVY, PERKS, SEASONS, LEDGER, OUTLOOK, EXPOSURE, HEAL_FORECAST, REST_SPOT, SIEGE, BREACH, STOCKADE, BEACON, OVERWATCH, COVER, SCREEN, STRIKES, SAVE_SLOTS, TURN_HISTORY, PINS, CITY_LIST, MAP_KEY, SCORE, RECORDS, MEDALS, CAREER, DAILY, SHARE, CHALLENGE, RIVAL,
 } from './rules.js';
 import { createRng } from './rng.js';
 
@@ -2934,6 +2934,8 @@ export function unitSummary(state, unit) {
   if (givesCover(tile)) notes.push(`cover from arrows +${Math.round(COVER.defBonus * 100)} %`);
   const muse = inspiredBy(state, unit);
   if (muse) notes.push(`inspired by ${muse.name} +${Math.round(INSPIRE.defBonus * 100)} %`);
+  const guard = screenGuard(state, unit);
+  if (guard) notes.push(`screened by ${guardName(guard)} +${Math.round(SCREEN.defBonus * 100)} % against melee`);
   return {
     name: t.name,
     hero: unit.name || null,
@@ -2993,7 +2995,8 @@ export function defenseValue(state, unit, attacker = null) {
   const t = tileAt(state, unit.q, unit.r);
   let d = UNIT_TYPES[unit.type].def * rankMult(unit) * (1 + terrainDefense(state, unit, t)) * vsMult(unit, attacker);
   if (unit.fortified) d *= 1 + FORTIFY.defBonus;
-  d *= 1 + inspireBonus(state, unit) + stockadeBonus(state, unit, attacker) + coverBonus(state, unit, attacker);
+  d *= 1 + inspireBonus(state, unit) + stockadeBonus(state, unit, attacker) + coverBonus(state, unit, attacker)
+    + screenBonus(state, unit, attacker);
   const city = cityAt(state, unit.q, unit.r);
   if (city && city.owner === unit.owner) {
     const siege = attacker && UNIT_TYPES[attacker.type].siege;
@@ -3009,6 +3012,37 @@ export function coverBonus(state, unit, attacker = null) {
   if (!attacker || UNIT_TYPES[attacker.type].range <= 1) return 0;
   const tile = tileAt(state, unit.q, unit.r);
   return tile && COVER.terrain.includes(tile.terrain) ? COVER.defBonus : 0;
+}
+
+// ---------- screen ----------
+// Can this unit be screened (archers and catapults), and can that one screen it (melee, not a scout)?
+export const screenable = (unit) => UNIT_TYPES[unit.type].range > 1;
+const screens = (unit) => UNIT_TYPES[unit.type].range === 1 && !UNIT_TYPES[unit.type].noCapture;
+
+// The own melee unit next to a ranged unit that screens it (the lowest id), or null (also for a melee unit).
+export function screenGuard(state, unit) {
+  if (!screenable(unit)) return null;
+  let best = null;
+  for (const n of neighbors(unit.q, unit.r)) {
+    const o = unitAt(state, n.q, n.r);
+    if (o && o.owner === unit.owner && screens(o) && (!best || o.id < best.id)) best = o;
+  }
+  return best;
+}
+
+// "Aldric" for a hero, "a Warrior" otherwise ('' without a guard).
+export function guardName(guard) {
+  if (!guard) return '';
+  if (guard.name) return guard.name;
+  const n = UNIT_TYPES[guard.type].name;
+  return `${/^[AEIOU]/.test(n) ? 'an' : 'a'} ${n}`;
+}
+
+// Defense bonus of a screened archer or catapult against a melee attacker (SCREEN.defBonus), else 0.
+// Without an attacker: 0, like cover.
+export function screenBonus(state, unit, attacker = null) {
+  if (!attacker || UNIT_TYPES[attacker.type].range > 1) return 0;
+  return screenGuard(state, unit) ? SCREEN.defBonus : 0;
 }
 
 // Does the tile give cover against ranged attacks?
@@ -3054,8 +3088,11 @@ export function previewAttack(state, attacker, defender) {
   // cover = the target's shelter from this ranged attack; counterCover = the attacker's shelter from a shot back
   const cover = coverBonus(state, defender, attacker);
   const counterCover = counter ? coverBonus(state, attacker, defender) : 0;
+  // screen = the target's bodyguard against this melee attack; counterScreen = the attacker's against the blow back
+  const screen = screenBonus(state, defender, attacker);
+  const counterScreen = counter ? screenBonus(state, attacker, defender) : 0;
   // atk/def (and the counter's) are the raw strengths behind the damages, for combatBreakdown and its test
-  return { damage, counter, kills, dies, flank, high, charge, sortie, inspired, bounty, bountyLost, breach, stockade, cover, counterCover, atk, def, counterAtk: cAtk, counterDef: cDef };
+  return { damage, counter, kills, dies, flank, high, charge, sortie, inspired, bounty, bountyLost, breach, stockade, cover, counterCover, screen, counterScreen, atk, def, counterAtk: cAtk, counterDef: cDef };
 }
 
 // ---------- combat breakdown ----------
@@ -3102,6 +3139,7 @@ function defenseSide(state, unit, attacker, river = 0) {
     [`inspired by ${(inspiredBy(state, unit) || {}).name}`, inspireBonus(state, unit)],
     ['stockade', stockadeBonus(state, unit, attacker)],
     ['cover', coverBonus(state, unit, attacker)],
+    [`screened by ${guardName(screenGuard(state, unit))}`, screenBonus(state, unit, attacker)],
   ]);
   if (sum) factors.push({ text: sum.text, mult: sum.mult });
   const city = cityAt(state, unit.q, unit.r);

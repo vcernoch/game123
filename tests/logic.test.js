@@ -11056,3 +11056,145 @@ test('masons mend breached walls', () => {
   assert.ok(wallsStand(bc));
   assert.equal(b.gold[1], BREACH.aiRepairReserve);
 });
+
+test('screen: an archer or catapult with an own melee unit next to it defends better against melee', async () => {
+  const { screenGuard, screenBonus, screenable, guardName, combatBreakdown, combatLines } = await import('../src/game.js');
+  const { SCREEN } = await import('../src/rules.js');
+  const { s, mk } = advisorSetup();
+  // an open spot far from every city with all tiles within 2 passable and empty
+  const spot = Object.values(s.tiles).find((t) => s.cities.every((c) => distance(c, t) >= 4)
+    && Object.values(s.tiles).filter((o) => distance(o, t) <= 2).length === 19
+    && Object.values(s.tiles).filter((o) => distance(o, t) <= 2).every((o) => isPassable(s, o.q, o.r)));
+  assert.ok(spot);
+  const around = neighbors(spot.q, spot.r);
+  const archer = mk(1, 0, spot.q, spot.r, 'archer');
+  const foe = mk(10, 1, around[0].q, around[0].r, 'warrior');
+  const shooter = mk(11, 1, spot.q + 2, spot.r - 1, 'archer');
+  assert.equal(distance(shooter, archer), 2);
+  assert.ok(screenable(archer) && !screenable(foe));
+  assert.equal(screenGuard(s, archer), null);
+  let p = previewAttack(s, foe, archer);
+  assert.equal(p.screen, 0);
+  const bare = defenseValue(s, archer, foe);
+  // a scout is no bodyguard, an enemy neither
+  mk(2, 0, around[3].q, around[3].r, 'scout');
+  assert.equal(screenGuard(s, archer), null);
+  s.units = s.units.filter((u) => u.id !== 2);
+  // an own warrior next to it screens it: +25 % against the melee attack, nothing against a shot or without an attacker
+  const guard = mk(3, 0, around[3].q, around[3].r, 'warrior');
+  assert.equal(screenGuard(s, archer), guard);
+  assert.equal(screenBonus(s, archer, foe), SCREEN.defBonus);
+  assert.equal(screenBonus(s, archer, shooter), 0);
+  assert.equal(screenBonus(s, archer), 0);
+  assert.ok(Math.abs(defenseValue(s, archer, foe) / bare - (1 + SCREEN.defBonus)) < 1e-9);
+  assert.equal(defenseValue(s, archer, shooter), defenseValue(s, archer, null));
+  p = previewAttack(s, foe, archer);
+  assert.equal(p.screen, SCREEN.defBonus);
+  assert.equal(previewAttack(s, shooter, archer).screen, 0);
+  // the breakdown names it and still multiplies to the preview's defense
+  const bd = combatBreakdown(s, foe, archer);
+  assert.ok(bd.defense.factors.some((f) => f.text === 'screened by a Warrior +25 %'), combatLines(bd).join('\n'));
+  assert.ok(Math.abs(bd.defense.value - p.def) < 1e-9);
+  // melee units themselves are never screened; the tooltip notes it
+  assert.equal(screenGuard(s, guard), null);
+  assert.equal(screenBonus(s, guard, foe), 0);
+  assert.ok(unitSummary(s, archer).notes.includes('screened by a Warrior +25 % against melee'));
+  assert.ok(!unitSummary(s, guard).notes.some((n) => n.startsWith('screened')));
+  // counterattack: the archer strikes the adjacent warrior, the blow back meets the screen
+  p = previewAttack(s, archer, foe);
+  assert.ok(p.counter > 0);
+  assert.equal(p.counterScreen, SCREEN.defBonus);
+  s.units = s.units.filter((u) => u.id !== guard.id);
+  assert.equal(previewAttack(s, archer, foe).counterScreen, 0);
+  // a catapult too; names
+  const cat = mk(4, 1, around[0].q + 1, around[0].r - 1, 'catapult');
+  assert.ok(screenable(cat));
+  assert.equal(screenGuard(s, cat), foe, 'the enemy warrior screens its own catapult');
+  assert.equal(guardName(null), '');
+  assert.equal(guardName({ type: 'horseman' }), 'a Horseman');
+  assert.equal(guardName({ type: 'archer' }), 'an Archer');
+  assert.equal(guardName({ type: 'warrior', name: 'Aldric' }), 'Aldric');
+});
+
+test('AI escorts: a melee unit keeps next to a catapult or archer near the enemy; Easy does not', async () => {
+  const { escortPairs, escortTile, aiKnowledge: know } = await import('../src/ai.js');
+  const { screenGuard } = await import('../src/game.js');
+  const { AI_ESCORT, DIFFICULTY: D } = await import('../src/rules.js');
+  const setup = () => {
+    const { s, mk } = advisorSetup();
+    s.current = 1;
+    for (const t of Object.values(s.tiles)) t.terrain = 'plains';
+    const spot = { q: 3, r: 5 }; // an open field between the capitals, 3+ tiles from every city
+    assert.ok(s.cities.every((c) => distance(c, spot) >= 3));
+    assert.equal(Object.values(s.tiles).filter((o) => distance(o, spot) <= 4).length, 61);
+    const at = (dq, dr) => ({ q: spot.q + dq, r: spot.r + dr });
+    const cat = mk(20, 1, spot.q, spot.r, 'catapult');
+    const enemy = mk(1, 0, at(4, 0).q, at(4, 0).r, 'warrior'); // 4 tiles east
+    const escort = mk(21, 1, at(-2, 0).q, at(-2, 0).r, 'warrior'); // 2 tiles west
+    return { s, mk, cat, enemy, escort, at };
+  };
+  let { s, mk, cat, enemy, escort, at } = setup();
+  assert.equal(distance(cat, enemy), 4);
+  assert.equal(distance(cat, escort), 2);
+  assert.ok(D.normal.escort && D.hard.escort && !D.easy.escort);
+  let before = JSON.stringify(s);
+  assert.deepEqual([...escortPairs(s, 1, know(s, 1))], [[escort.id, cat.id]]);
+  // the escort heads for the free tile next to the catapult closest to the enemy
+  const to = escortTile(s, escort, cat, know(s, 1));
+  assert.equal(distance(to, cat), 1);
+  const near = Math.min(...neighbors(cat.q, cat.r).filter((n) => reachable(s, escort).has(key(n.q, n.r))).map((n) => distance(n, enemy)));
+  assert.equal(distance(to, enemy), near);
+  assert.equal(JSON.stringify(s), before, 'pure');
+  // next to it on a worse side → it moves round to face the enemy; already on the best side → it stays
+  escort.q = at(-1, 0).q; escort.r = at(-1, 0).r;
+  assert.deepEqual(escortTile(s, escort, cat, know(s, 1)), at(1, 0));
+  escort.q = at(1, 0).q; escort.r = at(1, 0).r;
+  assert.equal(escortTile(s, escort, cat, know(s, 1)), null);
+  // out of reach this turn → the farthest step of the way; no moves → stay
+  escort.q = at(-3, 0).q; escort.r = at(-3, 0).r; escort.movesLeft = 1;
+  const step = escortTile(s, escort, cat, know(s, 1));
+  assert.ok(step && distance(step, cat) === 2);
+  escort.movesLeft = 0;
+  assert.equal(escortTile(s, escort, cat, know(s, 1)), null);
+  // no pair: enemy too far, Easy, the other player's turn, a garrison, a wounded or a scout escort, too far away
+  ({ s, cat, enemy, escort } = setup());
+  enemy.q += AI_ESCORT.danger; // now 8 away
+  assert.equal(escortPairs(s, 1, know(s, 1)).size, 0);
+  ({ s, mk, cat, enemy, escort } = setup());
+  s.difficulty = 'easy';
+  assert.equal(escortPairs(s, 1, know(s, 1)).size, 0);
+  s.difficulty = 'normal';
+  s.current = 0;
+  assert.equal(escortPairs(s, 1, know(s, 1)).size, 0);
+  s.current = 1;
+  assert.equal(escortPairs(s, 1, know(s, 1), new Map([[escort.id, { id: 1 }]])).size, 0);
+  escort.hp = 2;
+  assert.equal(escortPairs(s, 1, know(s, 1)).size, 0);
+  escort.hp = 10; escort.type = 'scout';
+  assert.equal(escortPairs(s, 1, know(s, 1)).size, 0);
+  escort.type = 'warrior';
+  escort.q -= AI_ESCORT.reach; // 5 away
+  assert.equal(escortPairs(s, 1, know(s, 1)).size, 0);
+  // the nearest melee unit is picked, a spearman over a warrior at the same distance; catapults before archers; at most `max`
+  ({ s, mk, cat, enemy, escort, at } = setup());
+  const spear = mk(22, 1, at(0, 2).q, at(0, 2).r, 'spearman');
+  assert.equal(distance(spear, cat), 2);
+  assert.equal(escortPairs(s, 1, know(s, 1)).get(spear.id), cat.id);
+  const archer = mk(23, 1, at(2, 0).q, at(2, 0).r, 'archer'); // 2 from the enemy
+  const far = mk(24, 1, at(1, -1).q, at(1, -1).r, 'archer'); // 4 from the enemy
+  const horse = mk(25, 1, at(2, 1).q, at(2, 1).r, 'horseman');
+  assert.deepEqual([distance(archer, enemy), distance(far, enemy), distance(horse, archer)], [2, 4, 1]);
+  const pairs = escortPairs(s, 1, know(s, 1));
+  assert.equal(pairs.size, AI_ESCORT.max);
+  assert.equal(pairs.get(spear.id), cat.id, 'the catapult first');
+  assert.equal(pairs.get(horse.id), archer.id, 'then the archer nearest the enemy');
+  assert.ok(![...pairs.values()].includes(far.id));
+  // a real AI turn: the catapult moves first, the warrior ends next to it and screens it
+  ({ s, cat, enemy, escort } = setup());
+  runAITurn(s);
+  const c = getUnit(s, cat.id);
+  const e = getUnit(s, escort.id);
+  assert.ok(c && e);
+  assert.equal(distance(c, e), 1, 'the escort kept by the catapult');
+  assert.equal(screenGuard(s, c), e);
+});
