@@ -496,6 +496,11 @@ export const PATROL = { minDistance: 2 };
 // leader – a follower can't lead, a leader can't follow. `maxFollowers` keeps columns small.
 export const FOLLOW = { maxFollowers: 3 };
 
+// Go heal: a wounded unit marches to the own city where it gets back to full HP soonest (march + rest) and
+// rests there until healed. Only offered when it beats resting where it stands; `maxTravel` = most turns
+// of marching looked at, `limit` = turns of rest looked at in the city.
+export const HEAL_TRIP = { maxTravel: 5, limit: 12 };
+
 // Wall volley: at the end of its owner's turn a city with walls shoots the weakest enemy unit within
 // `range` for `damage` HP (no counterattack). It never takes a unit below `minHp` – walls harass
 // besiegers, they don't finish them off.

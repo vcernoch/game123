@@ -4,7 +4,7 @@ import { generateMap, hasRiverEdge } from './map.js';
 import {
   TERRAIN, UNIT_TYPES, PLAYERS, ECONOMY, VISION, DIFFICULTY, BUILDINGS, BUILDING_EFFECTS, RANKS, XP, ROAD_COST, RIVER, FLANK, HIGH_GROUND, CHARGE, SKIRMISH, PURSUIT, INSPIRE,
   FACTIONS, NO_FACTION, MAP_SIZES, HAPPENINGS, FORTIFY, TERRITORY, RESOURCES,
-  UPGRADES, UPGRADE, DISBAND, SIGHTINGS, RUINS, EXPLORE, PATROL, FOLLOW, PILLAGE, SACK, BOUNTY, REPAIR, ROADWORK, TIMBER, PLANTING, FARMS, SENTRY, VOLLEY, FORCED_MARCH, ANIM_SPEEDS, HEROES, MILESTONES, ADVISOR, COMBAT, GROWTH, TRADE, UNREST, FOCUS, LEVY, PERKS, SEASONS, LEDGER, OUTLOOK, EXPOSURE, HEAL_FORECAST, REST_SPOT, SIEGE, BREACH, STOCKADE, BEACON, OVERWATCH, COVER, SCREEN, STRIKES, SAVE_SLOTS, TURN_HISTORY, PINS, CITY_LIST, MAP_KEY, SCORE, RECORDS, MEDALS, CAREER, DAILY, SHARE, CHALLENGE, RIVAL,
+  UPGRADES, UPGRADE, DISBAND, SIGHTINGS, RUINS, EXPLORE, PATROL, FOLLOW, HEAL_TRIP, PILLAGE, SACK, BOUNTY, REPAIR, ROADWORK, TIMBER, PLANTING, FARMS, SENTRY, VOLLEY, FORCED_MARCH, ANIM_SPEEDS, HEROES, MILESTONES, ADVISOR, COMBAT, GROWTH, TRADE, UNREST, FOCUS, LEVY, PERKS, SEASONS, LEDGER, OUTLOOK, EXPOSURE, HEAL_FORECAST, REST_SPOT, SIEGE, BREACH, STOCKADE, BEACON, OVERWATCH, COVER, SCREEN, STRIKES, SAVE_SLOTS, TURN_HISTORY, PINS, CITY_LIST, MAP_KEY, SCORE, RECORDS, MEDALS, CAREER, DAILY, SHARE, CHALLENGE, RIVAL,
 } from './rules.js';
 import { createRng } from './rng.js';
 
@@ -136,7 +136,7 @@ function countStat(state, name, player) {
   state.stats[name][player]++;
 }
 
-export const STATE_VERSION = 47;
+export const STATE_VERSION = 48;
 
 // Converts a saved state of an older version to the current one; returns null for an unknown format.
 export function migrateState(s) {
@@ -332,6 +332,10 @@ export function migrateState(s) {
   if (s.version === 46) {
     // follow orders arrived in version 47 – a move order without `follow` is a plain one
     s.version = 47;
+  }
+  if (s.version === 47) {
+    // healing trips arrived in version 48 – a move order without `heal` is a plain one
+    s.version = 48;
   }
   return s.version === STATE_VERSION ? s : null;
 }
@@ -2035,6 +2039,7 @@ export function followOrder(state, unit) {
   let goal = unit.goto;
   if (!goal) return 'idle';
   if (goal.follow !== undefined) return followLeader(state, unit);
+  if (goal.heal !== undefined && !healCityOk(state, unit, goal)) { delete unit.goto; return 'cityLost'; }
   if (unit.movesLeft <= 0) return 'idle';
   if (goal.patrol) {
     // a patrol whose end post is taken by another own unit turns round instead of giving up
@@ -2053,7 +2058,11 @@ export function followOrder(state, unit) {
   moveUnit(state, unit.id, stop.q, stop.r);
   const u = getUnit(state, unit.id);
   if (!u) return 'blocked';
-  if (u.q === goal.q && u.r === goal.r && !goal.patrol) return 'arrived';
+  if (u.q === goal.q && u.r === goal.r && !goal.patrol) {
+    // a healing trip ends in a rest until healed
+    if (goal.heal !== undefined && u.hp < UNIT_TYPES[u.type].hp) { u.sentry = 'heal'; return 'resting'; }
+    return 'arrived';
+  }
   if (enemyInSight(state, u)) return 'interrupted';
   u.goto = goal;
   if (u.q === goal.q && u.r === goal.r) { turnPatrol(u); return 'turned'; }
@@ -2201,6 +2210,75 @@ export function moveFollowers(state, leaderId) {
   return followersOf(state, leader).map((u) => ({ unitId: u.id, result: followLeader(state, u) }));
 }
 
+// ---------- go heal ----------
+// A healing trip is a move order to an own city: unit.goto = { q, r, heal: cityId }. The unit marches like on
+// any move order (stops when an enemy comes in sight, any manual action cancels it) and on arrival it rests
+// until healed (sentry 'heal'). The trip ends when the city is no longer the unit's owner's.
+
+// Id of the city the unit is marching to heal in, or null.
+export function healTripOf(unit) {
+  return unit && unit.goto && unit.goto.heal !== undefined ? unit.goto.heal : null;
+}
+
+// Is the trip's city still a place to heal for the unit (an own city on the goal tile)?
+function healCityOk(state, unit, goal) {
+  const city = cityAt(state, goal.q, goal.r);
+  return !!city && city.id === goal.heal && city.owner === unit.owner;
+}
+
+// The best own city for a wounded unit to march to and rest in: the one where it gets back to full HP
+// soonest, counting the turns of marching (no healing on the way – it moves) and then the turns of rest
+// there (a city heals even on the turn of arrival; seasons and encirclement counted by the healing
+// forecast). Only cities the unit can reach within HEAL_TRIP.maxTravel turns by a known route, and only
+// when the trip beats resting where it stands. Ties: fewer turns of marching, then the lower city id.
+// Returns { cityId, q, r, travel, rest, total, stay } (stay = turns to full HP if it stays, null = not soon)
+// or null. Pure.
+export function healTrip(state, unit) {
+  if (!unit || state.winner !== null || unit.owner !== state.current || unit.overwatch) return null;
+  const max = UNIT_TYPES[unit.type].hp;
+  if (unit.hp >= max || healTripOf(unit) !== null) return null;
+  const never = (t) => (t === null ? Infinity : t);
+  const stay = healForecast(state, unit, HEAL_TRIP.limit).turns;
+  let best = null;
+  for (const city of state.cities) {
+    if (city.owner !== unit.owner || (city.q === unit.q && city.r === unit.r)) continue;
+    const route = planRoute(state, unit, city.q, city.r);
+    if (!route || route.turns > HEAL_TRIP.maxTravel) continue;
+    // the unit in the city on the turn it arrives (round counted), having moved
+    const u = { ...unit, q: city.q, r: city.r, moved: true, fortified: false };
+    const view = { ...state, turn: state.turn + route.turns - 1, units: state.units.map((x) => (x.id === unit.id ? u : x)) };
+    const rest = healForecast(view, u, HEAL_TRIP.limit).turns;
+    if (rest === null) continue;
+    const total = route.turns - 1 + rest;
+    if (!best || total < best.total || (total === best.total && route.turns < best.travel)) {
+      best = { cityId: city.id, q: city.q, r: city.r, travel: route.turns, rest, total, stay };
+    }
+  }
+  return best && best.total < never(stay) ? best : null;
+}
+
+// Sends the unit on its best healing trip (healTrip) and starts walking right away. Returns the result of
+// followOrder ('resting' when it got there this turn), or null when there is no trip worth making.
+export function goHeal(state, unitId) {
+  const unit = getUnit(state, unitId);
+  const trip = healTrip(state, unit);
+  if (!trip) return null;
+  delete unit.fortified;
+  delete unit.sentry;
+  delete unit.explore;
+  unit.goto = { q: trip.q, r: trip.r, heal: trip.cityId };
+  return followOrder(state, unit);
+}
+
+// "whole in 4 turns in Brookby (9 turns if it rests here)" – the gain of a healing trip for the button ('' for none).
+export function healTripText(state, trip) {
+  if (!trip) return '';
+  const city = state.cities.find((c) => c.id === trip.cityId);
+  const turns = (t) => `${t} turn${t === 1 ? '' : 's'}`;
+  const here = trip.stay === null ? 'not soon if it rests here' : `${turns(trip.stay)} if it rests here`;
+  return `whole in ${turns(trip.total)} in ${city.name} (${here})`;
+}
+
 // At the start of a player's turn: units on watch wake up when needed ('alert' / 'healed', see
 // checkSentries), then units with orders walk on. An enemy already in sight stops the order before
 // moving. Returns [{ unitId, result }].
@@ -2212,7 +2290,7 @@ export function runOrders(state, player) {
   for (const unit of ordered) {
     if (state.winner !== null) break;
     if (!getUnit(state, unit.id) || !(unit.goto || unit.explore)) continue;
-    const patrol = onPatrol(unit) ? { patrol: true } : followingId(unit) !== null ? { follow: true } : {};
+    const patrol = onPatrol(unit) ? { patrol: true } : followingId(unit) !== null ? { follow: true } : healTripOf(unit) !== null ? { heal: true } : {};
     if (enemyInSight(state, unit)) {
       delete unit.goto;
       delete unit.explore;
@@ -6232,7 +6310,8 @@ export function stateProblem(s) {
     if (u.pursuit !== undefined && !(u.pursuit && isInt(u.pursuit.q) && isInt(u.pursuit.r) && distance(u, u.pursuit) === 1)) return `unit ${u.id} has a bad pursuit`;
     if (u.goto !== undefined && !(u.goto && isInt(u.goto.q) && isInt(u.goto.r) && s.tiles[key(u.goto.q, u.goto.r)]
       && (u.goto.patrol === undefined || (u.goto.patrol && isInt(u.goto.patrol.q) && isInt(u.goto.patrol.r) && s.tiles[key(u.goto.patrol.q, u.goto.patrol.r)]))
-      && (u.goto.follow === undefined || (isInt(u.goto.follow) && u.goto.follow !== u.id && u.goto.patrol === undefined)))) return `unit ${u.id} has a bad move order`;
+      && (u.goto.follow === undefined || (isInt(u.goto.follow) && u.goto.follow !== u.id && u.goto.patrol === undefined))
+      && (u.goto.heal === undefined || (isInt(u.goto.heal) && u.goto.patrol === undefined && u.goto.follow === undefined)))) return `unit ${u.id} has a bad move order`;
     if (u.sentry !== undefined && u.sentry !== 'watch' && u.sentry !== 'heal') return `unit ${u.id} has a bad watch order`;
     if (u.overwatch !== undefined && !(u.overwatch === true && OVERWATCH.types.includes(u.type))) return `unit ${u.id} has a bad aim`;
     if (u.perks !== undefined && !(Array.isArray(u.perks) && u.perks.length < RANKS.length && new Set(u.perks).size === u.perks.length

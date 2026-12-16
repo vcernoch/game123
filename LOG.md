@@ -2,6 +2,16 @@
 
 Newest entry on top. Format: date – what was done – test status – questions for Vladimír.
 
+## 2026-12-16 – Go heal (v0.99.0)
+- **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.99.0) is ahead of `main` (v0.37.0) – please merge it.
+- Starting state green (213 logic tests + smoke).
+- Phase 40 (standing orders), fourth own improvement. Bringing a badly wounded unit home meant a move order, then remembering to put it to rest on arrival; the rest-spot hint only looked one turn ahead. Now one order does both.
+- `HEAL_TRIP` in `rules.js` (`maxTravel` 5, `limit` 12). In `game.js`: a trip is a move order `unit.goto = { q, r, heal: cityId }`, so every action that cancels a move order cancels it. `healTrip` picks the own city with the fewest turns to full HP (march turns − 1 + the healing forecast in the city from the round of arrival; a city heals even on the arrival turn), only when it beats resting where it stands; `goHeal`, `healTripOf`, `healTripText`. `followOrder` turns arrival into `sentry = 'heal'` (`'resting'`) and ends the trip when the city is no longer the unit's owner's (`'cityLost'`); `runOrders` tags trip rows `heal: true`.
+- UI: "🏥 Go heal – whole in 4 turns in X (7 turns if it rests here)" in the unit panel (or `+`), "🏥 Marching to X to heal · N turns" + "✖ Cancel trip"; start-of-turn bar: reached and resting / stopped by an enemy / city lost. Help text and shortcut overlay updated. The AI doesn't use it (it already retreats to heal).
+- State structure: `state.version` 48 (optional `goto.heal`), trivial migration; save validation checks it.
+- Tests: +1 logic (best city and turn counts, text, march → arrival → rest until whole, enemy interrupt, lost city, cancel, fortified gets up, every refusal, no city in reach, fog, save validation, migration). Smoke test: a hurt warrior far out gets the button, a press sends it home and the panel shows the trip (`artifacts/screenshot-heal-trip.png`).
+- Status: `npm run check` green (214 logic tests + smoke).
+
 ## 2026-12-16 – Screen and AI escorts (v0.98.0)
 - **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.98.0) is ahead of `main` (v0.37.0) – please merge it.
 - Starting state green (211 logic tests + smoke).

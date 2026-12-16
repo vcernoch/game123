@@ -19,6 +19,8 @@ export const SHORTCUTS = [
   { keys: 'Q', text: 'carry out the strike plan against the selected enemy unit: everyone who must move steps in, then they strike in order',
     action: () => ({ type: 'strikePlan' }), match: (k) => k === 'q' || k === 'Q' },
   { keys: 'X', text: 'send the selected unit exploring the fog on its own', action: () => ({ type: 'explore' }), match: (k) => k === 'x' || k === 'X' },
+  { keys: '+', text: 'go heal: the selected wounded unit marches to the city of yours where it gets whole soonest and rests there until healed',
+    action: () => ({ type: 'healTrip' }), match: (k) => k === '+' },
   { keys: ';', text: 'patrol: then tap the far end – the selected unit walks back and forth by itself each turn until an enemy shows up',
     action: () => ({ type: 'patrol' }), match: (k) => k === ';' },
   { keys: "'", text: 'follow: then tap a unit of yours – the selected unit keeps next to it, catching up whenever it moves',

@@ -2058,6 +2058,34 @@ try {
   if (!rode.panel.includes('Followed by Archer')) throw new Error(`follow: leader panel does not name its column ${rode.panel}`);
   await page.screenshot({ path: 'artifacts/screenshot-follow.png' });
 
+  // go heal: a badly hurt warrior far from home gets the button; a press sends it marching to the capital
+  const trip = await page.evaluate(async () => {
+    const rnd = await import('./src/render.js');
+    window.__game.newGame(31, { fog: false, happenings: false });
+    const st = window.__game.getState();
+    st.units = st.units.filter((x) => x.owner === 0);
+    const w = st.units.find((x) => x.type === 'warrior');
+    w.q = 2; w.r = 0; w.hp = 3;
+    window.__game.refresh();
+    window.scrollTo(0, 0);
+    const rect = document.getElementById('board').getBoundingClientRect();
+    const k = rect.width / rnd.canvasSize(st).w;
+    const cc = rnd.tileCenter(w.q, w.r);
+    return { id: w.id, at: { x: rect.left + cc.x * k, y: rect.top + cc.y * k } };
+  });
+  await page.mouse.click(trip.at.x, trip.at.y);
+  const tripBtn = await page.textContent('#info button[data-heal-trip]');
+  if (!tripBtn.includes('Go heal') || !tripBtn.includes('whole in 4 turns')) throw new Error(`go heal: button text ${tripBtn}`);
+  await page.click('#info button[data-heal-trip]');
+  await page.waitForFunction(() => !window.__game.isBusy(), null, { timeout: 10000 });
+  const onTrip = await page.evaluate((id) => {
+    const u = window.__game.getState().units.find((x) => x.id === id);
+    return { goto: u.goto, q: u.q, r: u.r, panel: document.getElementById('info').textContent };
+  }, trip.id);
+  if (!onTrip.goto || onTrip.goto.heal === undefined || (onTrip.q === 2 && onTrip.r === 0)) throw new Error(`go heal: no trip ${JSON.stringify(onTrip)}`);
+  if (!onTrip.panel.includes('to heal') || !onTrip.panel.includes('Cancel trip')) throw new Error(`go heal: panel ${onTrip.panel}`);
+  await page.screenshot({ path: 'artifacts/screenshot-heal-trip.png' });
+
   // road building: a warrior next to the capital builds a road with the panel button, the tile panel names it
   const road = await page.evaluate(async () => {
     const g = await import('./src/game.js');

@@ -11198,3 +11198,103 @@ test('AI escorts: a melee unit keeps next to a catapult or archer near the enemy
   assert.equal(distance(c, e), 1, 'the escort kept by the catapult');
   assert.equal(screenGuard(s, c), e);
 });
+
+import { healTrip, healTripOf, goHeal, healTripText } from '../src/game.js';
+import { HEAL_TRIP } from '../src/rules.js';
+
+test('go heal: a wounded unit marches to the own city where it heals soonest and rests there until healed', () => {
+  const base = createGame({ seed: 31, fog: false });
+  base.units = base.units.filter((x) => x.owner === 0);
+  const cap = base.cities.find((c) => c.owner === 0);
+  // the warrior far out at (2, 0), badly hurt: two turns of marching home beat a slow rest out there
+  const fresh = (q = 2, r = 0, hp = 3) => {
+    const s = cloneState(base);
+    const w = s.units.find((x) => x.type === 'warrior');
+    w.q = q; w.r = r; w.hp = hp;
+    return { s, w };
+  };
+  let { s, w } = fresh();
+  const trip = healTrip(s, w);
+  assert.deepEqual(trip, { cityId: cap.id, q: cap.q, r: cap.r, travel: 2, rest: 3, total: 4, stay: 7 });
+  assert.ok(trip.travel <= HEAL_TRIP.maxTravel);
+  assert.equal(healTripText(s, trip), `whole in 4 turns in ${cap.name} (7 turns if it rests here)`);
+  assert.equal(healTripText(s, null), '');
+  // on the way: a move order to the city that Tab and the end-turn reminder treat like any march
+  assert.equal(goHeal(s, w.id), 'moved');
+  assert.equal(healTripOf(w), cap.id);
+  assert.deepEqual({ q: w.goto.q, r: w.goto.r }, { q: cap.q, r: cap.r });
+  assert.equal(unitStatus(s, w), 'marching');
+  assert.equal(healTrip(s, w), null, 'already on its way');
+  assert.equal(stateProblem(JSON.parse(JSON.stringify(s))), null, 'a healing trip survives a save');
+  const bad = JSON.parse(JSON.stringify(s));
+  bad.units.find((x) => x.id === w.id).goto.heal = 'home';
+  assert.ok(stateProblem(bad), 'a broken trip is refused');
+  // next turn it gets there and lies down: rest until healed
+  endTurn(s); endTurn(s);
+  const out = runOrders(s, 0);
+  assert.deepEqual(out.find((o) => o.unitId === w.id), { unitId: w.id, result: 'resting', heal: true });
+  assert.ok(w.q === cap.q && w.r === cap.r);
+  assert.equal(w.sentry, 'heal');
+  assert.equal(healTripOf(w), null);
+  const hp = w.hp;
+  endTurn(s); endTurn(s);
+  assert.ok(w.hp > hp, 'healing in the city');
+  for (let i = 0; i < 4; i++) { runOrders(s, 0); endTurn(s); endTurn(s); }
+  assert.equal(w.hp, UNIT_TYPES.warrior.hp);
+  // an enemy in sight at the start of a turn stops the march
+  ({ s, w } = fresh());
+  goHeal(s, w.id);
+  endTurn(s); endTurn(s);
+  const spot = neighbors(w.q, w.r).find((n) => isPassable(s, n.q, n.r) && !unitAt(s, n.q, n.r) && !cityAt(s, n.q, n.r));
+  s.units.push({ id: 700, type: 'warrior', owner: 1, q: spot.q, r: spot.r, hp: 10, movesLeft: 0, hasAttacked: true, xp: 0 });
+  assert.deepEqual(runOrders(s, 0).find((o) => o.unitId === w.id), { unitId: w.id, result: 'interrupted', heal: true });
+  assert.equal(healTripOf(w), null);
+  // the city falls meanwhile → the trip ends
+  ({ s, w } = fresh());
+  goHeal(s, w.id);
+  endTurn(s); endTurn(s);
+  s.cities.find((c) => c.id === cap.id).owner = 1;
+  assert.deepEqual(runOrders(s, 0).find((o) => o.unitId === w.id), { unitId: w.id, result: 'cityLost', heal: true });
+  assert.equal(w.goto, undefined);
+  // a manual order cancels it
+  ({ s, w } = fresh());
+  goHeal(s, w.id);
+  cancelOrder(s, w.id);
+  assert.equal(healTripOf(w), null);
+  // a fortified unit gets up and goes
+  ({ s, w } = fresh());
+  w.fortified = true;
+  assert.equal(goHeal(s, w.id), 'moved');
+  assert.ok(!w.fortified);
+  // refusals: healthy, nearly whole near home (resting is as quick), aiming, not its turn, game over, already in the city
+  ({ s, w } = fresh(2, 0, UNIT_TYPES.warrior.hp));
+  assert.equal(healTrip(s, w), null);
+  assert.equal(goHeal(s, w.id), null);
+  ({ s, w } = fresh(-1, 4, UNIT_TYPES.warrior.hp - 1));
+  assert.equal(healTrip(s, w), null, 'one turn of rest in the territory heals it anyway');
+  ({ s, w } = fresh());
+  w.overwatch = true;
+  assert.equal(healTrip(s, w), null);
+  ({ s, w } = fresh());
+  s.current = 1;
+  assert.equal(healTrip(s, w), null);
+  ({ s, w } = fresh());
+  s.winner = 0;
+  assert.equal(healTrip(s, w), null);
+  ({ s, w } = fresh(cap.q, cap.r));
+  assert.equal(healTrip(s, w), null, 'it is already where it heals best');
+  // no own city within reach of HEAL_TRIP.maxTravel turns → nothing
+  ({ s, w } = fresh());
+  s.cities.forEach((c) => { if (c.owner === 0) c.owner = 1; });
+  assert.equal(healTrip(s, w), null);
+  // with the fog, only known routes count (an own city is always known)
+  const f = createGame({ seed: 31 });
+  const fw = f.units.find((x) => x.owner === 0 && x.type === 'warrior');
+  fw.hp = 2;
+  const ftrip = healTrip(f, fw);
+  if (ftrip) assert.ok(planRoute(f, fw, ftrip.q, ftrip.r));
+  // migration
+  const old = createGame({ seed: 2 });
+  old.version = 47;
+  assert.equal(migrateState(old).version, STATE_VERSION);
+});

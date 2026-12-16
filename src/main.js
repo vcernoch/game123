@@ -6,7 +6,7 @@ import {
   rankOf, rankMult, buildingCost, inspiredUnits, bountyFor, unitMove, factionOf, riverDefense, givesCover, screenable, screenGuard, guardName, flankers, zocTiles, threatTiles, enemyReach, reachText, strikePlan, strikeText, carryOutStrikes, carryOutText, exportGame, importGame, saveFileName, slotRecord, readSlot, slotText, slotKey, turnCheckpoint, restartCheck, restartText, turnHistory, historyEntries, rewindCheck, historyText, parseSeed, restartOptions,
   upgradeOptions, upgradeUnit, canDisband, disbandRefund, disbandUnit, chargeReady, movesAfterAttack, pursuesInto,
   updateSightings, lastSeen, lastSeenAt, lastSeenText, armyOverview, ARMY_STATUS, ruinBelieved,
-  canExplore, setExplore, setPatrol, onPatrol, setFollow, followingId, followersOf, moveFollowers, canPillage, pillageKind, pillage, isPillaged, pillageTurnsLeft, canRepair, repair,
+  canExplore, setExplore, setPatrol, onPatrol, goHeal, healTrip, healTripOf, healTripText, setFollow, followingId, followersOf, moveFollowers, canPillage, pillageKind, pillage, isPillaged, pillageTurnsLeft, canRepair, repair,
   rallyPath, setRally, clearRally, swapPartners, swapUnits, canBuildRoad, buildRoad, canFell, fellForest, canPlant, plantForest, saplingRoundsLeft, canFarm, buildFarm, farmCities, canStockade, buildStockade, canBeacon, lightBeacon, beaconReveals, beaconSight, beaconAlarms, alarmText, timelineFor, adviseTurn, suggestRecruit, growthText, tradeText, tradeRoute, unrestText, breachText, wallRepairCost, wallRepairProblem, repairWalls, siegeText, siegePlan, siegePlanText, focusOf, focusText, setFocus, levy, levyProblem, setRecruitOrder, clearRecruitOrder, recruitOrderText, enemyTurnReplay,
   perkAttackMult, perkOptions, perkChoices, perkText, learnPerk, seasonInfo, seasonStarted, riverCrossCost, frostBound, frostLoss, harvestGold, winterCamp, campSaves, incomeLedger, lostText, sackRisk,
   attackOutlook, attackOutlooks, outlookText, moveExposure, exposureText, healForecast, healText, healAt, restSpot, restText,
@@ -595,7 +595,17 @@ function updateHud() {
       if (patrolStatus) html += `<p class="hint">${esc(patrolStatus)}</p>`;
       if (followStatus) html += `<p class="hint">${esc(followStatus)}</p>`;
     }
-    if (u.goto && u.owner === 0 && !onPatrol(u) && !leader && followingId(u) === null) {
+    const healCity = u.owner === 0 && healTripOf(u) !== null ? state.cities.find((c) => c.id === healTripOf(u)) : null;
+    if (healCity) {
+      const r = planRoute(state, u, u.goto.q, u.goto.r);
+      html += `<p class="order">🏥 Marching to ${esc(healCity.name)} to heal${r ? ` · ${r.turns} turn${r.turns === 1 ? '' : 's'}` : ''} – then rests there until whole</p>`;
+      if (!busy()) html += '<button data-cancel-order class="secondary wide-btn">✖ Cancel trip</button>';
+    }
+    if (u.owner === 0 && !busy() && state.current === 0 && !u.goto && !u.explore) {
+      const trip = healTrip(state, u);
+      if (trip) html += `<button data-heal-trip class="secondary wide-btn" title="March to the city of yours where this unit gets whole soonest and rest there until healed; an enemy in sight stops the march (+)">🏥 Go heal <small>${esc(healTripText(state, trip))}</small></button>`;
+    }
+    if (u.goto && u.owner === 0 && !onPatrol(u) && !leader && followingId(u) === null && !healCity) {
       const r = planRoute(state, u, u.goto.q, u.goto.r);
       html += `<p class="order">➜ Marching to a target${r ? ` · ${r.turns} turn${r.turns === 1 ? '' : 's'}` : ''}</p>`;
       if (!busy()) html += '<button data-cancel-order class="secondary wide-btn">✖ Cancel order</button>';
@@ -1699,7 +1709,7 @@ function doEndTurn(force = false) {
     if (walked.length) await anim.play(beforeOrders, walked);
     aiRunning = false;
     keepTurnStart();
-    const stopped = orders.filter((o) => ['interrupted', 'blocked', 'lost', 'done', 'alert', 'beacon', 'healed'].includes(o.result))
+    const stopped = orders.filter((o) => ['interrupted', 'blocked', 'lost', 'cityLost', 'resting', 'done', 'alert', 'beacon', 'healed'].includes(o.result))
       .map((o) => orderText(getUnit(state, o.unitId), o.result, o));
     const alarms = state.winner === null && state.current === 0 ? beaconAlarms(state, 0).map((a) => alarmText(state, a)) : [];
     showNotice(happened, [...grew, ...alarms, ...stopped], report, seasonNews());
@@ -1724,6 +1734,12 @@ function orderText(unit, result, order = {}) {
   if (result === 'alert') return `${name} on watch spotted an enemy nearby.`;
   if (result === 'healed') return `${name} is fully healed and ready.`;
   if (result === 'lost') return `${name} lost the unit it followed – order ended.`;
+  if (result === 'resting') {
+    const city = unit && state.cities.find((c) => c.q === unit.q && c.r === unit.r);
+    return `${name} reached ${city ? city.name : 'the city'} and rests until healed.`;
+  }
+  if (result === 'cityLost') return `${name}'s trip to heal ended: the city is no longer yours.`;
+  if (order.heal) return result === 'interrupted' ? `${name} stopped its trip to heal: enemy in sight.` : `${name} can't get through – trip to heal cancelled.`;
   if (order.follow) return result === 'interrupted' ? `${name} stopped following: enemy in sight.` : `${name} can't get through – follow ended.`;
   if (order.patrol) return result === 'interrupted' ? `${name} ended its patrol: enemy in sight.` : `${name} can't get through – patrol ended.`;
   return result === 'interrupted' ? `${name} stopped its march: enemy in sight.` : `${name} can't get through – order cancelled.`;
@@ -2178,6 +2194,7 @@ $('info').addEventListener('click', (ev) => {
   const perkBtn = ev.target.closest('button[data-perk]');
   if (perkBtn) { perkSelected(perkBtn.dataset.perk); return; }
   if (ev.target.closest('button[data-explore]')) { exploreSelected(); return; }
+  if (ev.target.closest('button[data-heal-trip]')) { healTripSelected(); return; }
   if (ev.target.closest('button[data-patrol]')) { startPatrolPick(); return; }
   if (ev.target.closest('button[data-follow]')) { startFollowPick(); return; }
   if (ev.target.closest('button[data-sentry]')) { sentrySelected(); return; }
@@ -2224,6 +2241,7 @@ window.addEventListener('keydown', (ev) => {
   else if (act.type === 'fortify') fortifySelected();
   else if (act.type === 'march') marchSelected();
   else if (act.type === 'explore') exploreSelected();
+  else if (act.type === 'healTrip') healTripSelected();
   else if (act.type === 'patrol') startPatrolPick();
   else if (act.type === 'follow') startFollowPick();
   else if (act.type === 'sentry') sentrySelected();
@@ -2487,6 +2505,18 @@ function beaconSelected() {
 }
 
 // Sends the selected unit exploring (X / button in the panel); it walks right away, animated.
+// Sends the selected wounded unit to heal in the best own city (+ / panel button).
+function healTripSelected() {
+  if (busy() || state.winner !== null || state.current !== 0) return;
+  const u = selectedUnit();
+  if (!u || u.owner !== 0 || u.goto || u.explore || !healTrip(state, u)) return;
+  const before = cloneState(state);
+  const result = goHeal(state, u.id);
+  undoStack = [];
+  if (['interrupted', 'blocked', 'resting'].includes(result)) showNotice([], [orderText(getUnit(state, u.id), result, { heal: true })]);
+  afterAction(before);
+}
+
 function exploreSelected() {
   if (busy() || state.winner !== null) return;
   const u = selectedUnit();
