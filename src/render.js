@@ -1812,7 +1812,13 @@ function drawUnit(ctx, u, x, y, selected, active) {
   // taking aim: a crosshair at the top right
   if (u.overwatch) drawAimBadge(ctx, x + 11, y - 9);
   // on watch: a small eye at the bottom left (a unit on watch has no explore order)
-  if (u.sentry) drawEye(ctx, x - 11, y + 10, u.sentry === 'heal');
+  // digging in: a faded shield at the top left – it fortifies at the start of the next turn
+  if (u.sentry === 'dig') {
+    ctx.save();
+    ctx.globalAlpha = 0.55;
+    drawShield(ctx, x - 11, y - 9);
+    ctx.restore();
+  } else if (u.sentry) drawEye(ctx, x - 11, y + 10, u.sentry === 'heal');
   // HP bar
   const frac = u.hp / t.hp;
   ctx.fillStyle = 'rgba(0,0,0,0.6)';

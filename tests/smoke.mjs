@@ -2086,6 +2086,44 @@ try {
   if (!onTrip.panel.includes('to heal') || !onTrip.panel.includes('Cancel trip')) throw new Error(`go heal: panel ${onTrip.panel}`);
   await page.screenshot({ path: 'artifacts/screenshot-heal-trip.png' });
 
+  // dig in: a marching warrior gets "Dig in on arrival" next to Cancel; a warrior that already moved digs in next turn
+  const dig = await page.evaluate(async () => {
+    const rnd = await import('./src/render.js');
+    const g = await import('./src/game.js');
+    window.__game.newGame(31, { fog: false, happenings: false });
+    const st = window.__game.getState();
+    st.units = st.units.filter((x) => x.owner === 0);
+    const cap = st.cities.find((c) => c.owner === 0);
+    const w = st.units.find((x) => x.type === 'warrior');
+    w.q = 2; w.r = 0;
+    if (g.setOrder(st, w.id, cap.q, cap.r) !== 'moved') return { error: 'no march' };
+    window.__game.refresh();
+    window.scrollTo(0, 0);
+    const rect = document.getElementById('board').getBoundingClientRect();
+    const k = rect.width / rnd.canvasSize(st).w;
+    const cc = rnd.tileCenter(w.q, w.r);
+    return { id: w.id, at: { x: rect.left + cc.x * k, y: rect.top + cc.y * k } };
+  });
+  if (dig.error) throw new Error(`dig in: ${dig.error}`);
+  await page.mouse.click(dig.at.x, dig.at.y);
+  const holdBtn = await page.textContent('#info button[data-hold]');
+  if (!holdBtn.includes('Dig in on arrival')) throw new Error(`dig in: hold button ${holdBtn}`);
+  await page.click('#info button[data-hold]');
+  const held = await page.evaluate((id) => {
+    const u = window.__game.getState().units.find((x) => x.id === id);
+    return { hold: u.goto && u.goto.hold, panel: document.getElementById('info').textContent };
+  }, dig.id);
+  if (held.hold !== true || !held.panel.includes('then digs in there') || !held.panel.includes('Digs in ✓')) throw new Error(`dig in: hold not set ${JSON.stringify(held)}`);
+  await page.screenshot({ path: 'artifacts/screenshot-dig-in.png' });
+  // cancel the march: the warrior has moved this turn, so the panel offers digging in next turn instead of fortify
+  await page.click('#info button[data-cancel-order]');
+  const digBtn = await page.textContent('#info button[data-fortify]');
+  if (!digBtn.includes('Dig in next turn')) throw new Error(`dig in: fortify button ${digBtn}`);
+  await page.click('#info button[data-fortify]');
+  await page.waitForFunction(() => !window.__game.isBusy(), null, { timeout: 10000 });
+  const dug = await page.evaluate((id) => window.__game.getState().units.find((x) => x.id === id).sentry, dig.id);
+  if (dug !== 'dig') throw new Error(`dig in: not digging in (${dug})`);
+
   // road building: a warrior next to the capital builds a road with the panel button, the tile panel names it
   const road = await page.evaluate(async () => {
     const g = await import('./src/game.js');

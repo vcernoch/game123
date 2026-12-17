@@ -38,6 +38,7 @@ import {
 } from '../src/ai.js';
 import { decideTap } from '../src/input.js';
 import { setPatrol, patrolProblem, onPatrol } from '../src/game.js';
+import { digInProblem, canDigIn, digIn, setHold, plainMarch } from '../src/game.js';
 import { setFollow, followProblem, followingId, followersOf, escortSpot, followLeader, moveFollowers } from '../src/game.js';
 import { FOLLOW } from '../src/rules.js';
 import { PATROL } from '../src/rules.js';
@@ -11297,4 +11298,110 @@ test('go heal: a wounded unit marches to the own city where it heals soonest and
   const old = createGame({ seed: 2 });
   old.version = 47;
   assert.equal(migrateState(old).version, STATE_VERSION);
+});
+
+test('dig in: a unit that already acted fortifies at the start of the next turn; a march can dig in on arrival', () => {
+  // after a move: no fortify now, but dig in next turn
+  const { s, me, foe } = duel(6);
+  assert.equal(digInProblem(s, me), 'it can fortify right now');
+  const to = [...reachable(s, me).keys()][0].split(',').map(Number);
+  assert.ok(moveUnit(s, me.id, to[0], to[1]));
+  assert.ok(!canFortify(s, me));
+  assert.ok(canDigIn(s, me));
+  assert.equal(digInProblem(s, foe), 'not now', 'only the current player\'s units');
+  assert.ok(digIn(s, me.id));
+  assert.equal(me.sentry, 'dig');
+  assert.equal(digInProblem(s, me), 'already digging in');
+  assert.ok(!digIn(s, me.id));
+  assert.ok(!canSentry(s, me), 'no watch on top of it');
+  assert.equal(unitStatus(s, me), 'sentry');
+  assert.equal(activeUnits(s, 0).some((u) => u.id === me.id), false, 'Tab skips it');
+  assert.ok(SENTRY_TEXT.dig.includes('next turn'));
+  assert.equal(stateProblem(JSON.parse(JSON.stringify(s))), null, 'digging in survives a save');
+  // next turn it fortifies – the enemy next door doesn't stop it, that is what it is for
+  endTurn(s); endTurn(s);
+  const out = runOrders(s, 0);
+  assert.deepEqual(out.filter((o) => o.unitId === me.id), [{ unitId: me.id, result: 'dugIn' }]);
+  assert.ok(me.fortified);
+  assert.equal(me.sentry, undefined);
+  assert.equal(me.movesLeft, 0);
+  assert.ok(drainEvents(s).some((e) => e.type === 'fortify' && e.unitId === me.id));
+  assert.equal(digInProblem(s, me), 'already fortified');
+  // any order cancels it before then
+  const d2 = duel(6);
+  const t2 = [...reachable(d2.s, d2.me).keys()][0].split(',').map(Number);
+  moveUnit(d2.s, d2.me.id, t2[0], t2[1]);
+  assert.ok(digIn(d2.s, d2.me.id));
+  cancelOrder(d2.s, d2.me.id);
+  endTurn(d2.s); endTurn(d2.s);
+  runOrders(d2.s, 0);
+  assert.ok(!d2.me.fortified, 'woken up, it stays as it was');
+  // after an attack too; an aiming archer can't
+  const d3 = duel(6);
+  attack(d3.s, d3.me.id, d3.foe.id);
+  if (getUnit(d3.s, d3.me.id)) assert.ok(canDigIn(d3.s, d3.me));
+  const d4 = duel(6, 'archer');
+  d4.me.overwatch = true; d4.me.moved = true;
+  assert.equal(digInProblem(d4.s, d4.me), 'it is taking aim');
+
+  // a march with "dig in on arrival"
+  const base = createGame({ seed: 31, fog: false });
+  base.units = base.units.filter((x) => x.owner === 0);
+  const cap = base.cities.find((c) => c.owner === 0);
+  const m = cloneState(base);
+  const w = m.units.find((x) => x.type === 'warrior');
+  w.q = 2; w.r = 0;
+  assert.equal(setOrder(m, w.id, cap.q, cap.r), 'moved');
+  assert.ok(plainMarch(w));
+  assert.ok(setHold(m, w.id, true));
+  assert.equal(w.goto.hold, true);
+  assert.ok(!setHold(m, w.id, true), 'already on');
+  assert.equal(stateProblem(JSON.parse(JSON.stringify(m))), null, 'the wish survives a save');
+  const bad = JSON.parse(JSON.stringify(m));
+  bad.units.find((x) => x.id === w.id).goto.hold = 'yes';
+  assert.ok(stateProblem(bad), 'a broken wish is refused');
+  const bad2 = JSON.parse(JSON.stringify(m));
+  bad2.units.find((x) => x.id === w.id).sentry = 'nap';
+  assert.ok(stateProblem(bad2), 'an unknown watch is refused');
+  endTurn(m); endTurn(m);
+  assert.deepEqual(runOrders(m, 0).find((o) => o.unitId === w.id), { unitId: w.id, result: 'holding' });
+  assert.ok(w.q === cap.q && w.r === cap.r);
+  assert.equal(w.goto, undefined);
+  assert.equal(w.sentry, 'dig');
+  endTurn(m); endTurn(m);
+  assert.deepEqual(runOrders(m, 0).find((o) => o.unitId === w.id), { unitId: w.id, result: 'dugIn' });
+  assert.ok(w.fortified);
+  // turned off again: it just arrives
+  const m2 = cloneState(base);
+  const w2 = m2.units.find((x) => x.type === 'warrior');
+  w2.q = 2; w2.r = 0;
+  setOrder(m2, w2.id, cap.q, cap.r);
+  setHold(m2, w2.id, true);
+  assert.ok(setHold(m2, w2.id, false));
+  assert.equal(w2.goto.hold, undefined);
+  endTurn(m2); endTurn(m2);
+  assert.equal(runOrders(m2, 0).find((o) => o.unitId === w2.id).result, 'arrived');
+  assert.equal(w2.sentry, undefined);
+  // only on plain marches of the current player
+  const m3 = cloneState(base);
+  const w3 = m3.units.find((x) => x.type === 'warrior');
+  w3.q = 2; w3.r = 0;
+  assert.ok(!setHold(m3, w3.id, true), 'no order');
+  setPatrol(m3, w3.id, cap.q, cap.r);
+  assert.ok(onPatrol(w3));
+  assert.ok(!plainMarch(w3));
+  assert.ok(!setHold(m3, w3.id, true), 'not on a patrol');
+  w3.goto = { q: cap.q, r: cap.r };
+  endTurn(m3);
+  assert.ok(!setHold(m3, w3.id, true), 'not on the enemy\'s turn');
+  // old saves migrate
+  const old = createGame({ seed: 2 });
+  old.version = 48;
+  assert.equal(migrateState(old).version, STATE_VERSION);
+  assert.equal(STATE_VERSION, 49);
+});
+
+test('keys: F fortifies or digs in', () => {
+  assert.equal(keyAction('f').type, 'fortify');
+  assert.ok(SHORTCUTS.find((x) => x.keys === 'F').text.includes('digs in'));
 });

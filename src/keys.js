@@ -11,7 +11,7 @@ export const SHORTCUTS = [
     match: (k, shift) => (k === 'Enter' || k === 'e' || k === 'E') && !shift },
   { keys: 'Shift + Enter', text: 'end the turn right away', action: () => ({ type: 'endTurn', force: true }),
     match: (k, shift) => k === 'Enter' && shift },
-  { keys: 'F', text: 'fortify the selected unit', action: () => ({ type: 'fortify' }), match: (k) => k === 'f' || k === 'F' },
+  { keys: 'F', text: 'fortify the selected unit (if it already moved or attacked: it digs in at the start of your next turn)', action: () => ({ type: 'fortify' }), match: (k) => k === 'f' || k === 'F' },
   { keys: 'M', text: `forced march: the selected unit gets +${FORCED_MARCH.bonus} move this turn for ${FORCED_MARCH.hpCost} HP, but can't attack or heal`, action: () => ({ type: 'march' }),
     match: (k) => k === 'm' || k === 'M' },
   { keys: 'W', text: 'sentry: the selected unit keeps watch (a wounded one rests until healed) and Tab skips it until an enemy comes near',

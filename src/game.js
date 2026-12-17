@@ -136,7 +136,7 @@ function countStat(state, name, player) {
   state.stats[name][player]++;
 }
 
-export const STATE_VERSION = 48;
+export const STATE_VERSION = 49;
 
 // Converts a saved state of an older version to the current one; returns null for an unknown format.
 export function migrateState(s) {
@@ -336,6 +336,10 @@ export function migrateState(s) {
   if (s.version === 47) {
     // healing trips arrived in version 48 – a move order without `heal` is a plain one
     s.version = 48;
+  }
+  if (s.version === 48) {
+    // digging in arrived in version 49 – no `goto.hold` / sentry 'dig' in older saves
+    s.version = 49;
   }
   return s.version === STATE_VERSION ? s : null;
 }
@@ -2021,6 +2025,50 @@ export function setOrder(state, unitId, q, r) {
   return followOrder(state, unit);
 }
 
+// ---------- dig in ----------
+// A unit that already moved or attacked this turn can't fortify, but it can be told to dig in where it
+// stands: unit.sentry = 'dig'. Like a watch it is skipped by Tab and any action cancels it; at the start of
+// its owner's next turn it fortifies (checkSentries) – also with an enemy in sight, that is what it is for.
+// A plain move order can carry the same wish for its end: unit.goto.hold = true ("dig in on arrival").
+
+// Why the unit can't be told to dig in next turn, or '' when it can. A unit that can fortify now should.
+export function digInProblem(state, unit) {
+  if (!unit || unit.owner !== state.current || state.winner !== null) return 'not now';
+  if (unit.fortified) return 'already fortified';
+  if (unit.sentry === 'dig') return 'already digging in';
+  if (unit.overwatch) return 'it is taking aim';
+  if (!unit.moved && !unit.hasAttacked) return 'it can fortify right now';
+  return '';
+}
+
+export const canDigIn = (state, unit) => digInProblem(state, unit) === '';
+
+// Tells the unit to fortify at the start of the next turn. Cancels move and explore orders. Returns true/false.
+export function digIn(state, unitId) {
+  const unit = getUnit(state, unitId);
+  if (!canDigIn(state, unit)) return false;
+  delete unit.goto;
+  delete unit.explore;
+  unit.sentry = 'dig';
+  return true;
+}
+
+// Is the move order a plain march (not a patrol, follow or healing trip)? Only those can dig in on arrival.
+export function plainMarch(unit) {
+  const g = unit && unit.goto;
+  return !!g && g.patrol === undefined && g.follow === undefined && g.heal === undefined;
+}
+
+// Turns "dig in on arrival" on or off for the unit's plain move order. Returns true when changed.
+export function setHold(state, unitId, on) {
+  const unit = getUnit(state, unitId);
+  if (!unit || unit.owner !== state.current || state.winner !== null || !plainMarch(unit)) return false;
+  if (!!unit.goto.hold === !!on) return false;
+  if (on) unit.goto.hold = true;
+  else delete unit.goto.hold;
+  return true;
+}
+
 export function cancelOrder(state, unitId) {
   const unit = getUnit(state, unitId);
   if (unit) { delete unit.goto; delete unit.explore; delete unit.sentry; }
@@ -2061,6 +2109,8 @@ export function followOrder(state, unit) {
   if (u.q === goal.q && u.r === goal.r && !goal.patrol) {
     // a healing trip ends in a rest until healed
     if (goal.heal !== undefined && u.hp < UNIT_TYPES[u.type].hp) { u.sentry = 'heal'; return 'resting'; }
+    // a march with "dig in on arrival" fortifies there at the start of the next turn (it moved this one)
+    if (goal.hold) { u.sentry = 'dig'; return 'holding'; }
     return 'arrived';
   }
   if (enemyInSight(state, u)) return 'interrupted';
@@ -2536,6 +2586,7 @@ export function isUndoableMove(before, after, events, viewer) {
 export const SENTRY_TEXT = {
   watch: `👁 On watch – Tab skips it until an enemy comes within ${SENTRY.radius} tiles`,
   heal: `👁 Resting until healed – or until an enemy comes within ${SENTRY.radius} tiles`,
+  dig: `⛨ Digging in – fortifies here at the start of your next turn (+${Math.round(FORTIFY.defBonus * 100)} % defense)`,
 };
 
 // Can the unit go on watch? An own unit of the current player that isn't fortified, aiming or on watch already.
@@ -2561,6 +2612,12 @@ export function checkSentries(state, player) {
   const out = [];
   let alarms = null; // computed only when someone is on watch
   for (const unit of state.units.filter((u) => u.owner === player && u.sentry)) {
+    if (unit.sentry === 'dig') {
+      // digging in: fortify now, whatever is in sight
+      delete unit.sentry;
+      if (fortify(state, unit.id)) out.push({ unitId: unit.id, result: 'dugIn' });
+      continue;
+    }
     alarms ??= beaconAlarms(state, player);
     const alarm = alarmNear(state, alarms, unit);
     if (enemyInSight(state, unit, SENTRY.radius)) {
@@ -6311,8 +6368,9 @@ export function stateProblem(s) {
     if (u.goto !== undefined && !(u.goto && isInt(u.goto.q) && isInt(u.goto.r) && s.tiles[key(u.goto.q, u.goto.r)]
       && (u.goto.patrol === undefined || (u.goto.patrol && isInt(u.goto.patrol.q) && isInt(u.goto.patrol.r) && s.tiles[key(u.goto.patrol.q, u.goto.patrol.r)]))
       && (u.goto.follow === undefined || (isInt(u.goto.follow) && u.goto.follow !== u.id && u.goto.patrol === undefined))
-      && (u.goto.heal === undefined || (isInt(u.goto.heal) && u.goto.patrol === undefined && u.goto.follow === undefined)))) return `unit ${u.id} has a bad move order`;
-    if (u.sentry !== undefined && u.sentry !== 'watch' && u.sentry !== 'heal') return `unit ${u.id} has a bad watch order`;
+      && (u.goto.heal === undefined || (isInt(u.goto.heal) && u.goto.patrol === undefined && u.goto.follow === undefined))
+      && (u.goto.hold === undefined || (u.goto.hold === true && u.goto.patrol === undefined && u.goto.follow === undefined && u.goto.heal === undefined)))) return `unit ${u.id} has a bad move order`;
+    if (u.sentry !== undefined && !Object.hasOwn(SENTRY_TEXT, u.sentry)) return `unit ${u.id} has a bad watch order`;
     if (u.overwatch !== undefined && !(u.overwatch === true && OVERWATCH.types.includes(u.type))) return `unit ${u.id} has a bad aim`;
     if (u.perks !== undefined && !(Array.isArray(u.perks) && u.perks.length < RANKS.length && new Set(u.perks).size === u.perks.length
       && u.perks.every((p) => Object.hasOwn(PERKS.kinds, p)))) return `unit ${u.id} has bad perks`;

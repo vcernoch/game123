@@ -2,6 +2,16 @@
 
 Newest entry on top. Format: date – what was done – test status – questions for Vladimír.
 
+## 2026-12-17 – Dig in (v0.100.0)
+- **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.100.0) is ahead of `main` (v0.37.0) – please merge it.
+- Starting state green (214 logic tests + smoke).
+- Phase 40 (standing orders), fifth own improvement. Fortify needs a unit that hasn't acted yet, so a unit moved into a forest or onto a hill had to be remembered and fortified by hand next turn – and a march ended with the unit standing bare at its target. Now both can be ordered ahead.
+- In `game.js`: new watch mode `unit.sentry = 'dig'` (`SENTRY_TEXT.dig`), so Tab, the end-turn reminder and every action that wakes a watch already treat it right. `digInProblem` / `canDigIn` (own unit, current turn, already moved or attacked, not fortified / digging in / aiming), `digIn` (drops move and explore orders). `checkSentries` fortifies digging-in units first at the start of their owner's turn – also with an enemy in sight (result `'dugIn'`). A plain move order can carry `goto.hold = true` (`plainMarch`, `setHold`); `followOrder` turns arrival into `sentry = 'dig'` (result `'holding'`).
+- UI: the unit panel offers "⛨ Dig in next turn" where Fortify would be once the unit has acted; F does the same. A plain march shows "⛨ Dig in on arrival" / "⛨ Digs in ✓" next to "✖ Cancel", and "– then digs in there"; the start-of-turn bar says when a unit reached its post. Faded shield badge (top left) on a digging-in unit. Help text and shortcut overlay updated. The AI doesn't use it.
+- State structure: `state.version` 49 (optional `goto.hold`, sentry `'dig'`), trivial migration; save validation checks both (the watch check now uses the `SENTRY_TEXT` keys).
+- Tests: +2 logic (dig in after a move, every refusal, Tab skip, fortifies next turn next to an enemy, cancel wakes it, after an attack, aiming archer refused; march with hold → holding → dug in, toggled off just arrives, only plain marches of the current player, save validation, migration; F key text). Smoke test: a marching warrior's toggle sets the wish and the panel says so, cancelled it offers "Dig in next turn" and a press sets it (`artifacts/screenshot-dig-in.png`).
+- Status: `npm run check` green (216 logic tests + smoke).
+
 ## 2026-12-16 – Go heal (v0.99.0)
 - **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.99.0) is ahead of `main` (v0.37.0) – please merge it.
 - Starting state green (213 logic tests + smoke).

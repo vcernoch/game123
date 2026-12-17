@@ -2,7 +2,7 @@
 import {
   createGame, reachable, attackTargets, moveUnit, attack, buyUnit, endTurn,
   unitAt, cityAt, getUnit, incomeOf, previewAttack, combatBreakdown, combatLines, tileAt, pathTo, nextActiveUnit, cityInfo,
-  cloneState, drainEvents, migrateState, logFor, turnReport, reportText, reportIsBad, isUndoableMove, canFortify, fortify, canForceMarch, forceMarch, marchReach, canSentry, sentry, SENTRY_TEXT, animSpeedOf, nextAnimSpeed, activeUnits, territoryOwner, cityResources, unitSummary, planRoute, setOrder, runOrders, cancelOrder, visibleTiles, exploredTiles, build, unitCost, hasBuilding,
+  cloneState, drainEvents, migrateState, logFor, turnReport, reportText, reportIsBad, isUndoableMove, canFortify, fortify, canDigIn, digIn, setHold, plainMarch, canForceMarch, forceMarch, marchReach, canSentry, sentry, SENTRY_TEXT, animSpeedOf, nextAnimSpeed, activeUnits, territoryOwner, cityResources, unitSummary, planRoute, setOrder, runOrders, cancelOrder, visibleTiles, exploredTiles, build, unitCost, hasBuilding,
   rankOf, rankMult, buildingCost, inspiredUnits, bountyFor, unitMove, factionOf, riverDefense, givesCover, screenable, screenGuard, guardName, flankers, zocTiles, threatTiles, enemyReach, reachText, strikePlan, strikeText, carryOutStrikes, carryOutText, exportGame, importGame, saveFileName, slotRecord, readSlot, slotText, slotKey, turnCheckpoint, restartCheck, restartText, turnHistory, historyEntries, rewindCheck, historyText, parseSeed, restartOptions,
   upgradeOptions, upgradeUnit, canDisband, disbandRefund, disbandUnit, chargeReady, movesAfterAttack, pursuesInto,
   updateSightings, lastSeen, lastSeenAt, lastSeenText, armyOverview, ARMY_STATUS, ruinBelieved,
@@ -607,8 +607,12 @@ function updateHud() {
     }
     if (u.goto && u.owner === 0 && !onPatrol(u) && !leader && followingId(u) === null && !healCity) {
       const r = planRoute(state, u, u.goto.q, u.goto.r);
-      html += `<p class="order">➜ Marching to a target${r ? ` · ${r.turns} turn${r.turns === 1 ? '' : 's'}` : ''}</p>`;
-      if (!busy()) html += '<button data-cancel-order class="secondary wide-btn">✖ Cancel order</button>';
+      html += `<p class="order">➜ Marching to a target${r ? ` · ${r.turns} turn${r.turns === 1 ? '' : 's'}` : ''}${u.goto.hold ? ' – then digs in there' : ''}</p>`;
+      if (!busy()) {
+        const hold = state.current === 0 && state.winner === null && plainMarch(u)
+          ? `<button data-hold class="secondary${u.goto.hold ? ' on' : ''}" aria-pressed="${!!u.goto.hold}" title="${u.goto.hold ? 'Arrive without fortifying' : 'On arrival the unit fortifies there at the start of your next turn and Tab skips it'}">⛨ ${u.goto.hold ? 'Digs in ✓' : 'Dig in on arrival'}</button>` : '';
+        html += hold ? `<div class="row-btns">${hold}<button data-cancel-order class="secondary">✖ Cancel</button></div>` : '<button data-cancel-order class="secondary wide-btn">✖ Cancel order</button>';
+      }
     }
     if (u.explore && u.owner === 0) {
       html += '<p class="order">🧭 Exploring the fog – walks on by itself each turn</p>';
@@ -683,6 +687,9 @@ function updateHud() {
     if (u.owner === 0 && !busy() && canSentry(state, u)) {
       const heal = u.hp < UNIT_TYPES[u.type].hp;
       html += `<button data-sentry class="secondary wide-btn" title="${heal ? 'Rest here until fully healed' : 'Keep watch here'}; Tab skips the unit until an enemy comes within ${SENTRY.radius} tiles (W)">👁 ${heal ? 'Rest until healed' : 'Sentry'}</button>`;
+    }
+    if (u.owner === 0 && !busy() && canDigIn(state, u)) {
+      html += `<button data-fortify class="secondary wide-btn" title="It has already acted, so it can't fortify now: it digs in here at the start of your next turn (+${Math.round(FORTIFY.defBonus * 100)} % defense) and Tab skips it until then; any order cancels it (F)">⛨ Dig in next turn</button>`;
     }
     if (u.owner === 0 && !busy() && canFortify(state, u)) {
       html += `<button data-fortify class="secondary wide-btn" title="Dig in: +${Math.round(FORTIFY.defBonus * 100)} % defense, ends the unit's turn${campSaves(state, u) ? '; in winter a fortified unit doesn\'t freeze (winter camp)' : ''} (F)">⛨ Fortify${campSaves(state, u) ? ' <small>⛺ winter camp</small>' : ''}</button>`;
@@ -1709,7 +1716,7 @@ function doEndTurn(force = false) {
     if (walked.length) await anim.play(beforeOrders, walked);
     aiRunning = false;
     keepTurnStart();
-    const stopped = orders.filter((o) => ['interrupted', 'blocked', 'lost', 'cityLost', 'resting', 'done', 'alert', 'beacon', 'healed'].includes(o.result))
+    const stopped = orders.filter((o) => ['interrupted', 'blocked', 'lost', 'cityLost', 'resting', 'holding', 'done', 'alert', 'beacon', 'healed'].includes(o.result))
       .map((o) => orderText(getUnit(state, o.unitId), o.result, o));
     const alarms = state.winner === null && state.current === 0 ? beaconAlarms(state, 0).map((a) => alarmText(state, a)) : [];
     showNotice(happened, [...grew, ...alarms, ...stopped], report, seasonNews());
@@ -1733,6 +1740,7 @@ function orderText(unit, result, order = {}) {
   if (result === 'done') return `${name} has explored all the land it can reach.`;
   if (result === 'alert') return `${name} on watch spotted an enemy nearby.`;
   if (result === 'healed') return `${name} is fully healed and ready.`;
+  if (result === 'holding') return `${name} reached its post and digs in there at the start of your next turn.`;
   if (result === 'lost') return `${name} lost the unit it followed – order ended.`;
   if (result === 'resting') {
     const city = unit && state.cities.find((c) => c.q === unit.q && c.r === unit.r);
@@ -2195,6 +2203,11 @@ $('info').addEventListener('click', (ev) => {
   if (perkBtn) { perkSelected(perkBtn.dataset.perk); return; }
   if (ev.target.closest('button[data-explore]')) { exploreSelected(); return; }
   if (ev.target.closest('button[data-heal-trip]')) { healTripSelected(); return; }
+  if (ev.target.closest('button[data-hold]') && selectedId && !busy()) {
+    const u = selectedUnit();
+    if (u && setHold(state, u.id, !u.goto.hold)) { save(); draw(); }
+    return;
+  }
   if (ev.target.closest('button[data-patrol]')) { startPatrolPick(); return; }
   if (ev.target.closest('button[data-follow]')) { startFollowPick(); return; }
   if (ev.target.closest('button[data-sentry]')) { sentrySelected(); return; }
@@ -2377,7 +2390,16 @@ function selectNextUnit() {
 function fortifySelected() {
   if (busy() || state.winner !== null) return;
   const u = selectedUnit();
-  if (!u || u.owner !== 0 || !fortify(state, u.id)) return;
+  if (!u || u.owner !== 0) return;
+  if (canDigIn(state, u)) {
+    // it already acted: it fortifies at the start of the next turn instead
+    digIn(state, u.id);
+    undoStack = [];
+    afterAction(null);
+    selectNextUnit();
+    return;
+  }
+  if (!fortify(state, u.id)) return;
   undoStack = [];
   afterAction(null); // no animation needed – the shield appears right away
   sound.play('fortify');
