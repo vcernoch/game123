@@ -2115,6 +2115,18 @@ try {
   }, dig.id);
   if (held.hold !== true || !held.panel.includes('then digs in there') || !held.panel.includes('Digs in ✓')) throw new Error(`dig in: hold not set ${JSON.stringify(held)}`);
   await page.screenshot({ path: 'artifacts/screenshot-dig-in.png' });
+
+  // orders overlay: - turns it on (the marching warrior's route is drawn, the tooltip counts it), the ⇢ button turns it off
+  await page.mouse.move(5, 5);
+  await page.keyboard.press('-');
+  const ordersOn = await page.evaluate(() => ({ on: window.__game.ordersShown(),
+    pressed: document.getElementById('orders').getAttribute('aria-pressed'), title: document.getElementById('orders').title }));
+  if (!ordersOn.on || ordersOn.pressed !== 'true' || !ordersOn.title.includes('1 marching')) {
+    throw new Error(`orders: - did not turn the overlay on ${JSON.stringify(ordersOn)}`);
+  }
+  await page.screenshot({ path: 'artifacts/screenshot-orders.png' });
+  await page.click('#orders');
+  if (await page.evaluate(() => window.__game.ordersShown())) throw new Error('orders: the button did not turn the overlay off');
   // cancel the march: the warrior has moved this turn, so the panel offers digging in next turn instead of fortify
   await page.click('#info button[data-cancel-order]');
   const digBtn = await page.textContent('#info button[data-fortify]');

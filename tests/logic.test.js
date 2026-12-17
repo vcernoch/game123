@@ -11405,3 +11405,71 @@ test('keys: F fortifies or digs in', () => {
   assert.equal(keyAction('f').type, 'fortify');
   assert.ok(SHORTCUTS.find((x) => x.keys === 'F').text.includes('digs in'));
 });
+
+import { standingOrders, ordersText } from '../src/game.js';
+
+test('orders overview: every standing order of a player with its known route', () => {
+  const s = createGame({ seed: 11, fog: false });
+  s.units = [];
+  const free = Object.values(s.tiles).filter((t) => t.terrain === 'plains' && !s.cities.some((c) => c.q === t.q && c.r === t.r));
+  const at = (i) => free[i];
+  const far = (from) => free.find((t) => distance(t, from) >= 3 && !s.units.some((u) => u.q === t.q && u.r === t.r));
+  const mk = (id, t, extra = {}, owner = 0) => {
+    const u = { id, type: 'warrior', owner, q: t.q, r: t.r, hp: UNIT_TYPES.warrior.hp, movesLeft: 2, hasAttacked: false, xp: 0, ...extra };
+    s.units.push(u);
+    return u;
+  };
+  const marcher = mk(1, at(0));
+  const goal = far(marcher);
+  assert.ok(setOrder(s, marcher.id, goal.q, goal.r), 'a plain march');
+  setHold(s, marcher.id, true);
+  // other units stay off the march's goal (an own unit there would leave the march without a route)
+  const spot = () => free.find((t) => !unitAt(s, t.q, t.r) && !(t.q === goal.q && t.r === goal.r));
+  const idle = mk(2, free.find((t) => distance(t, marcher) >= 2 && !(t.q === goal.q && t.r === goal.r)));
+  const leader = mk(3, free.find((t) => distance(t, idle) === 1 && !unitAt(s, t.q, t.r) && !(t.q === goal.q && t.r === goal.r)));
+  idle.goto = { q: leader.q, r: leader.r, follow: leader.id };
+  const scout = mk(4, spot(), { explore: true });
+  const watch = mk(5, spot(), { sentry: 'watch' });
+  const rest = mk(6, spot(), { sentry: 'heal' });
+  const dig = mk(7, spot(), { sentry: 'dig' });
+  const fort = mk(8, spot(), { fortified: true });
+  const enemy = mk(9, spot(), { explore: true }, 1);
+  const list = standingOrders(s, 0);
+  assert.deepEqual(list.map((o) => [o.unitId, o.kind]),
+    [[1, 'march'], [2, 'follow'], [4, 'explore'], [5, 'watch'], [6, 'rest'], [7, 'dig']],
+    'by id; the leader, a fortified unit and the enemy\'s orders are not listed');
+  const m = list[0];
+  const route = planRoute(s, marcher, goal.q, goal.r);
+  assert.deepEqual(m.path, route.path);
+  assert.equal(m.turns, route.turns);
+  assert.equal(m.hold, true, 'digs in on arrival');
+  assert.deepEqual(list[1].path, [{ q: idle.q, r: idle.r }, { q: leader.q, r: leader.r }], 'a link to the leader');
+  assert.equal(list[1].leaderId, leader.id);
+  assert.equal(list[2].path, null, 'exploring has no fixed route');
+  assert.equal(standingOrders(s, 1).length, 1);
+  assert.ok(!fort.goto && !scout.goto && !watch.goto && !rest.goto && !dig.goto && enemy.explore);
+  // patrol and healing trip
+  marcher.goto = { q: goal.q, r: goal.r, patrol: { q: marcher.q, r: marcher.r } };
+  let p = standingOrders(s, 0)[0];
+  assert.equal(p.kind, 'patrol');
+  assert.deepEqual(p.post, { q: marcher.q, r: marcher.r });
+  assert.ok(p.path && p.path.length > 1);
+  marcher.goto = { q: goal.q, r: goal.r, heal: 42 };
+  p = standingOrders(s, 0)[0];
+  assert.equal(p.kind, 'heal');
+  assert.equal(p.cityId, 42);
+  // no known route right now (an enemy unit stands on the target): listed without a path
+  const blocker = mk(10, goal, {}, 1);
+  p = standingOrders(s, 0)[0];
+  assert.equal(p.path, null);
+  assert.equal(p.turns, null);
+  s.units = s.units.filter((u) => u !== blocker);
+  // a lost leader leaves a link-less follow order
+  s.units = s.units.filter((u) => u !== leader);
+  assert.equal(standingOrders(s, 0).find((o) => o.unitId === idle.id).path, null);
+  // the summary line
+  assert.equal(ordersText(standingOrders(s, 0)), '1 going to heal · 1 following · 1 exploring · 1 digging in · 1 on watch · 1 resting');
+  assert.equal(ordersText([{ kind: 'march' }, { kind: 'march' }, { kind: 'patrol' }]), '2 marching · 1 on patrol');
+  assert.equal(ordersText([]), 'no standing orders');
+  assert.deepEqual(keyAction('-'), { type: 'orders' });
+});

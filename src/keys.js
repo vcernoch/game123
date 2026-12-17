@@ -60,6 +60,8 @@ export const SHORTCUTS = [
   { keys: 'I', text: 'open or close the treasury: where your income comes from and what you are losing', action: () => ({ type: 'treasury' }),
     match: (k) => k === 'i' || k === 'I' },
   { keys: 'T', text: 'show or hide the enemy threat overlay', action: () => ({ type: 'threats' }), match: (k) => k === 't' || k === 'T' },
+  { keys: '-', text: 'show or hide the routes of all standing orders of your units (marches, patrols, healing trips, followers)',
+    action: () => ({ type: 'orders' }), match: (k) => k === '-' },
   { keys: 'Z', text: 'undo the last move (if it revealed nothing)', action: () => ({ type: 'undo' }), match: (k) => k === 'z' || k === 'Z' },
   { keys: 'U', text: 'restart the turn: the board goes back to how your turn began (press twice)', action: () => ({ type: 'restart' }), match: (k) => k === 'u' || k === 'U' },
   { keys: '.', text: 'map pins: turn pin mode on or off – then a tap places a pin (attack, hold, note, danger) on a tile you know, a second tap takes it away',

@@ -25,6 +25,7 @@ h1 { margin: 0; font-size: 20px; color: var(--accent); letter-spacing: 0.5px; }
 .icon-btn { font-size: 14px; padding: 2px 8px; margin-left: 4px; background: #3c434f; color: var(--text); vertical-align: middle; }
 .icon-btn[aria-pressed="false"] { color: var(--muted); }
 #threats[aria-pressed="true"] { background: #a8372f; color: #fff; }
+#orders[aria-pressed="true"] { background: #8a6d1f; color: #fff; }
 h1 small { font-size: 12px; font-weight: 500; color: var(--muted); letter-spacing: 0; margin-left: 4px; }
 .stats { display: flex; flex-wrap: wrap; gap: 4px 18px; }
 .stats small { color: #8fd48f; }
@@ -165,6 +166,10 @@ fieldset small.challenge-current { display: block; margin: 4px 0 0; overflow-wra
 fieldset small.challenge-current:empty { display: none; }
 .dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 12px; }
 .dialog-actions button[value="load"] { order: -1; margin-right: auto; }
+/* phones: the header icons stay on one line with the title */
+@media (max-width: 440px) {
+  .icon-btn { padding: 2px 5px; margin-left: 2px; }
+}
 @media (max-width: 760px) {
   main { grid-template-columns: 1fr; padding: 16px; }
   .actions { margin-left: 0; }

@@ -181,6 +181,7 @@ export function render(ctx, state, view = {}) {
     if (ringSeen && cityEncircled(state, city)) drawSiege(ctx, tileCenter(city.q, city.r));
   }
 
+  if (view.orders) drawOrders(ctx, view.orders);
   if (view.path && view.path.length > 1) drawPath(ctx, view.path, view.pathTurns, view.pathFaint);
   if (view.exposure) drawExposureBadge(ctx, view.exposure);
   if (view.restSpot) drawRestSpot(ctx, view.restSpot);
@@ -613,6 +614,53 @@ function drawExposureBadge(ctx, { q, r, kind, count }) {
 // Movement path: polyline through tile centers with an arrow at the end.
 // turns = set for a multi-turn order: the line is dashed and the arrow shows the number of turns;
 // faint = the selected unit's current order (drawn lighter).
+// Orders overlay: every standing order of the player's units – a thin dashed line along the known route to
+// its target in the order's colour, with a dot at the end (a shield when it digs in there, a ring on a
+// patrol's other post); a follower's dotted link to its leader. Orders without a route draw nothing here –
+// their badges on the units already say it.
+export const ORDER_COLORS = { march: '#ffe27a', patrol: '#7ec8ff', heal: '#8be08b', follow: '#e8c08a' };
+function drawOrders(ctx, orders) {
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  for (const o of orders) {
+    const color = ORDER_COLORS[o.kind];
+    if (!color || !o.path || o.path.length < 2) continue;
+    const pts = o.path.map((p) => tileCenter(p.q, p.r));
+    ctx.setLineDash(o.kind === 'follow' ? [2, 5] : [6, 5]);
+    for (const [stroke, width] of [['rgba(0,0,0,0.4)', 4.5], [color, 2.5]]) {
+      ctx.beginPath();
+      ctx.moveTo(pts[0].x, pts[0].y);
+      for (const p of pts.slice(1)) ctx.lineTo(p.x, p.y);
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = width;
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
+    const end = pts[pts.length - 1];
+    if (o.kind === 'follow') continue; // the leader itself marks the end
+    if (o.hold) drawShield(ctx, end.x, end.y);
+    else {
+      ctx.beginPath();
+      ctx.arc(end.x, end.y, 4.5, 0, Math.PI * 2);
+      ctx.fillStyle = color;
+      ctx.strokeStyle = 'rgba(0,0,0,0.6)';
+      ctx.lineWidth = 1.5;
+      ctx.fill();
+      ctx.stroke();
+    }
+    if (o.post) {
+      const c = tileCenter(o.post.q, o.post.r);
+      ctx.beginPath();
+      ctx.arc(c.x, c.y, 7, 0, Math.PI * 2);
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
 function drawPath(ctx, path, turns = null, faint = false) {
   const pts = path.map((p) => tileCenter(p.q, p.r));
   const end = pts[pts.length - 1];

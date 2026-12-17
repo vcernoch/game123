@@ -2,6 +2,17 @@
 
 Newest entry on top. Format: date – what was done – test status – questions for Vladimír.
 
+## 2026-12-17 – Orders overlay (v0.101.0)
+- **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.101.0) is ahead of `main` (v0.37.0) – please merge it.
+- Starting state green (216 logic tests + smoke).
+- Phase 40 (standing orders), sixth own improvement. With marches, patrols, healing trips, followers and dig-in orders there was no way to see where everybody was headed without clicking units one by one; only the selected unit's route was drawn.
+- I first considered letting the AI dig in, but a dig-in pays off only from the turn after next and costs the garrison its strike that turn, so it would have made the AI weaker – dropped.
+- In `game.js`: `standingOrders(state, player)` lists every own unit with an order by id – kind (march / patrol / heal / follow / explore / dig / watch / rest), the known route (`planRoute`, null when blocked), turns, `hold`, a patrol's `post`, a follower's link to its leader; fortified units and the other player's orders are left out. `ordersText` makes the count line.
+- UI: header button ⇢ (or `-`) toggles the overlay, remembered in the preferences; `drawOrders` in `render.js` draws thin dashed lines in the order's colour with an end dot / shield / patrol ring. The button tooltip counts the orders. On phones the header icons got slightly tighter so they stay on one line with the title. Help text and shortcut overlay updated.
+- No state structure change (`state.version` stays 49).
+- Tests: +1 logic (every kind, order and exclusions, route equals `planRoute`, patrol post, healing city, blocked target, lost leader, summary text, `-` key). Smoke test: `-` turns the overlay on with "1 marching" in the tooltip, the button turns it off (`artifacts/screenshot-orders.png`).
+- Status: `npm run check` green (217 logic tests + smoke).
+
 ## 2026-12-17 – Dig in (v0.100.0)
 - **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.100.0) is ahead of `main` (v0.37.0) – please merge it.
 - Starting state green (214 logic tests + smoke).

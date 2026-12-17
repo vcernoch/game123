@@ -3,7 +3,7 @@ import {
   createGame, reachable, attackTargets, moveUnit, attack, buyUnit, endTurn,
   unitAt, cityAt, getUnit, incomeOf, previewAttack, combatBreakdown, combatLines, tileAt, pathTo, nextActiveUnit, cityInfo,
   cloneState, drainEvents, migrateState, logFor, turnReport, reportText, reportIsBad, isUndoableMove, canFortify, fortify, canDigIn, digIn, setHold, plainMarch, canForceMarch, forceMarch, marchReach, canSentry, sentry, SENTRY_TEXT, animSpeedOf, nextAnimSpeed, activeUnits, territoryOwner, cityResources, unitSummary, planRoute, setOrder, runOrders, cancelOrder, visibleTiles, exploredTiles, build, unitCost, hasBuilding,
-  rankOf, rankMult, buildingCost, inspiredUnits, bountyFor, unitMove, factionOf, riverDefense, givesCover, screenable, screenGuard, guardName, flankers, zocTiles, threatTiles, enemyReach, reachText, strikePlan, strikeText, carryOutStrikes, carryOutText, exportGame, importGame, saveFileName, slotRecord, readSlot, slotText, slotKey, turnCheckpoint, restartCheck, restartText, turnHistory, historyEntries, rewindCheck, historyText, parseSeed, restartOptions,
+  rankOf, rankMult, buildingCost, inspiredUnits, bountyFor, unitMove, factionOf, riverDefense, givesCover, screenable, screenGuard, guardName, flankers, zocTiles, threatTiles, standingOrders, ordersText, enemyReach, reachText, strikePlan, strikeText, carryOutStrikes, carryOutText, exportGame, importGame, saveFileName, slotRecord, readSlot, slotText, slotKey, turnCheckpoint, restartCheck, restartText, turnHistory, historyEntries, rewindCheck, historyText, parseSeed, restartOptions,
   upgradeOptions, upgradeUnit, canDisband, disbandRefund, disbandUnit, chargeReady, movesAfterAttack, pursuesInto,
   updateSightings, lastSeen, lastSeenAt, lastSeenText, armyOverview, ARMY_STATUS, ruinBelieved,
   canExplore, setExplore, setPatrol, onPatrol, goHeal, healTrip, healTripOf, healTripText, setFollow, followingId, followersOf, moveFollowers, canPillage, pillageKind, pillage, isPillaged, pillageTurnsLeft, canRepair, repair,
@@ -81,6 +81,7 @@ const anim = createAnimator(
 );
 let lastWinner = state.winner;
 let showThreats = false; // threat overlay, set from the preferences below
+let showOrders = false; // orders overlay, set from the preferences below
 let reducedMotion = false;
 try {
   reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -454,6 +455,8 @@ function drawBoard() {
   const mine = u && u.owner === state.current && !busy();
   const shown = anim.display || state;
   const paths = pathView(u, mine);
+  const orders = showOrders && !busy() && state.winner === null ? standingOrders(state, 0) : null;
+  if (orders) $('orders').title = `Standing orders: ${ordersText(orders)} (-)`;
   render(ctx, shown, {
     ...anim.view(),
     visible: visibleTiles(shown, 0),
@@ -463,6 +466,7 @@ function drawBoard() {
     reachable: mine ? reachable(state, u) : null,
     zoc: mine ? zocTiles(state, 0) : null,
     threats: showThreats && state.winner === null ? threatTiles(shown, 0) : null,
+    orders,
     targets: mine ? new Set(attackTargets(state, u).map((t) => t.id)) : null,
     outlook: mine ? new Map(attackOutlooks(state, u, visibleTiles(state, 0)).map((o) => [o.id, o.kind])) : null,
     hover,
@@ -2272,6 +2276,7 @@ window.addEventListener('keydown', (ev) => {
   else if (act.type === 'recruit') recruitSelected(act.unitType);
   else if (act.type === 'help') $('keys-dialog').showModal();
   else if (act.type === 'threats') toggleThreats();
+  else if (act.type === 'orders') toggleOrders();
   else if (act.type === 'treasury') toggleTreasury();
   else if (act.type === 'mapKey') toggleMapKey();
   else if (act.type === 'replay') replayEnemyTurn();
@@ -2330,6 +2335,22 @@ function updateThreatButton() {
   $('threats').setAttribute('aria-pressed', String(showThreats));
 }
 $('threats').addEventListener('click', toggleThreats);
+
+// Orders overlay on/off (- / ⇢ button): the routes of every standing order; remembered in the preferences.
+function toggleOrders() {
+  showOrders = !showOrders;
+  savePrefs({ ...loadPrefs(), orders: showOrders });
+  updateOrdersButton();
+  draw();
+}
+
+function updateOrdersButton() {
+  $('orders').setAttribute('aria-pressed', String(showOrders));
+  if (!showOrders) $('orders').title = 'Show the routes of all standing orders of your units (-)';
+}
+$('orders').addEventListener('click', toggleOrders);
+showOrders = loadPrefs().orders === true;
+updateOrdersButton();
 $('pins').addEventListener('click', togglePins);
 $('pin-bar-done').addEventListener('click', togglePins);
 showThreats = loadPrefs().threats === true;
@@ -2829,6 +2850,7 @@ window.__game = {
   // recomputes the last-seen markers after a test changed the state directly
   updateSightings: (events = []) => { updateSightings(state, 0, events); draw(); },
   threatsShown: () => showThreats,
+  ordersShown: () => showOrders,
   exportText: () => exportGame(state, GAME_VERSION),
   loadText: loadFromText,
 };

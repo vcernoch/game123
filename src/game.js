@@ -2635,6 +2635,54 @@ export function checkSentries(state, player) {
   return out;
 }
 
+// ---------- orders overview ----------
+// Every standing order of a player's units at a glance (the orders overlay). Pure.
+// Returns [{ unitId, kind, path, turns, hold, post, leaderId, cityId }] by unit id, where kind is
+// 'march' | 'patrol' | 'heal' | 'follow' | 'explore' | 'dig' | 'watch' | 'rest'.
+// path: the known route to the order's target ([{q,r}…] from the unit, or null when there is none right now);
+// a follow order's path is the link from the follower to its leader. post: a patrol's other end.
+export function standingOrders(state, player) {
+  const out = [];
+  for (const unit of [...state.units].sort((a, b) => a.id - b.id)) {
+    if (unit.owner !== player) continue;
+    const row = { unitId: unit.id, path: null, turns: null };
+    if (unit.goto) {
+      const leaderId = followingId(unit);
+      if (leaderId !== null) {
+        const leader = getUnit(state, leaderId);
+        Object.assign(row, { kind: 'follow', leaderId });
+        if (leader) row.path = [{ q: unit.q, r: unit.r }, { q: leader.q, r: leader.r }];
+      } else {
+        const route = planRoute(state, unit, unit.goto.q, unit.goto.r);
+        if (route) Object.assign(row, { path: route.path, turns: route.turns });
+        if (onPatrol(unit)) Object.assign(row, { kind: 'patrol', post: { q: unit.goto.patrol.q, r: unit.goto.patrol.r } });
+        else if (healTripOf(unit) !== null) Object.assign(row, { kind: 'heal', cityId: healTripOf(unit) });
+        else Object.assign(row, { kind: 'march', hold: !!unit.goto.hold });
+      }
+    } else if (unit.explore) row.kind = 'explore';
+    else if (unit.sentry === 'dig') row.kind = 'dig';
+    else if (unit.sentry === 'heal') row.kind = 'rest';
+    else if (unit.sentry) row.kind = 'watch';
+    else continue;
+    out.push(row);
+  }
+  return out;
+}
+
+const ORDER_WORDS = {
+  march: 'marching', patrol: 'on patrol', heal: 'going to heal', follow: 'following', explore: 'exploring',
+  dig: 'digging in', watch: 'on watch', rest: 'resting',
+};
+
+// One line for the overlay button: "3 marching · 1 on patrol" (kinds in ORDER_WORDS order), or 'no standing orders'.
+export function ordersText(orders) {
+  const parts = Object.keys(ORDER_WORDS)
+    .map((k) => [k, orders.filter((o) => o.kind === k).length])
+    .filter(([, n]) => n > 0)
+    .map(([k, n]) => `${n} ${ORDER_WORDS[k]}`);
+  return parts.length ? parts.join(' · ') : 'no standing orders';
+}
+
 // ---------- forced march ----------
 
 // Why the unit can't force-march now (a short reason), or null if it can.
