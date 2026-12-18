@@ -53,6 +53,8 @@ import { seasonAt, seasonKind, seasonInfo, seasonStarted, riverCrossCost, frostL
 import { frostGoals, makeCamp } from '../src/ai.js';
 import { SEASONS, ROAD_COST } from '../src/rules.js';
 import { distance, key, neighbors, DIRS } from '../src/hex.js';
+import { enemyIntel, intelText, intelSummary, intelRowText } from '../src/game.js';
+import { INTEL } from '../src/rules.js';
 import { encirclers, cityEncircled, siegeGaps, siegeTurns, starveIn, siegeText, starveCities, siegePlan, siegePlanText, gateSpots as gateSpotsG, turnHeal as turnHealS, healForecast as healForecastS, healText as healTextS } from '../src/game.js';
 import { SIEGE } from '../src/rules.js';
 import { dailyDay, dailyChallenge, dailyKey, dailyOf, dailyDate, dailyText, dailyResult, dailyResultText } from '../src/game.js';
@@ -11472,4 +11474,90 @@ test('orders overview: every standing order of a player with its known route', (
   assert.equal(ordersText([{ kind: 'march' }, { kind: 'march' }, { kind: 'patrol' }]), '2 marching · 1 on patrol');
   assert.equal(ordersText([]), 'no standing orders');
   assert.deepEqual(keyAction('-'), { type: 'orders' });
+});
+
+test('enemy intel: units in sight and last-seen markers, nearest first, power compared, nothing hidden leaks', () => {
+  const s = createGame({ seed: 1, fog: true, happenings: false });
+  for (const t of Object.values(s.tiles)) { t.terrain = 'plains'; delete t.rivers; delete t.road; }
+  const cap = s.cities.find((c) => c.owner === 0 && c.capital);
+  s.cities = s.cities.filter((c) => c.id === cap.id || distance(c, cap) > 8);
+  const mk = (id, owner, q, r, type = 'warrior') => ({ id, type, owner, q, r, hp: UNIT_TYPES[type].hp, movesLeft: UNIT_TYPES[type].move, hasAttacked: false, xp: 0 });
+  const ring = (d) => Object.values(s.tiles).filter((t) => distance(t, cap) === d).sort((a, b) => a.q - b.q || a.r - b.r);
+  const scout = mk(900, 0, cap.q, cap.r);
+  const [a1, a2] = ring(2);
+  const near = mk(910, 1, a1.q, a1.r, 'horseman');
+  const farther = { ...mk(911, 1, a2.q, a2.r, 'archer'), hp: 4 };
+  const hidden = ring(7)[0];
+  const unseen = mk(912, 1, hidden.q, hidden.r);
+  s.units = [scout, near, farther, unseen];
+  const before = JSON.stringify(s);
+  let intel = enemyIntel(s, 0);
+  assert.equal(JSON.stringify(s), before, 'pure');
+  assert.deepEqual(intel.rows.map((r) => r.unitId), [near.id, farther.id], 'only units in sight; the unseen one is unknown');
+  assert.equal(intel.complete, false);
+  assert.equal(intel.inSight, 2);
+  assert.deepEqual(intel.byType, { horseman: 1, archer: 1 });
+  assert.equal(intel.known, Math.round(UNIT_TYPES.horseman.cost + UNIT_TYPES.archer.cost * 4 / UNIT_TYPES.archer.hp));
+  assert.equal(intel.mine, armyPower(s, 0));
+  assert.equal(intelRowText(intel.rows[1]), `in sight · 4/${UNIT_TYPES.archer.hp} HP · 2 tiles from ${cap.name}`);
+  assert.equal(intelText(intel), `2 known · power ${intel.known} vs your ${intel.mine}`);
+  assert.equal(intelSummary(intel).mix, '1 Archer, 1 Horseman');
+  // a weak own army against them: the enemy looks stronger, by what you have seen
+  assert.ok(intel.mine / intel.known <= INTEL.weakRatio);
+  assert.equal(intel.verdict, 'weaker');
+  assert.equal(intelSummary(intel).verdict, 'The enemy army looks stronger – by what you have seen.');
+  // the horseman rides off into the fog: it stays as a last-seen marker, after the archer still in sight
+  updateSightings(s, 0);
+  const out = ring(5).sort((a, b) => distance(a, near) - distance(b, near))[0];
+  near.q = out.q; near.r = out.r;
+  updateSightings(s, 0, [{ type: 'move', unitId: near.id, path: [{ q: a1.q, r: a1.r }, { q: out.q, r: out.r }] }]);
+  s.turn += 2;
+  intel = enemyIntel(s, 0);
+  assert.deepEqual(intel.rows.map((r) => [r.unitId, r.inSight]), [[farther.id, true], [near.id, false]]);
+  const marker = intel.rows[1];
+  assert.equal(marker.ago, 2);
+  assert.ok(intelRowText(marker).startsWith(`last seen 2 turns ago · ${UNIT_TYPES.horseman.hp}/${UNIT_TYPES.horseman.hp} HP`));
+  assert.deepEqual([marker.q, marker.r], [lastSeen(s, 0)[0].q, lastSeen(s, 0)[0].r], 'the marker\'s tile');
+  assert.equal(marker.rank, 0);
+  // more own units: stronger; about equal: even
+  for (let i = 0; i < 4; i++) s.units.push(mk(920 + i, 0, cap.q, cap.r));
+  assert.equal(enemyIntel(s, 0).verdict, 'stronger');
+  assert.equal(intelSummary(enemyIntel(s, 0)).verdict, 'Your army looks stronger – by what you have seen.');
+  s.units = s.units.filter((u) => u.id < 921);
+  const even = enemyIntel(s, 0);
+  assert.ok(even.mine / even.known > INTEL.weakRatio && even.mine / even.known < INTEL.strongRatio, `${even.mine} vs ${even.known}`);
+  assert.equal(even.verdict, 'even');
+  // nobody known
+  s.units = [scout];
+  s.sightings = [[], []];
+  assert.equal(enemyIntel(s, 0).verdict, 'none');
+  assert.equal(intelText(enemyIntel(s, 0)), 'none known');
+  assert.equal(intelSummary(enemyIntel(s, 0)).verdict, 'You know of no enemy units. Explore to find them.');
+  // without fog the list is the whole enemy army, hero names included
+  const open = createGame({ seed: 4, fog: false });
+  const theirs = open.units.find((u) => u.owner === 1);
+  theirs.name = 'Ivo';
+  const all = enemyIntel(open, 0);
+  assert.equal(all.complete, true);
+  assert.equal(all.rows.length, open.units.filter((u) => u.owner === 1).length);
+  assert.equal(all.known, armyPower(open, 1));
+  assert.equal(all.rows.find((r) => r.unitId === theirs.id).hero, 'Ivo');
+  assert.equal(intelSummary(all).verdict.endsWith('.') && !intelSummary(all).verdict.includes('seen'), true);
+  open.units = open.units.filter((u) => u.owner === 0);
+  assert.equal(intelText(enemyIntel(open, 0)), 'no enemy units');
+  // real AI games: never a row for a unit the viewer can't see or remember
+  for (const seed of [3, 9]) {
+    const g = createGame({ seed, fog: true, happenings: false });
+    updateSightings(g, 0);
+    for (let i = 0; i < 12 && g.winner === null; i++) {
+      endTurn(g); drainEvents(g); runAITurn(g); updateSightings(g, 0, drainEvents(g));
+      const vis = visibleTiles(g, 0);
+      const marks = new Set(lastSeen(g, 0).map((m) => m.unitId));
+      for (const r of enemyIntel(g, 0).rows) {
+        assert.notEqual(r.owner, 0);
+        assert.ok(r.inSight ? vis.has(key(r.q, r.r)) : marks.has(r.unitId), `seed ${seed}: row ${r.unitId}`);
+      }
+      if (g.winner === null) { endTurn(g); drainEvents(g); }
+    }
+  }
 });

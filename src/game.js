@@ -4,7 +4,7 @@ import { generateMap, hasRiverEdge } from './map.js';
 import {
   TERRAIN, UNIT_TYPES, PLAYERS, ECONOMY, VISION, DIFFICULTY, BUILDINGS, BUILDING_EFFECTS, RANKS, XP, ROAD_COST, RIVER, FLANK, HIGH_GROUND, CHARGE, SKIRMISH, PURSUIT, INSPIRE,
   FACTIONS, NO_FACTION, MAP_SIZES, HAPPENINGS, FORTIFY, TERRITORY, RESOURCES,
-  UPGRADES, UPGRADE, DISBAND, SIGHTINGS, RUINS, EXPLORE, PATROL, FOLLOW, HEAL_TRIP, PILLAGE, SACK, BOUNTY, REPAIR, ROADWORK, TIMBER, PLANTING, FARMS, SENTRY, VOLLEY, FORCED_MARCH, ANIM_SPEEDS, HEROES, MILESTONES, ADVISOR, COMBAT, GROWTH, TRADE, UNREST, FOCUS, LEVY, PERKS, SEASONS, LEDGER, OUTLOOK, EXPOSURE, HEAL_FORECAST, REST_SPOT, SIEGE, BREACH, STOCKADE, BEACON, OVERWATCH, COVER, SCREEN, STRIKES, SAVE_SLOTS, TURN_HISTORY, PINS, CITY_LIST, MAP_KEY, SCORE, RECORDS, MEDALS, CAREER, DAILY, SHARE, CHALLENGE, RIVAL,
+  UPGRADES, UPGRADE, DISBAND, SIGHTINGS, RUINS, EXPLORE, PATROL, FOLLOW, HEAL_TRIP, PILLAGE, SACK, BOUNTY, REPAIR, ROADWORK, TIMBER, PLANTING, FARMS, SENTRY, VOLLEY, FORCED_MARCH, ANIM_SPEEDS, HEROES, MILESTONES, ADVISOR, COMBAT, GROWTH, TRADE, UNREST, FOCUS, LEVY, PERKS, SEASONS, LEDGER, OUTLOOK, EXPOSURE, HEAL_FORECAST, REST_SPOT, SIEGE, BREACH, STOCKADE, BEACON, OVERWATCH, COVER, SCREEN, STRIKES, SAVE_SLOTS, TURN_HISTORY, PINS, CITY_LIST, INTEL, MAP_KEY, SCORE, RECORDS, MEDALS, CAREER, DAILY, SHARE, CHALLENGE, RIVAL,
 } from './rules.js';
 import { createRng } from './rng.js';
 
@@ -533,6 +533,86 @@ export function cityListText(counts) {
   if (counts.enemy) parts.push(`${counts.enemy} enemy`);
   if (counts.neutral) parts.push(`${counts.neutral} neutral`);
   return parts.length ? parts.join(' · ') : 'none known';
+}
+
+// ---------- enemy intel ----------
+// The 🔍 enemy panel: every enemy unit the viewer knows of – the ones in sight now (with HP, rank and hero name)
+// and the last-seen markers in the fog (HP as last seen) – nearest to an own city first, those in sight first.
+// The known power uses armyPower's formula (a marker counts its last-seen HP at the base rank); units never seen
+// stay unknown, so `complete` says whether the list is the whole enemy army (no fog, or the game is over).
+// Pure: nothing is stored.
+export function enemyIntel(state, viewer) {
+  const visible = visibleTiles(state, viewer);
+  const own = state.cities.filter((c) => c.owner === viewer);
+  const nearCity = (t) => {
+    let near = null;
+    for (const c of own) {
+      const d = distance(c, t);
+      if (!near || d < near.dist) near = { name: c.name, dist: d };
+    }
+    return near;
+  };
+  const rows = [];
+  for (const u of state.units) {
+    if (u.owner === viewer || !visible.has(key(u.q, u.r))) continue;
+    const t = UNIT_TYPES[u.type];
+    rows.push({
+      unitId: u.id, owner: u.owner, type: u.type, name: t.name, symbol: t.symbol, hero: u.name || null, q: u.q, r: u.r,
+      hp: u.hp, maxHp: t.hp, rank: rankOf(u), inSight: true, ago: 0, near: nearCity(u),
+      power: t.cost * (u.hp / t.hp) * rankMult(u),
+    });
+  }
+  for (const m of lastSeen(state, viewer)) {
+    const t = UNIT_TYPES[m.type];
+    rows.push({
+      unitId: m.unitId, owner: m.owner, type: m.type, name: t.name, symbol: t.symbol, hero: null, q: m.q, r: m.r,
+      hp: m.hp, maxHp: t.hp, rank: 0, inSight: false, ago: Math.max(0, state.turn - m.turn), near: nearCity(m),
+      power: t.cost * (m.hp / t.hp),
+    });
+  }
+  const far = (r) => (r.near ? r.near.dist : Infinity);
+  rows.sort((a, b) => b.inSight - a.inSight || far(a) - far(b) || a.unitId - b.unitId);
+  const byType = {};
+  for (const r of rows) byType[r.type] = (byType[r.type] || 0) + 1;
+  const known = Math.round(rows.reduce((sum, r) => sum + r.power, 0));
+  for (const r of rows) r.power = Math.round(r.power * 10) / 10;
+  const mine = armyPower(state, viewer);
+  const complete = !state.fog || state.winner !== null;
+  let verdict = 'none';
+  if (rows.length) {
+    const ratio = known ? mine / known : Infinity;
+    verdict = ratio >= INTEL.strongRatio ? 'stronger' : ratio <= INTEL.weakRatio ? 'weaker' : 'even';
+  }
+  return { rows, byType, known, mine, complete, inSight: rows.filter((r) => r.inSight).length, verdict };
+}
+
+// Panel header: "3 known · power 42 vs your 60" / "none in sight".
+export function intelText(intel) {
+  if (!intel.rows.length) return intel.complete ? 'no enemy units' : 'none known';
+  return `${intel.rows.length} known · power ${intel.known} vs your ${intel.mine}`;
+}
+
+// The panel's summary lines: { mix: "2 Warriors, 1 Archer", verdict: "You look stronger – by what you have seen." }.
+export function intelSummary(intel) {
+  const mix = Object.entries(intel.byType)
+    .sort((a, b) => b[1] - a[1] || UNIT_TYPES[a[0]].name.localeCompare(UNIT_TYPES[b[0]].name))
+    .map(([type, n]) => `${n} ${UNIT_TYPES[type].name}${n === 1 ? '' : 's'}`).join(', ');
+  const scope = intel.complete ? '' : ' – by what you have seen';
+  const verdict = {
+    none: intel.complete ? 'The enemy has no units left.' : 'You know of no enemy units. Explore to find them.',
+    stronger: `Your army looks stronger${scope}.`,
+    even: `The armies look about even${scope}.`,
+    weaker: `The enemy army looks stronger${scope}.`,
+  }[intel.verdict];
+  return { mix, verdict };
+}
+
+// A row's detail line: "in sight · 8/10 HP · 3 tiles from Oakford" / "last seen 2 turns ago · …".
+export function intelRowText(row) {
+  const when = row.inSight ? 'in sight' : row.ago === 0 ? 'last seen this turn' : row.ago === 1 ? 'last seen 1 turn ago' : `last seen ${row.ago} turns ago`;
+  const parts = [when, `${row.hp}/${row.maxHp} HP`];
+  if (row.near) parts.push(row.near.dist === 0 ? `in ${row.near.name}` : `${row.near.dist} tile${row.near.dist === 1 ? '' : 's'} from ${row.near.name}`);
+  return parts.join(' · ');
 }
 
 // ---------- map key ----------

@@ -225,5 +225,8 @@ Check off `[x]` when done. Add new ideas to the end of the relevant phase or to 
 - [x] Dig in (⛨ / F): a unit that already moved or attacked gets "⛨ Dig in next turn" instead of Fortify – Tab skips it and it fortifies where it stands at the start of the next turn, even with an enemy in sight (faded shield badge; any order cancels it); a plain march gets a "⛨ Dig in on arrival" toggle, so it fortifies at its target the turn after it gets there
 - [x] Orders overlay (⇢ / -): a header button draws every standing order of the player's units at once – a dashed line along the known route of each march (yellow, a shield where it digs in on arrival), patrol (blue, a ring on its other post) and healing trip (green), a dotted link from each follower to its leader; its tooltip counts units marching, on patrol, going to heal, following, exploring, digging in, on watch and resting; remembered between visits
 
+## Phase 41 – knowing the enemy (own improvements)
+- [x] Enemy panel (🔍): a side panel lists every enemy unit the player knows of – in sight now (HP, rank, hero name) or last seen in the fog (HP as last seen, how long ago) – nearest to an own city first; it sums up their mix ("2 Warriors, 1 Archer") and compares their known power with the player's army (stronger / about even / weaker – "by what you have seen" while fog hides the rest); the header counts them while closed; a click selects a unit in sight (its strike plan shows) or points at a last-seen tile
+
 ## Ideas (unordered)
 - Diplomacy with multiple AIs

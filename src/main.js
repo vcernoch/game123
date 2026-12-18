@@ -17,6 +17,7 @@ import {
   dailyDay, dailyChallenge, dailyOf, dailyDate, dailyText, dailyResult, dailyResultText,
   dailyWeek, dailyWeekTip, dailyStreak, dailyStreakText, shareText,
   challengeOf, challengeCode, parseChallenge, challengeLink, challengeText, parseRival, rivalText, rivalOutcome, rivalLine,
+  enemyIntel, intelText, intelSummary, intelRowText,
 } from './game.js';
 import { createAnimator } from './anim.js';
 import { decideTap } from './input.js';
@@ -884,6 +885,7 @@ function updateHud() {
   updateStats();
   updateArmy();
   updateCities();
+  updateIntel();
   updateAdvisor();
   updateTreasury();
   updateMapKey();
@@ -1091,6 +1093,48 @@ function updateCities() {
       aria-pressed="${r.id === selectedCityId}" ${busy() ? 'disabled' : ''}>
       <span class="flag"></span><span class="nm">${esc(t.title)}<small>${esc(t.detail)}</small></span></button></li>`;
   }).join('');
+}
+
+let intelKey = '';
+
+// Enemy panel (🔍): the enemy units the player knows of – in sight now or last seen in the fog – with the
+// known power against their own army. Worked out only when the game changes; the header counts them even
+// while the panel is closed.
+function updateIntel() {
+  const open = $('intel-panel').open;
+  const k = `${open}:${selectedId}:${busy()}:${state.turn}:${state.current}:${state.winner}:${JSON.stringify(state.units)}:${JSON.stringify(state.sightings)}`;
+  if (k === intelKey) return;
+  intelKey = k;
+  const intel = enemyIntel(state, 0);
+  $('intel-count').textContent = intelText(intel);
+  if (!open) { $('intel-sum').textContent = ''; $('intel').innerHTML = ''; return; }
+  const sum = intelSummary(intel);
+  $('intel-sum').textContent = sum.mix ? `${sum.mix}. ${sum.verdict}` : sum.verdict;
+  $('intel').innerHTML = intel.rows.map((r) => {
+    const rank = RANKS[r.rank].symbol ? ` ${RANKS[r.rank].symbol}` : '';
+    const sel = r.inSight && r.unitId === selectedId;
+    return `<li><button type="button" data-intel="${r.unitId}" data-intel-q="${r.q}" data-intel-r="${r.r}" class="intel-row${r.inSight ? '' : ' fog'}${sel ? ' sel' : ''}"
+      aria-pressed="${sel}" ${busy() ? 'disabled' : ''} title="${r.inSight ? 'Select it to see who can strike it' : 'Show where it was last seen'}">
+      <span class="sym">${r.inSight ? r.symbol : '?'}</span>
+      <span class="nm">${r.hero ? `${esc(r.hero)} <small class="ty">${r.name}</small>` : r.name}${rank}<small>${esc(intelRowText(r))}</small></span></button></li>`;
+  }).join('');
+}
+
+// A row of the enemy panel was clicked: a unit in sight is selected (its strike plan shows), a last-seen
+// marker's tile is pointed at.
+function selectFromIntel(btn) {
+  if (busy()) return;
+  const q = Number(btn.dataset.intelQ);
+  const r = Number(btn.dataset.intelR);
+  const u = unitAt(state, q, r);
+  pending = null; rallyPick = null; swapPick = null; patrolPick = null; followPick = null;
+  if (u && u.id === Number(btn.dataset.intel) && !btn.classList.contains('fog')) {
+    selectedId = u.id;
+    selectedCityId = null;
+  }
+  sound.play('click');
+  draw();
+  pingTile(q, r);
 }
 
 // A row of the cities panel was clicked: select the city (and an own unit inside), show it with a pulsing ring.
@@ -2150,6 +2194,11 @@ $('treasury').addEventListener('click', (ev) => {
   bringIntoView(city.q, city.r);
 });
 $('cities-panel').addEventListener('toggle', () => { citiesKey = ''; updateCities(); });
+$('intel-panel').addEventListener('toggle', () => { intelKey = ''; updateIntel(); });
+$('intel').addEventListener('click', (ev) => {
+  const row = ev.target.closest('button[data-intel]');
+  if (row) selectFromIntel(row);
+});
 $('key-panel').addEventListener('toggle', () => { if (!$('key-panel').open && !$('key-panel').hidden) setMapKeyShown(false); });
 $('key-open').addEventListener('click', toggleMapKey);
 $('map-key').addEventListener('click', (ev) => {

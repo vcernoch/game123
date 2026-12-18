@@ -2,6 +2,16 @@
 
 Newest entry on top. Format: date – what was done – test status – questions for Vladimír.
 
+## 2026-12-18 – Enemy panel (v0.102.0)
+- **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.102.0) is ahead of `main` (v0.37.0) – please merge it.
+- Starting state green (217 logic tests + smoke).
+- Phase 40 was done, so I opened phase 41 (knowing the enemy, own improvement). The player had panels for their own army and cities, but what they knew of the enemy army was scattered over the map (units in sight, faded last-seen markers); there was no way to see at a glance how many enemies were known and whether to attack or hold.
+- `INTEL` in `rules.js` (`strongRatio` 1.25, `weakRatio` 0.8). In `game.js`: `enemyIntel(state, viewer)` – rows for visible enemy units and the viewer's last-seen markers (never a unit the viewer can't see or remember), nearest own city and distance, per-unit power by `armyPower`'s formula (a marker at its last-seen HP, base rank), counts by type, known vs own power and a verdict; `complete` when there is no fog or the game is over. `intelText`, `intelSummary`, `intelRowText`. Pure, nothing stored.
+- UI: a collapsible "🔍 Enemy" panel under the info panel (header: "2 known · power 22 vs your 22"), the mix and verdict line, rows with a red badge (in sight) or a dashed "?" (last seen); a click selects a unit in sight (strike planner shows) or pings a last-seen tile. Help text updated. No state structure change (`state.version` stays 49).
+- Layout: first I put the panel above the info panel, but every closed panel there makes the page taller, and several smoke steps click tile coordinates measured before button clicks scrolled the page – they then hit the wrong place. The panel now sits below the info panel, and the smoke steps that click the capital/move-order tile scroll the page to the top first (`clickTop`) – a robustness fix, the checks themselves are unchanged.
+- Tests: +1 logic (only visible units, unseen unit unknown, order in sight → nearest, power and texts, all three verdicts and none, marker after a move event with age, no fog = whole army with hero name, 2 real AI games never list an unseen unit). Smoke test: header count matches the logic, the list and verdict, a click selects the enemy and pings it (`artifacts/screenshot-intel.png`).
+- Status: `npm run check` green (218 logic tests + smoke).
+
 ## 2026-12-17 – Orders overlay (v0.101.0)
 - **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.101.0) is ahead of `main` (v0.37.0) – please merge it.
 - Starting state green (216 logic tests + smoke).

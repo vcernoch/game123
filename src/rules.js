@@ -322,6 +322,10 @@ export const MINIMAP = { width: 150, fogDim: 0.45 };
 // threatened when a visible enemy stands within `dangerRange` tiles (the advisor's distance).
 export const CITY_LIST = { reachTries: 3, dangerRange: 3 };
 
+// Enemy intel (🔍): what the player knows of the enemy army – units in sight now and last-seen markers. The known
+// power is compared with the player's own army: `strongRatio` or more = you look stronger, `weakRatio` or less = weaker.
+export const INTEL = { strongRatio: 1.25, weakRatio: 0.8 };
+
 // Map key (🗺): the kinds of things the map can show, in the order the panel lists them. Each row's meaning is
 // worked out from the rules (mapKeyText in game.js), its picture is drawn by render.js (drawKeySample).
 export const MAP_KEY = {

@@ -201,6 +201,8 @@ try {
 
   // move order: hovering a far known tile shows a dashed route, a click sends the unit, it walks on next turn
   await page.evaluate(() => window.__game.newGame(31, { fog: false }));
+  // the clicks above may have scrolled the page (how far depends on how long the side panel is)
+  await page.evaluate(() => window.scrollTo(0, 0));
   const order = await page.evaluate(async () => {
     const g = await import('./src/game.js');
     const rnd = await import('./src/render.js');
@@ -352,6 +354,10 @@ try {
 
   // building: in a fresh game select the capital and build a market via the panel button
   await page.evaluate(() => { window.__game.newGame(12345); window.__game.getState().gold[0] = 99; });
+  // capPt is measured with the page scrolled to the top; clickTop scrolls back there before clicking it, because
+  // the button clicks in between scroll the page (how far depends on how long the side panel is)
+  const clickTop = async (pt) => { await page.evaluate(() => window.scrollTo(0, 0)); await page.mouse.click(pt.x, pt.y); };
+  await page.evaluate(() => window.scrollTo(0, 0));
   const capPt = await page.evaluate(async () => {
     const rnd = await import('./src/render.js');
     const st = window.__game.getState();
@@ -361,7 +367,7 @@ try {
     const k = rect.width / rnd.canvasSize(st).w;
     return { x: rect.left + p.x * k, y: rect.top + p.y * k };
   });
-  await page.mouse.click(capPt.x, capPt.y);
+  await clickTop(capPt);
   const marketBtn = page.locator('button[data-build="market"]');
   if (!(await marketBtn.count())) throw new Error('city panel is missing the build button');
   await marketBtn.click();
@@ -401,7 +407,7 @@ try {
     st.units = st.units.filter((u) => u.q !== c.q || u.r !== c.r);
     window.__game.refresh();
   });
-  await page.mouse.click(capPt.x, capPt.y);
+  await clickTop(capPt);
   await page.keyboard.press('2');
   await page.waitForFunction(() => !window.__game.isBusy(), null, { timeout: 5000 });
   const recruited = await page.evaluate(() => {
@@ -420,7 +426,7 @@ try {
     c.size = 2;
     window.__game.refresh();
   });
-  await page.mouse.click(capPt.x, capPt.y);
+  await clickTop(capPt);
   const levyBtn = page.locator('button[data-levy]');
   if (!(await levyBtn.count()) || await levyBtn.isDisabled()) throw new Error('levy button missing or disabled in a size-2 city');
   await levyBtn.scrollIntoViewIfNeeded();
@@ -485,7 +491,7 @@ try {
     window.__game.refresh();
   });
   await page.keyboard.press('Escape');
-  await page.mouse.click(capPt.x, capPt.y);
+  await clickTop(capPt);
   const marchBtn = page.locator('#info button[data-march]');
   if (!(await marchBtn.count())) throw new Error('forced march button missing for a fresh unit');
   await marchBtn.click();
@@ -551,7 +557,7 @@ try {
     return { id: foe.id, unitId: u.id, x: rect.left + p.x * k, y: rect.top + p.y * k };
   });
   await page.keyboard.press('Escape');
-  await page.mouse.click(capPt.x, capPt.y);
+  await clickTop(capPt);
   await page.mouse.click(raidFoe.x, raidFoe.y);
   await page.waitForFunction(() => !window.__game.isBusy(), null, { timeout: 10000 });
   const hitRun = await page.evaluate((id) => {
@@ -594,7 +600,7 @@ try {
     return { saved, spot, unitId: u.id, x: rect.left + p.x * k, y: rect.top + p.y * k };
   });
   await page.keyboard.press('Escape');
-  await page.mouse.click(capPt.x, capPt.y);
+  await clickTop(capPt);
   await page.mouse.click(chase.x, chase.y);
   await page.waitForFunction(() => !window.__game.isBusy(), null, { timeout: 10000 });
   const offered = await page.evaluate((id) => {
@@ -634,7 +640,7 @@ try {
     st.units = st.units.filter((u) => u.q !== c.q || u.r !== c.r);
     window.__game.refresh();
   });
-  await page.mouse.click(capPt.x, capPt.y);
+  await clickTop(capPt);
   await page.keyboard.press('6');
   await page.waitForFunction(() => !window.__game.isBusy(), null, { timeout: 5000 });
   const scout = await page.evaluate(() => {
@@ -660,7 +666,7 @@ try {
     window.__game.refresh();
   });
   await page.keyboard.press('Escape');
-  await page.mouse.click(capPt.x, capPt.y);
+  await clickTop(capPt);
   await page.waitForSelector('#info button[data-upgrade="horseman"]:not([disabled])', { timeout: 3000 });
   await page.$eval('#info button[data-upgrade]', (b) => b.scrollIntoView({ block: 'center' }));
   await page.screenshot({ path: 'artifacts/screenshot-upgrade.png' });
@@ -1473,6 +1479,32 @@ try {
   await page.screenshot({ path: 'artifacts/screenshot-mapkey.png' });
   await page.keyboard.press(','); // the shortcut puts it away again
   if (!(await page.evaluate(() => document.getElementById('key-panel').hidden))) throw new Error('map key: , did not put the panel away');
+  // enemy panel: the header counts the known enemy units even closed; opened, it lists them with the mix and the
+  // power comparison; a click on a unit in sight selects it and pings its tile; no sideways scroll
+  const intel = await page.evaluate(async () => {
+    const g = await import('./src/game.js');
+    const st = window.__game.getState();
+    return { count: document.getElementById('intel-count').textContent, want: g.intelText(g.enemyIntel(st, 0)),
+      known: g.enemyIntel(st, 0).rows.length };
+  });
+  if (intel.count !== intel.want || !intel.known) throw new Error(`enemy panel header: ${JSON.stringify(intel)}`);
+  await page.click('#intel-panel summary');
+  await page.waitForSelector('#intel .intel-row');
+  const intelUi = await page.evaluate(() => ({
+    rows: document.querySelectorAll('#intel .intel-row').length, sum: document.getElementById('intel-sum').textContent,
+    first: Number(document.querySelector('#intel .intel-row:not(.fog)')?.dataset.intel),
+  }));
+  if (intelUi.rows !== intel.known || !/(stronger|even)/.test(intelUi.sum) || !intelUi.first) throw new Error(`enemy panel: ${JSON.stringify(intelUi)}`);
+  await page.click(`#intel [data-intel="${intelUi.first}"]`);
+  const intelSel = await page.evaluate(() => ({ sel: window.__game.selectedId(), ping: window.__game.ping(),
+    row: document.querySelector('#intel .intel-row.sel')?.dataset.intel,
+    wide: document.documentElement.scrollWidth > window.innerWidth + 1 }));
+  if (intelSel.sel !== intelUi.first || Number(intelSel.row) !== intelUi.first || !intelSel.ping || intelSel.wide) {
+    throw new Error(`enemy panel click: ${JSON.stringify(intelSel)}`);
+  }
+  await page.evaluate(() => document.getElementById('intel-panel').scrollIntoView());
+  await page.screenshot({ path: 'artifacts/screenshot-intel.png' });
+  await page.click('#intel-panel summary'); // closes it again
   await page.click('#army-panel summary');
   await page.click('#zoom');
   await page.keyboard.press('Escape'); // the next sections start without a selection
