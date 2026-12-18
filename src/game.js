@@ -535,6 +535,17 @@ export function cityListText(counts) {
   return parts.length ? parts.join(' · ') : 'none known';
 }
 
+// The viewer's own city nearest to tile t: { name, dist } (ties: the first in the city list), null without cities.
+export function nearestOwnCity(state, viewer, t) {
+  let near = null;
+  for (const c of state.cities) {
+    if (c.owner !== viewer) continue;
+    const d = distance(c, t);
+    if (!near || d < near.dist) near = { name: c.name, dist: d };
+  }
+  return near;
+}
+
 // ---------- enemy intel ----------
 // The 🔍 enemy panel: every enemy unit the viewer knows of – the ones in sight now (with HP, rank and hero name)
 // and the last-seen markers in the fog (HP as last seen) – nearest to an own city first, those in sight first.
@@ -543,15 +554,7 @@ export function cityListText(counts) {
 // Pure: nothing is stored.
 export function enemyIntel(state, viewer) {
   const visible = visibleTiles(state, viewer);
-  const own = state.cities.filter((c) => c.owner === viewer);
-  const nearCity = (t) => {
-    let near = null;
-    for (const c of own) {
-      const d = distance(c, t);
-      if (!near || d < near.dist) near = { name: c.name, dist: d };
-    }
-    return near;
-  };
+  const nearCity = (t) => nearestOwnCity(state, viewer, t);
   const rows = [];
   for (const u of state.units) {
     if (u.owner === viewer || !visible.has(key(u.q, u.r))) continue;
@@ -5225,7 +5228,8 @@ export function logFor(state, viewer) {
 // so units recruited during the turn are known too. Only things the viewer always knows about are
 // counted (attacks on own units, lost cities), so nothing hidden in the fog leaks out.
 // Returns { lost: { type: count }, wounded, fell, citiesLost: [phrases like 'the city Oakford'], pillaged, burnt (farms), sacked (gold),
-// bountyLost: [names of own heroes the enemy was paid for], bountyGold (what the enemy got), bountyWon (gold for fallen attackers), spots: [{ q, r, kind }] }.
+// bountyLost: [names of own heroes the enemy was paid for], bountyGold (what the enemy got), bountyWon (gold for fallen attackers), spots: [{ q, r, kind }],
+// sighted: enemy units that came into the viewer's sight during the turn (see newSightings) }.
 export function turnReport(before, events, viewer) {
   const st = cloneState(before);
   const rep = { lost: {}, wounded: 0, fell: 0, citiesLost: [], pillaged: 0, burnt: 0, sacked: 0, bountyLost: [], bountyGold: 0, bountyWon: 0, spots: [] };
@@ -5271,7 +5275,36 @@ export function turnReport(before, events, viewer) {
     applyEvent(st, ev);
   }
   rep.wounded = wounded.size;
+  rep.sighted = newSightings(before, st, viewer);
   return rep;
+}
+
+// Enemy units in the viewer's sight on `after` that weren't in sight on `before` (they walked out of the fog
+// or were recruited in sight), nearest to an own city first: [{ unitId, type, q, r, near: { name, dist } | null }].
+// Only with fog – without it every unit is always in sight, so nothing "comes into sight".
+export function newSightings(before, after, viewer) {
+  if (!after.fog || !before.fog || after.winner !== null) return [];
+  const visBefore = visibleTiles(before, viewer);
+  const seenBefore = new Set(before.units.filter((u) => u.owner !== viewer && visBefore.has(key(u.q, u.r))).map((u) => u.id));
+  const visAfter = visibleTiles(after, viewer);
+  const far = (r) => (r.near ? r.near.dist : Infinity);
+  return after.units
+    .filter((u) => u.owner !== viewer && visAfter.has(key(u.q, u.r)) && !seenBefore.has(u.id))
+    .map((u) => ({ unitId: u.id, type: u.type, q: u.q, r: u.r, near: nearestOwnCity(after, viewer, u) }))
+    .sort((a, b) => far(a) - far(b) || a.unitId - b.unitId);
+}
+
+// The banner line for new sightings ('' when none): "👁 An enemy Horseman came into sight 2 tiles from Oakford." /
+// "👁 3 enemy units came into sight – nearest a Warrior 2 tiles from Oakford."
+export function sightingText(rep) {
+  const list = (rep && rep.sighted) || [];
+  if (!list.length) return '';
+  const first = list[0];
+  const name = UNIT_TYPES[first.type].name;
+  const where = !first.near ? '' : first.near.dist === 0 ? ` in ${first.near.name}`
+    : ` ${first.near.dist} tile${first.near.dist === 1 ? '' : 's'} from ${first.near.name}`;
+  if (list.length === 1) return `👁 An enemy ${name} came into sight${where}.`;
+  return `👁 ${list.length} enemy units came into sight – nearest a${/^[AEIOU]/.test(name) ? 'n' : ''} ${name}${where}.`;
 }
 
 // "Warrior ×2, Archer and the city Oakford" style list.

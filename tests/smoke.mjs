@@ -1220,6 +1220,32 @@ try {
     throw new Error('turn report: banner caused horizontal page scroll');
   }
   await page.screenshot({ path: 'artifacts/screenshot-report.png' });
+  // new sightings: an enemy unit that turned up in sight during the enemy turn is named in the bar and gets an eye mark
+  const sighting = await page.evaluate(async () => {
+    const g = await import('./src/game.js');
+    window.__game.newGame(777, { fog: true });
+    const st = window.__game.getState();
+    const mine = st.units.find((u) => u.owner === 0);
+    const vis = g.visibleTiles(st, 0);
+    const spot = Object.values(st.tiles).find((t) => g.isPassable(st, t.q, t.r) && !g.unitAt(st, t.q, t.r) && !g.cityAt(st, t.q, t.r)
+      && vis.has(`${t.q},${t.r}`) && Math.max(Math.abs(t.q - mine.q), Math.abs(t.r - mine.r), Math.abs(t.q + t.r - mine.q - mine.r)) === 2);
+    st.current = 1;
+    const before = g.cloneState(st);
+    const foe = g.spawnUnit(st, 'horseman', 1, spot.q, spot.r);
+    const events = g.drainEvents(st);
+    st.current = 0;
+    window.__game.showReport(before, events);
+    const el = document.getElementById('notice');
+    const marks = window.__game.sightMarks();
+    return { text: el.textContent, hidden: el.hidden, cls: el.className, marks: marks.length, onFoe: marks[0] && marks[0].unitId === foe.id };
+  });
+  if (sighting.hidden || !sighting.text.includes('👁 An enemy Horseman came into sight') || sighting.cls !== '' || sighting.marks !== 1 || !sighting.onFoe) {
+    throw new Error(`sighting: ${JSON.stringify(sighting)}`);
+  }
+  await page.screenshot({ path: 'artifacts/screenshot-sighting.png' });
+  // the banner is cleared at the end of the turn (showNotice([]) is what ending the turn calls) – the marks go with it
+  const sightCleared = await page.evaluate(() => { window.__game.showNotice([]); return window.__game.sightMarks().length; });
+  if (sightCleared !== 0) throw new Error('sighting: the eye marks stayed after the banner was cleared');
   // replay of the enemy turn: the banner offers it, the button replays the attack on a copy, the map snaps back
   const replay = await page.evaluate(async () => {
     const g = await import('./src/game.js');

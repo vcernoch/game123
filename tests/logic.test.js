@@ -53,7 +53,7 @@ import { seasonAt, seasonKind, seasonInfo, seasonStarted, riverCrossCost, frostL
 import { frostGoals, makeCamp } from '../src/ai.js';
 import { SEASONS, ROAD_COST } from '../src/rules.js';
 import { distance, key, neighbors, DIRS } from '../src/hex.js';
-import { enemyIntel, intelText, intelSummary, intelRowText } from '../src/game.js';
+import { enemyIntel, intelText, intelSummary, intelRowText, newSightings, sightingText, nearestOwnCity } from '../src/game.js';
 import { INTEL } from '../src/rules.js';
 import { encirclers, cityEncircled, siegeGaps, siegeTurns, starveIn, siegeText, starveCities, siegePlan, siegePlanText, gateSpots as gateSpotsG, turnHeal as turnHealS, healForecast as healForecastS, healText as healTextS } from '../src/game.js';
 import { SIEGE } from '../src/rules.js';
@@ -11558,6 +11558,77 @@ test('enemy intel: units in sight and last-seen markers, nearest first, power co
         assert.ok(r.inSight ? vis.has(key(r.q, r.r)) : marks.has(r.unitId), `seed ${seed}: row ${r.unitId}`);
       }
       if (g.winner === null) { endTurn(g); drainEvents(g); }
+    }
+  }
+});
+
+test('new sightings: enemy units that came into sight during the enemy turn, nearest first, fog only', () => {
+  const s = createGame({ seed: 1, fog: true, happenings: false });
+  for (const t of Object.values(s.tiles)) { t.terrain = 'plains'; delete t.rivers; delete t.road; }
+  const cap = s.cities.find((c) => c.owner === 0 && c.capital);
+  s.cities = s.cities.filter((c) => c.id === cap.id || distance(c, cap) > 9);
+  const mk = (id, owner, q, r, type = 'warrior') => ({ id, type, owner, q, r, hp: UNIT_TYPES[type].hp, movesLeft: UNIT_TYPES[type].move, hasAttacked: false, xp: 0 });
+  const ring = (d) => Object.values(s.tiles).filter((t) => distance(t, cap) === d).sort((a, b) => a.q - b.q || a.r - b.r);
+  const guard = mk(900, 0, cap.q, cap.r);
+  const [w1, w2] = ring(2);
+  const watched = mk(910, 1, w1.q, w1.r); // in sight before and after
+  const far = ring(6)[0];
+  const walker = mk(911, 1, far.q, far.r, 'horseman');
+  const hiddenTile = ring(8)[0];
+  const hidden = mk(912, 1, hiddenTile.q, hiddenTile.r); // stays in the fog
+  s.units = [guard, watched, walker, hidden];
+  s.nextUnitId = 1000;
+  s.current = 1;
+  const vis0 = visibleTiles(s, 0);
+  assert.ok(vis0.has(`${watched.q},${watched.r}`) && !vis0.has(`${walker.q},${walker.r}`) && !vis0.has(`${hidden.q},${hidden.r}`), 'precondition: sight');
+  const before = cloneState(s);
+  // the watched warrior steps aside (stays in sight), the horseman rides up to 2 tiles from the capital, a unit appears in sight
+  const aside = neighbors(watched.q, watched.r).map((p) => tileAt(s, p.q, p.r)).find((t) => t && distance(t, cap) === 2 && !unitAt(s, t.q, t.r));
+  assert.ok(moveUnit(s, watched.id, aside.q, aside.r));
+  const goal = ring(2).filter((t) => !unitAt(s, t.q, t.r) && t !== w2)
+    .map((t) => ({ t, p: pathTo(s, getUnit(s, walker.id), t.q, t.r) })).find((x) => x.p && x.p.length);
+  assert.ok(goal, 'precondition: the horseman reaches the ring');
+  assert.ok(moveUnit(s, walker.id, goal.t.q, goal.t.r));
+  const born = spawnUnit(s, 'archer', 1, ring(1)[0].q, ring(1)[0].r);
+  const rep = turnReport(before, drainEvents(s), 0);
+  assert.deepEqual(rep.sighted.map((x) => x.unitId).sort(), [walker.id, born.id].sort(), 'only the units that came into sight');
+  assert.equal(rep.sighted[0].unitId, born.id, 'nearest to an own city first');
+  assert.deepEqual(rep.sighted[0].near, { name: cap.name, dist: 1 });
+  assert.equal(rep.sighted[1].near.dist, 2);
+  assert.ok(!reportIsBad(rep), 'a sighting alone is no loss');
+  assert.equal(reportText(rep), '', 'the loss sentence stays empty');
+  assert.equal(sightingText(rep), `👁 2 enemy units came into sight – nearest an Archer 1 tile from ${cap.name}.`);
+  assert.equal(sightingText({ sighted: [rep.sighted[1]] }), `👁 An enemy Horseman came into sight 2 tiles from ${cap.name}.`);
+  assert.equal(sightingText({ sighted: [{ ...rep.sighted[1], near: null }, rep.sighted[0]] }), '👁 2 enemy units came into sight – nearest a Horseman.');
+  assert.equal(sightingText({ sighted: [] }), '');
+  assert.equal(sightingText(null), '');
+  assert.deepEqual(nearestOwnCity(s, 0, born), { name: cap.name, dist: 1 });
+  const theirCap = s.cities.find((c) => c.owner === 1 && c.capital);
+  assert.deepEqual(nearestOwnCity(s, 1, born), { name: theirCap.name, dist: distance(theirCap, born) });
+  assert.equal(nearestOwnCity({ ...s, cities: [] }, 0, born), null, 'no cities: no nearest one');
+  // nothing moved: no sightings; no fog: never any
+  assert.deepEqual(newSightings(before, before, 0), []);
+  const open = cloneState(before);
+  open.fog = false;
+  assert.deepEqual(newSightings(open, cloneState(s), 0), []);
+  // real AI turns: every sighting is in sight at the end and wasn't at the start
+  for (const seed of [2, 5]) {
+    const g = createGame({ seed, fog: true, happenings: false });
+    for (let i = 0; i < 10 && g.winner === null; i++) {
+      endTurn(g);
+      drainEvents(g);
+      const b = cloneState(g);
+      runAITurn(g);
+      const r = turnReport(b, drainEvents(g), 0);
+      if (g.winner !== null) break;
+      const visA = visibleTiles(g, 0);
+      const visB = visibleTiles(b, 0);
+      for (const x of r.sighted) {
+        const u = getUnit(g, x.unitId);
+        assert.ok(u && u.owner !== 0 && visA.has(`${u.q},${u.r}`), 'sighted unit is in sight now');
+        const old = getUnit(b, x.unitId);
+        assert.ok(!old || !visB.has(`${old.q},${old.r}`), 'and was not in sight before');
+      }
     }
   }
 });

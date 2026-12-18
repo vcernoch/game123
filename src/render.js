@@ -252,6 +252,12 @@ export function render(ctx, state, view = {}) {
     drawLossMark(ctx, c.x + HEX_SIZE * 0.42, c.y - HEX_SIZE * 0.5);
   }
 
+  // enemy units that came into sight in the last enemy turn: a small yellow eye above the unit
+  for (const m of view.sightMarks || []) {
+    const c = tileCenter(m.q, m.r);
+    drawSightMark(ctx, c.x, c.y - HEX_SIZE * 0.66);
+  }
+
   // a chronicle entry points at its tile: a ring that pulses twice and fades (age 0..1)
   if (view.ping) {
     const c = tileCenter(view.ping.q, view.ping.r);
@@ -434,6 +440,31 @@ function drawLossMark(ctx, x, y) {
   ctx.moveTo(x - d, y - d); ctx.lineTo(x + d, y + d);
   ctx.moveTo(x + d, y - d); ctx.lineTo(x - d, y + d);
   ctx.stroke();
+  ctx.restore();
+}
+
+// A newly sighted enemy: a dark disc with a yellow eye (almond outline and pupil).
+function drawSightMark(ctx, x, y) {
+  const r = Math.max(5, HEX_SIZE * 0.2);
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(20,22,30,0.85)';
+  ctx.fill();
+  ctx.strokeStyle = '#ffd54a';
+  ctx.lineWidth = Math.max(1.5, r * 0.22);
+  const w = r * 0.72;
+  const h = r * 0.5;
+  ctx.beginPath();
+  ctx.moveTo(x - w, y);
+  ctx.quadraticCurveTo(x, y - h * 1.6, x + w, y);
+  ctx.quadraticCurveTo(x, y + h * 1.6, x - w, y);
+  ctx.closePath();
+  ctx.stroke();
+  ctx.fillStyle = '#ffd54a';
+  ctx.beginPath();
+  ctx.arc(x, y, r * 0.24, 0, Math.PI * 2);
+  ctx.fill();
   ctx.restore();
 }
 

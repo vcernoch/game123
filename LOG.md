@@ -2,6 +2,15 @@
 
 Newest entry on top. Format: date – what was done – test status – questions for Vladimír.
 
+## 2026-12-18 – New sightings (v0.103.0)
+- **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.103.0) is ahead of `main` (v0.37.0) – please merge it.
+- Starting state green (218 logic tests + smoke).
+- Phase 41 (knowing the enemy), second own improvement. The start-of-turn bar told the player what the enemy did *to* them, but an enemy that just walked out of the fog next to a city passed silently – it only showed up as one more unit on the map (or in the 🔍 panel if opened).
+- In `game.js`: `newSightings(before, after, viewer)` – enemy units in sight after the enemy turn that weren't in sight before it (by id, so a unit that stayed in view while moving isn't "new"), nearest to an own city first; empty without fog or after the game ends. `turnReport` now carries `sighted`, `sightingText` makes the line ("👁 An enemy Horseman came into sight 2 tiles from Oakford." / "👁 3 enemy units came into sight – nearest a Warrior …"). The nearest-city lookup moved from `enemyIntel` into a shared `nearestOwnCity`.
+- UI: the line goes into the bar with the season news, so it never turns the bar red or green on its own; a small yellow eye (`drawSightMark`) above each sighted unit until the banner is cleared at the end of the turn – the mark disappears earlier when the unit dies or slips back into the fog. Help text updated. No state structure change (`state.version` stays 49); the marks live only in memory like the loss marks.
+- Tests: +1 logic (a unit walking in and a recruit in sight are listed, one staying in sight and one staying in the fog aren't, order and nearest city, texts for one / many / no city, not a "bad" report, no fog and no change give nothing, real AI turns on 2 seeds never list a unit that was already in sight or isn't in sight now). Smoke test: a horseman appearing in sight → neutral bar with the line, one eye mark on it, the mark goes with the banner (`artifacts/screenshot-sighting.png`).
+- Status: `npm run check` green (219 logic tests + smoke).
+
 ## 2026-12-18 – Enemy panel (v0.102.0)
 - **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.102.0) is ahead of `main` (v0.37.0) – please merge it.
 - Starting state green (217 logic tests + smoke).

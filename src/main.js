@@ -2,7 +2,7 @@
 import {
   createGame, reachable, attackTargets, moveUnit, attack, buyUnit, endTurn,
   unitAt, cityAt, getUnit, incomeOf, previewAttack, combatBreakdown, combatLines, tileAt, pathTo, nextActiveUnit, cityInfo,
-  cloneState, drainEvents, migrateState, logFor, turnReport, reportText, reportIsBad, isUndoableMove, canFortify, fortify, canDigIn, digIn, setHold, plainMarch, canForceMarch, forceMarch, marchReach, canSentry, sentry, SENTRY_TEXT, animSpeedOf, nextAnimSpeed, activeUnits, territoryOwner, cityResources, unitSummary, planRoute, setOrder, runOrders, cancelOrder, visibleTiles, exploredTiles, build, unitCost, hasBuilding,
+  cloneState, drainEvents, migrateState, logFor, turnReport, reportText, reportIsBad, sightingText, isUndoableMove, canFortify, fortify, canDigIn, digIn, setHold, plainMarch, canForceMarch, forceMarch, marchReach, canSentry, sentry, SENTRY_TEXT, animSpeedOf, nextAnimSpeed, activeUnits, territoryOwner, cityResources, unitSummary, planRoute, setOrder, runOrders, cancelOrder, visibleTiles, exploredTiles, build, unitCost, hasBuilding,
   rankOf, rankMult, buildingCost, inspiredUnits, bountyFor, unitMove, factionOf, riverDefense, givesCover, screenable, screenGuard, guardName, flankers, zocTiles, threatTiles, standingOrders, ordersText, enemyReach, reachText, strikePlan, strikeText, carryOutStrikes, carryOutText, exportGame, importGame, saveFileName, slotRecord, readSlot, slotText, slotKey, turnCheckpoint, restartCheck, restartText, turnHistory, historyEntries, rewindCheck, historyText, parseSeed, restartOptions,
   upgradeOptions, upgradeUnit, canDisband, disbandRefund, disbandUnit, chargeReady, movesAfterAttack, pursuesInto,
   updateSightings, lastSeen, lastSeenAt, lastSeenText, armyOverview, ARMY_STATUS, ruinBelieved,
@@ -69,6 +69,7 @@ let turnStart = null;      // checkpoint text of how this turn began (mirrored i
 let restartArmed = false;  // "Restart turn" was pressed once and waits for the confirming press
 let restartTimer = null;
 let lossMarks = [];        // tiles where the player lost units/cities in the last enemy turn (memory only)
+let sightIds = [];         // ids of enemy units that came into sight in the last enemy turn (memory only)
 let enemyReplay = null;    // the last enemy turn to watch again: { before, events, seen } (memory only, until the turn ends)
 let replaying = false;
 let ping = null;           // { q, r, start }: a tile a chronicle entry points at, drawn as a fading ring
@@ -475,6 +476,7 @@ function drawBoard() {
     inspired: u && u.owner === 0 && !busy() ? new Set(inspiredUnits(state, u).map((o) => o.id)) : null,
     swaps: mine && swapPick === u.id ? new Set(swapPartners(state, u).map((o) => o.id)) : null,
     lossMarks: busy() ? null : lossMarks,
+    sightMarks: busy() ? null : sightMarks(),
     alarms: busy() ? null : beaconAlarms(state, 0),
     ping: pingView(),
     ghosts: busy() ? null : lastSeen(state, 0),
@@ -1801,13 +1803,24 @@ function orderText(unit, result, order = {}) {
   return result === 'interrupted' ? `${name} stopped its march: enemy in sight.` : `${name} can't get through – order cancelled.`;
 }
 
+// Tiles of the enemy units that came into sight in the last enemy turn and are still there in sight
+// (one the player destroyed or that the fog hides again loses its mark).
+function sightMarks() {
+  if (!sightIds.length) return [];
+  const vis = visibleTiles(state, 0);
+  return sightIds.map((id) => getUnit(state, id)).filter((u) => u && u.owner !== 0 && vis.has(`${u.q},${u.r}`))
+    .map((u) => ({ q: u.q, r: u.r, unitId: u.id }));
+}
+
 // Banner at the start of the player's turn (cleared at the next end of turn): a random event that hit
 // the player, what the enemy did to them (report from turnReport) and further messages (stopped move orders).
 // `news` (a new season) is neutral – it doesn't colour the bar on its own.
 function showNotice(happened, extra = [], report = null, news = []) {
   const el = $('notice');
-  if (report) lossMarks = report.spots;
-  else if (!happened.length && !extra.length && !news.length) lossMarks = []; // cleared together with the banner
+  if (report) { lossMarks = report.spots; sightIds = (report.sighted || []).map((x) => x.unitId); }
+  else if (!happened.length && !extra.length && !news.length) { lossMarks = []; sightIds = []; } // cleared together with the banner
+  const sight = report ? sightingText(report) : '';
+  if (sight) news = [...news, sight]; // neutral, like the season news: it doesn't colour the bar
   const ev = happened[0];
   const parts = [];
   let good = false;
@@ -2890,6 +2903,7 @@ window.__game = {
   // shows the enemy-turn banner for events made on top of the state `before`
   showReport: (before, events) => { showNotice([], [], turnReport(before, events, 0)); draw(); },
   lossMarks: () => lossMarks,
+  sightMarks: () => sightMarks(),
   ping: () => (ping ? { q: ping.q, r: ping.r } : null),
   // sets the enemy turn to replay from events made on top of `before` and shows its banner
   setReplay: (before, events) => { enemyReplay = enemyTurnReplay(before, events, 0); showNotice([], [], turnReport(before, events, 0)); draw(); },
