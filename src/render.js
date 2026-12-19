@@ -1,7 +1,7 @@
 // Canvas rendering. No game logic, only drawing the state.
 import { hexToPixel, hexCorners, pixelToHex, key, neighbors, DIRS } from './hex.js';
 import { TERRAIN, UNIT_TYPES, PLAYERS, NEUTRAL_COLOR, RANKS, GROWTH, OUTLOOK, EXPOSURE, MINIMAP, PINS } from './rules.js';
-import { territoryMap, ruinBelieved, isPillaged, citySize, cityUnrest, focusOf, seasonAt, cityEncircled } from './game.js';
+import { territoryMap, ruinBelieved, isPillaged, citySize, cityUnrest, focusOf, seasonAt, cityEncircled, cityViews } from './game.js';
 
 export const HEX_SIZE = 32;
 const PAD = 8;
@@ -117,6 +117,8 @@ export function render(ctx, state, view = {}) {
   const known = (q, r) => !view.explored || view.explored.has(key(q, r));
   const zocStops = [];
   const season = seasonAt(state);
+  // cities as the viewer knows them: out of sight, what they looked like when last seen
+  const cities = view.visible ? cityViews(state, view.viewer ?? 0, view.visible) : state.cities;
 
   for (const t of Object.values(state.tiles)) {
     const c = tileCenter(t.q, t.r);
@@ -159,7 +161,7 @@ export function render(ctx, state, view = {}) {
     if (canReach && view.zoc && view.zoc.has(key(t.q, t.r))) zocStops.push(c);
   }
 
-  drawBorders(ctx, state, known);
+  drawBorders(ctx, state, known, cities);
   drawRivers(ctx, state, known, seen);
   if (view.threats) drawThreats(ctx, view.threats);
   if (view.enemyReach) drawEnemyReach(ctx, view.enemyReach);
@@ -174,7 +176,7 @@ export function render(ctx, state, view = {}) {
     ctx.stroke();
   }
 
-  for (const city of state.cities) if (known(city.q, city.r)) drawCity(ctx, city);
+  for (const city of cities) if (known(city.q, city.r)) drawCity(ctx, city);
   // chains around encircled cities – only when the whole ring is in sight (a gap in the fog stays a secret)
   for (const city of state.cities) {
     const ringSeen = seen(city.q, city.r) && neighbors(city.q, city.r).every((n) => seen(n.q, n.r));
@@ -1113,9 +1115,9 @@ function drawZocStop(ctx, x, y) {
   ctx.restore();
 }
 
-function drawBorders(ctx, state, known) {
+function drawBorders(ctx, state, known, cities = state.cities) {
   const terr = territoryMap(state);
-  const owner = new Map(state.cities.map((c) => [c.id, c.owner]));
+  const owner = new Map(cities.map((c) => [c.id, c.owner]));
   ctx.save();
   ctx.lineCap = 'butt';
   ctx.lineWidth = 3;

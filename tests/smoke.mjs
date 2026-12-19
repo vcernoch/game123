@@ -1351,6 +1351,53 @@ try {
   }
   await page.screenshot({ path: 'artifacts/screenshot-lastseen.png' });
 
+  // city memory: a neutral town seen once and then taken by the AI in the fog still shows as neutral, "last seen"
+  const memo = await page.evaluate(async () => {
+    const g = await import('./src/game.js');
+    const rnd = await import('./src/render.js');
+    window.__game.newGame(4242, { fog: true, happenings: false });
+    const st = window.__game.getState();
+    const scout = st.units.find((u) => u.owner === 0 && u.type === 'archer');
+    const home = { q: scout.q, r: scout.r };
+    const cap = st.cities.find((c) => c.owner === 0);
+    const town = st.cities.filter((c) => c.owner === null)
+      .sort((a, b) => (Math.abs(a.q - cap.q) + Math.abs(a.r - cap.r)) - (Math.abs(b.q - cap.q) + Math.abs(b.r - cap.r)))
+      .find((c) => !g.visibleTiles(st, 0).has(`${c.q},${c.r}`));
+    if (!town) return { error: 'no neutral town out of sight' };
+    const spot = Object.values(st.tiles).find((t) => g.isPassable(st, t.q, t.r) && !g.unitAt(st, t.q, t.r) && !g.cityAt(st, t.q, t.r)
+      && Math.max(Math.abs(t.q - town.q), Math.abs(t.r - town.r), Math.abs(t.q + t.r - town.q - town.r)) === 1);
+    Object.assign(scout, { q: spot.q, r: spot.r });
+    g.updateExplored(st, 0);
+    Object.assign(scout, home);
+    town.owner = 1;
+    town.buildings = ['walls'];
+    g.spawnUnit(st, 'warrior', 1, town.q, town.r);
+    st.turn += 2;
+    window.__game.refresh();
+    const rect = document.getElementById('board').getBoundingClientRect();
+    const k = rect.width / rnd.canvasSize(st).w;
+    window.scrollBy(0, rect.top + rnd.tileCenter(town.q, town.r).y * k - 300);
+    return { name: town.name };
+  });
+  if (memo.error) throw new Error(`city memory: ${memo.error}`);
+  const memoPt = await page.evaluate(async (name) => {
+    const rnd = await import('./src/render.js');
+    const st = window.__game.getState();
+    const town = st.cities.find((c) => c.name === name);
+    const c = rnd.tileCenter(town.q, town.r);
+    const rect = document.getElementById('board').getBoundingClientRect();
+    const k = rect.width / rnd.canvasSize(st).w;
+    return { x: rect.left + c.x * k, y: rect.top + c.y * k };
+  }, memo.name);
+  await page.mouse.move(memoPt.x, memoPt.y);
+  const memoTip = await page.textContent('#tooltip');
+  const memoInfo = await page.textContent('#info');
+  if (!memoInfo.includes('🕰 Out of sight – last seen 2 turns ago')) throw new Error(`city memory: panel (${memoInfo})`);
+  if (!memoTip.includes(`${memo.name} (neutral)`) || !memoTip.includes('🕰 last seen 2 turns ago with nobody inside') || memoTip.includes('Walls')) {
+    throw new Error(`city memory: tooltip gives the fog away or misses the memory (${memoTip})`);
+  }
+  await page.screenshot({ path: 'artifacts/screenshot-memory.png' });
+
   // army panel: lists own units (ready first), the summary counts them, a click selects the unit
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.evaluate(async () => {

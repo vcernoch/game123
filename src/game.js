@@ -64,6 +64,7 @@ export function createGame({
     u.hasAttacked = false;
   }
   state.events = [];
+  state.cityMemory = PLAYERS.map(() => ({}));
   PLAYERS.forEach((_, p) => updateExplored(state, p));
   recordHistory(state);
   return state;
@@ -136,7 +137,7 @@ function countStat(state, name, player) {
   state.stats[name][player]++;
 }
 
-export const STATE_VERSION = 49;
+export const STATE_VERSION = 50;
 
 // Converts a saved state of an older version to the current one; returns null for an unknown format.
 export function migrateState(s) {
@@ -341,6 +342,17 @@ export function migrateState(s) {
     // digging in arrived in version 49 – no `goto.hold` / sentry 'dig' in older saves
     s.version = 49;
   }
+  if (s.version === 49) {
+    // city memory arrived in version 50: old games remember explored cities as they are now
+    s.cityMemory = PLAYERS.map(() => ({}));
+    if (s.fog) {
+      PLAYERS.forEach((_, p) => {
+        const explored = new Set(s.explored ? s.explored[p] : []);
+        rememberCities(s, p, explored);
+      });
+    }
+    s.version = 50;
+  }
   return s.version === STATE_VERSION ? s : null;
 }
 
@@ -419,6 +431,70 @@ export function updateExplored(state, player) {
     learnRuinGone(state.tiles[k], player);
   }
   state.explored[player] = [...all].sort();
+  rememberCities(state, player);
+}
+
+// ---------- city memory ----------
+// state.cityMemory[player] = { [cityId]: { owner, size, buildings, unrest?, breach?, garrison, turn } } – how
+// each city looked the last time the (human) player had it in sight. A city out of sight is shown as remembered,
+// so a neutral town the AI takes in the fog, a wall it builds or a garrison it moves out stay unknown until seen
+// again. Only human players keep a memory (the AI has its own knowledge rules); nothing without fog.
+
+// Store what the player sees of the cities in sight now. Called after sight grows (updateExplored) and just
+// before it may shrink (a unit of theirs moves or dies, a city of theirs falls, a turn ends).
+export function rememberCities(state, player, visible = null) {
+  if (!state.fog || !state.cityMemory || !PLAYERS[player] || PLAYERS[player].isAI) return;
+  const vis = visible || visibleTiles(state, player);
+  const mem = state.cityMemory[player] || (state.cityMemory[player] = {});
+  for (const c of state.cities) {
+    if (!vis.has(key(c.q, c.r))) continue;
+    const g = unitAt(state, c.q, c.r);
+    const m = { owner: c.owner, size: citySize(c), buildings: [...(c.buildings || [])], garrison: g && g.owner === c.owner ? g.type : null, turn: state.turn };
+    if (c.unrest) m.unrest = c.unrest;
+    if (c.breach) m.breach = c.breach;
+    mem[c.id] = m;
+  }
+}
+
+// rememberCities for every human player (cheap no-op without fog).
+function rememberAll(state) {
+  if (!state.fog || !state.cityMemory) return;
+  PLAYERS.forEach((_, p) => rememberCities(state, p));
+}
+
+// The city as `viewer` knows it: the live city when it's theirs, in sight, without fog, after the game or
+// when there's no memory of it; otherwise a copy carrying the remembered owner, size, buildings, unrest and
+// breach plus `remembered: true`, `seenTurn` and `seenGarrison` (unit type or null). Never changes the state.
+export function cityView(state, viewer, city, visible = null) {
+  if (!state.fog || state.winner !== null || city.owner === viewer) return city;
+  const mem = state.cityMemory && state.cityMemory[viewer] && state.cityMemory[viewer][city.id];
+  if (!mem || mem.owner === viewer) return city; // a city of theirs that fell – the turn report told them
+  if ((visible || visibleTiles(state, viewer)).has(key(city.q, city.r))) return city;
+  const v = { ...city, owner: mem.owner, size: mem.size, buildings: [...mem.buildings], remembered: true, seenTurn: mem.turn, seenGarrison: mem.garrison };
+  for (const f of ['unrest', 'breach']) { if (mem[f]) v[f] = mem[f]; else delete v[f]; }
+  for (const f of ['rally', 'focus', 'order', 'siege', 'growth']) delete v[f]; // nothing the viewer could know
+  return v;
+}
+
+// All cities as the viewer knows them (same order as state.cities).
+export function cityViews(state, viewer, visible = null) {
+  if (!state.fog || state.winner !== null) return state.cities;
+  const vis = visible || visibleTiles(state, viewer);
+  return state.cities.map((c) => cityView(state, viewer, c, vis));
+}
+
+// "last seen this turn" / "last seen 1 turn ago" / "last seen 3 turns ago" for a remembered city (else '').
+export function citySeenText(state, view) {
+  if (!view || !view.remembered) return '';
+  const ago = Math.max(0, state.turn - view.seenTurn);
+  return ago === 0 ? 'last seen this turn' : `last seen ${ago} turn${ago === 1 ? '' : 's'} ago`;
+}
+
+// Owner of the territory on a tile as the viewer knows it (see territoryOwner; remembered owners in the fog).
+export function seenTerritoryOwner(state, viewer, q, r, views = null) {
+  const id = territoryMap(state).get(key(q, r));
+  if (id === undefined) return undefined;
+  return (views || cityViews(state, viewer)).find((c) => c.id === id).owner;
 }
 
 // Explored tiles as a Set (for fast lookups while drawing).
@@ -441,7 +517,7 @@ export function cityList(state, viewer) {
   const own = state.cities.filter((c) => c.owner === viewer);
   const enemies = state.units.filter((u) => u.owner !== viewer && visible.has(key(u.q, u.r)));
   const rows = [];
-  for (const c of state.cities) {
+  for (const c of cityViews(state, viewer, visible)) {
     const k = key(c.q, c.r);
     if (!explored.has(k)) continue;
     const side = c.owner === viewer ? 'mine' : c.owner === null ? 'neutral' : 'enemy';
@@ -457,6 +533,7 @@ export function cityList(state, viewer) {
       id: c.id, name: c.name, q: c.q, r: c.r, owner: c.owner, capital: !!c.capital, size: citySize(c), side, near, inSight,
       garrison: side === 'mine' || inSight ? (g && g.owner === c.owner ? g.type : null) : undefined,
     };
+    if (c.remembered) row.seenTurn = c.seenTurn; // out of sight: owner and size as last seen
     if (side === 'mine') {
       row.income = cityIncome(c, state);
       row.threat = enemies.filter((e) => distance(e, c) <= CITY_LIST.dangerRange).length;
@@ -511,6 +588,7 @@ export function cityRowText(row) {
   } else {
     const who = row.side === 'neutral' ? 'Neutral' : PLAYERS[row.owner].name;
     parts.push(row.capital ? `${who} capital` : who);
+    if (row.seenTurn !== undefined) parts.push(`as seen on turn ${row.seenTurn}`);
     if (row.near) parts.push(`${row.near.dist} tile${row.near.dist === 1 ? '' : 's'} from ${row.near.name}`);
     parts.push(inside);
     parts.push(cityReachText(row.reach));
@@ -713,8 +791,9 @@ export function minimapInfo(state, viewer) {
   const visible = visibleTiles(state, viewer);
   const explored = exploredTiles(state, viewer);
   const land = territoryMap(state);
-  const cityOwner = new Map(state.cities.map((c) => [c.id, c.owner]));
-  const cityAtKey = new Map(state.cities.map((c) => [key(c.q, c.r), c.owner]));
+  const views = cityViews(state, viewer, visible);
+  const cityOwner = new Map(views.map((c) => [c.id, c.owner]));
+  const cityAtKey = new Map(views.map((c) => [key(c.q, c.r), c.owner]));
   const unitAtKey = new Map();
   for (const u of state.units) {
     const k = key(u.q, u.r);
@@ -1752,7 +1831,7 @@ export function cityInfo(state, city) {
   const tile = tileAt(state, city.q, city.r);
   const owner = city.owner === null ? null : { owner: city.owner };
   const defMult = (1 + (owner ? terrainDefense(state, owner, tile) : TERRAIN[tile.terrain].defBonus)) * cityDefenseMult(city);
-  const garrison = unitAt(state, city.q, city.r) || null;
+  const garrison = city.remembered ? null : unitAt(state, city.q, city.r) || null; // remembered: see seenGarrison
   return {
     income: cityIncome(city, state),
     defensePct: Math.round((defMult - 1) * 100),
@@ -3800,6 +3879,7 @@ export function moveUnit(state, unitId, q, r) {
   const path = pathTo(state, unit, q, r);
   if (!path) return false;
   const cost = reachable(state, unit).get(key(q, r));
+  rememberCities(state, unit.owner); // what it saw from where it stood, before it walks off
   emit(state, { type: 'move', unitId: unit.id, path });
   unit.q = q;
   unit.r = r;
@@ -3814,6 +3894,7 @@ export function moveUnit(state, unitId, q, r) {
   const city = cityAt(state, q, r);
   if (city && city.owner !== unit.owner) {
     const prev = city.owner;
+    if (prev !== null) rememberCities(state, prev); // the old owner's last look from the city
     city.owner = unit.owner;
     delete city.rally; // the old owner's rally point means nothing to the new one
     delete city.focus; // … nor does their focus
@@ -4256,6 +4337,7 @@ export function build(state, cityId, building) {
 
 export function endTurn(state) {
   if (state.winner !== null) return false;
+  rememberAll(state);
   cityVolleys(state, state.current);
   const frozen = [];
   // heal units of the player ending the turn (winter frost instead outside own territory)
@@ -4296,6 +4378,7 @@ export function endTurn(state) {
   }
   if (state.happenings) rollHappening(state, state.current);
   fillRecruitOrders(state, state.current); // after income and events, so a harvest can pay for it
+  rememberAll(state);
   return true;
 }
 
@@ -5145,6 +5228,8 @@ function bountyNote(gold) {
 }
 
 function removeUnit(state, id) {
+  const u = getUnit(state, id);
+  if (u) rememberCities(state, u.owner); // its last look before its sight goes
   state.units = state.units.filter((u) => u.id !== id);
 }
 
@@ -6514,6 +6599,21 @@ export function stateProblem(s) {
     if (c.unrest !== undefined && !(isInt(c.unrest) && c.unrest >= 0 && c.unrest <= UNREST.turns)) return `bad unrest of ${c.name}`;
     if (c.breach !== undefined && !(isInt(c.breach) && c.breach >= 1 && c.breach <= BREACH.turns && c.owner !== null)) return `bad breach of ${c.name}`;
     if (c.siege !== undefined && !(isInt(c.siege) && c.siege >= 1 && c.siege < SIEGE.starve && c.owner !== null)) return `bad siege of ${c.name}`;
+  }
+  if (s.cityMemory !== undefined) {
+    if (!Array.isArray(s.cityMemory) || s.cityMemory.length !== PLAYERS.length) return 'bad city memory';
+    const ids = new Set(s.cities.map((c) => String(c.id)));
+    for (const mem of s.cityMemory) {
+      if (!mem || typeof mem !== 'object' || Array.isArray(mem)) return 'bad city memory';
+      for (const [id, m] of Object.entries(mem)) {
+        const ok = ids.has(id) && m && validOwner(m.owner) && isInt(m.size) && m.size >= 1 && m.size <= GROWTH.maxSize
+          && Array.isArray(m.buildings) && m.buildings.every((b) => Object.hasOwn(BUILDINGS, b))
+          && (m.garrison === null || Object.hasOwn(UNIT_TYPES, m.garrison)) && isInt(m.turn) && m.turn >= 1 && m.turn <= s.turn
+          && (m.unrest === undefined || (isInt(m.unrest) && m.unrest >= 1 && m.unrest <= UNREST.turns))
+          && (m.breach === undefined || (isInt(m.breach) && m.breach >= 1 && m.breach <= BREACH.turns));
+        if (!ok) return `bad city memory of city ${id}`;
+      }
+    }
   }
   const taken = new Set();
   for (const u of s.units) {

@@ -2,6 +2,17 @@
 
 Newest entry on top. Format: date – what was done – test status – questions for Vladimír.
 
+## 2026-12-19 – City memory (v0.104.0)
+- **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.104.0) is ahead of `main` (v0.37.0) – please merge it.
+- Starting state green (219 logic tests + smoke).
+- Phase 41 (knowing the enemy), third own improvement. Fog hid units, but cities leaked: an explored city out of sight was drawn with its *live* owner, size and buildings, its territory changed colour, the minimap and the 🏰 panel followed, and the tooltip even named the unit standing inside it. So the player saw the AI take a neutral town deep in the fog at once, although the chronicle hides that capture.
+- In `game.js`: `state.cityMemory[player]` (human players only) = `{ cityId: { owner, size, buildings, unrest?, breach?, garrison, turn } }`. `rememberCities` stores the cities in sight; it runs at the end of `updateExplored` (sight grew) and just before sight can shrink – at the start of `moveUnit` for the mover, in `removeUnit` for the dead unit's owner, when a city falls (old owner) – and at both ends of `endTurn`. `cityView(state, viewer, city)` returns the live city when it's the viewer's own, in sight, no fog, game over or no memory (also when the memory says it was theirs – a lost city is in the turn report); otherwise a copy with the remembered fields plus `remembered`, `seenTurn`, `seenGarrison` (rally/focus/order/siege/growth dropped). `cityViews`, `citySeenText`, `seenTerritoryOwner`. `cityInfo` doesn't look for a live garrison in a remembered city.
+- Uses: `render` draws cities and borders from the views, `minimapInfo` and `cityList` use them (a remembered row says "as seen on turn N"), the tooltip ends the garrison part with "🕰 last seen 2 turns ago with nobody inside", the hovered/selected city panel gets a "🕰 Out of sight – …" line, the territory line of the panel uses the remembered owner. The AI is unaffected (it has its own knowledge rules). Help text updated.
+- State structure: `state.version` 50 (`cityMemory`); migration remembers every explored city as it is now; `stateProblem` validates it.
+- Test adjusted (not weakened): the dig-in test asserted `STATE_VERSION === 49`; it now asserts `>= 49` (its point was that digging in arrived in 49). `rememberCities` also tolerates an undefined player, because two older tests call `updateExplored(s)` without one.
+- Tests: +2 logic (never seen → nothing; seen, then taken/walled/garrisoned in the fog → still neutral, no garrison given away, turns ago, views/minimap/territory/city list; seen again → live and memory refreshed; a change in sight caught at turn end and before a real move; own city, no fog, game over, lost city live; JSON, 9 bad values, migration, no-ops; 2 real games: cities in sight are always live). Smoke test: a town seen once and then taken in the fog still shows "(neutral)" with the memory in tooltip and panel (`artifacts/screenshot-memory.png`).
+- Status: `npm run check` green (221 logic tests + smoke).
+
 ## 2026-12-18 – New sightings (v0.103.0)
 - **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.103.0) is ahead of `main` (v0.37.0) – please merge it.
 - Starting state green (218 logic tests + smoke).

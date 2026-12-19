@@ -1,6 +1,6 @@
 // Wires together game logic, rendering and browser controls.
 import {
-  createGame, reachable, attackTargets, moveUnit, attack, buyUnit, endTurn,
+  createGame, reachable, attackTargets, moveUnit, attack, buyUnit, endTurn, cityView, citySeenText, seenTerritoryOwner,
   unitAt, cityAt, getUnit, incomeOf, previewAttack, combatBreakdown, combatLines, tileAt, pathTo, nextActiveUnit, cityInfo,
   cloneState, drainEvents, migrateState, logFor, turnReport, reportText, reportIsBad, sightingText, isUndoableMove, canFortify, fortify, canDigIn, digIn, setHold, plainMarch, canForceMarch, forceMarch, marchReach, canSentry, sentry, SENTRY_TEXT, animSpeedOf, nextAnimSpeed, activeUnits, territoryOwner, cityResources, unitSummary, planRoute, setOrder, runOrders, cancelOrder, visibleTiles, exploredTiles, build, unitCost, hasBuilding,
   rankOf, rankMult, buildingCost, inspiredUnits, bountyFor, unitMove, factionOf, riverDefense, givesCover, screenable, screenGuard, guardName, flankers, zocTiles, threatTiles, standingOrders, ordersText, enemyReach, reachText, strikePlan, strikeText, carryOutStrikes, carryOutText, exportGame, importGame, saveFileName, slotRecord, readSlot, slotText, slotKey, turnCheckpoint, restartCheck, restartText, turnHistory, historyEntries, rewindCheck, historyText, parseSeed, restartOptions,
@@ -567,7 +567,7 @@ function updateHud() {
 
   const info = $('info');
   const u = selectedUnit();
-  const city = selectedCityId ? state.cities.find((c) => c.id === selectedCityId) : null;
+  const city = selectedCityId ? seenCity(state.cities.find((c) => c.id === selectedCityId)) : null;
   let html = '';
   if (u) {
     const t = UNIT_TYPES[u.type];
@@ -732,6 +732,7 @@ function updateHud() {
     html += `<h3>${city.name}</h3><p>Owner: ${owner}${city.capital ? ' · capital' : ''}</p>
       <p>Income +${ci.income} gold/turn · Garrison defense +${ci.defensePct} % · Healing +${ci.heal}</p>
       <p class="growth">${sizeText(city)}</p>`;
+    if (city.remembered) html += `<p class="hint remembered">🕰 Out of sight – ${rememberedText(city)}</p>`;
     if (city.owner === 0 && unrestText(state, city)) html += `<p class="unrest">✊ ${unrestText(state, city)}</p>`;
     if (breachText(city)) html += `<p class="breach">🧱 ${breachText(city)}</p>`;
     if (city.owner === 0 && state.current === 0 && !busy() && wallRepairCost(city)) html += repairButton(city);
@@ -813,16 +814,17 @@ function updateHud() {
       html += `<p class="pillaged">🔥 Pillaged – out of use, works again in ${n} round${n === 1 ? '' : 's'}${territoryOwner(state, hover.q, hover.r) === 0 ? ` (a unit of yours standing here can repair it for ${REPAIR.gold} gold)` : ''}</p>`;
     }
     if (ruinBelieved(state, hover.q, hover.r, 0)) html += `<p class="resource ruin">Ancient ruins: ${RUINS.desc}</p>`;
-    const realm = territoryOwner(state, hover.q, hover.r);
+    const realm = seenTerritoryOwner(state, 0, hover.q, hover.r);
     if (realm !== undefined) {
       const whose = realm === null ? 'neutral territory' : realm === 0 ? 'your territory' : `${PLAYERS[realm].name} territory`;
       html += `<p class="hint">${whose[0].toUpperCase()}${whose.slice(1)} – units resting here heal +${TERRITORY.healIdle} (elsewhere +${ECONOMY.healIdle})</p>`;
     }
     if (seasonInfo(state) && seasonInfo(state).frost && realm !== 0 && t.passable) html += '<p class="frost">❄ Winter: your units here don\'t heal and lose 1 HP each turn (fortified ones are in a winter camp and don\'t freeze)</p>';
-    const hc = cityAt(state, hover.q, hover.r);
+    const hc = seenCity(cityAt(state, hover.q, hover.r));
     if (hc) {
       const ci = cityInfo(state, hc);
-      html = `<h3>${hc.name}</h3><p>Income +${ci.income} gold/turn · Garrison defense +${ci.defensePct} % · ${sizeText(hc)}</p>` + html;
+      const memo = hc.remembered ? `<p class="hint remembered">🕰 Out of sight – ${rememberedText(hc)}</p>` : '';
+      html = `<h3>${hc.name}</h3><p>Income +${ci.income} gold/turn · Garrison defense +${ci.defensePct} % · ${sizeText(hc)}</p>${memo}` + html;
     }
   }
   const ghost = !u && !city && hover && lastSeenAt(state, 0, hover.q, hover.r);
@@ -1608,7 +1610,7 @@ function showTooltip(ev, hex) {
     // any visible unit: its stats; a city under it gets a second line
     const lines = [unitTipText(target)];
     const city = cityAt(state, hex.q, hex.r);
-    if (city) lines.push(cityTipText(city));
+    if (city) lines.push(cityTipText(seenCity(city)));
     tip.textContent = lines.join('\n');
     placeTip(tip, ev);
   } else if (hex && lastSeenAt(state, 0, hex.q, hex.r) && !busy()) {
@@ -1626,7 +1628,7 @@ function showTooltip(ev, hex) {
     tip.textContent = lines.join('\n');
     placeTip(tip, ev);
   } else if (hex && cityAt(state, hex.q, hex.r) && exploredTiles(state, 0).has(key(hex.q, hex.r))) {
-    tip.textContent = cityTipText(cityAt(state, hex.q, hex.r));
+    tip.textContent = cityTipText(seenCity(cityAt(state, hex.q, hex.r)));
     placeTip(tip, ev);
   } else {
     tip.hidden = true;
@@ -1659,10 +1661,21 @@ function siegeShown(city) {
   return [city, ...neighbors(city.q, city.r)].filter((t) => state.tiles[key(t.q, t.r)]).every((t) => vis.has(key(t.q, t.r)));
 }
 
+// The city as the player knows it (out of sight: as last seen – see cityView); null stays null.
+function seenCity(city) {
+  return city ? cityView(state, 0, city) : null;
+}
+
+// "last seen 2 turns ago with a Warrior inside" for a remembered city.
+function rememberedText(city) {
+  const g = city.seenGarrison ? `${UNIT_TYPES[city.seenGarrison].name} inside` : 'nobody inside';
+  return `${citySeenText(state, city)} with ${g}`;
+}
+
 function cityTipText(city) {
   const ci = cityInfo(state, city);
   const owner = city.owner === null ? 'neutral' : PLAYERS[city.owner].name;
-  const gar = ci.garrison ? UNIT_TYPES[ci.garrison.type].name : 'no garrison';
+  const gar = city.remembered ? `🕰 ${rememberedText(city)}` : ci.garrison ? UNIT_TYPES[ci.garrison.type].name : 'no garrison';
   const bs = (city.buildings || []).map((b) => BUILDINGS[b].name).join(', ');
   return `${city.name} (${owner}): +${ci.income} gold/turn · defense +${ci.defensePct} % · ${gar}${bs ? ` · ${bs}` : ''}\n${sizeText(city)}${city.owner === 0 ? `\n${tradeText(state, city)}` : ''}${city.owner === 0 && unrestText(state, city) ? `\n${unrestText(state, city)}` : ''}${breachText(city) ? `\n🧱 ${breachText(city)}` : ''}${siegeShown(city) ? `\n⛓ ${siegeText(state, city)}` : ''}${city.owner === 0 ? `\n${focusText(city)}` : ''}${city.owner === 0 && city.order ? `\n⏳ ${recruitOrderText(state, city)}` : ''}`;
 }

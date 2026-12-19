@@ -11400,7 +11400,7 @@ test('dig in: a unit that already acted fortifies at the start of the next turn;
   const old = createGame({ seed: 2 });
   old.version = 48;
   assert.equal(migrateState(old).version, STATE_VERSION);
-  assert.equal(STATE_VERSION, 49);
+  assert.ok(STATE_VERSION >= 49, 'digging in arrived in version 49');
 });
 
 test('keys: F fortifies or digs in', () => {
@@ -11629,6 +11629,148 @@ test('new sightings: enemy units that came into sight during the enemy turn, nea
         const old = getUnit(b, x.unitId);
         assert.ok(!old || !visB.has(`${old.q},${old.r}`), 'and was not in sight before');
       }
+    }
+  }
+});
+
+import { cityView, cityViews, citySeenText, seenTerritoryOwner, rememberCities } from '../src/game.js';
+
+test('city memory: a city out of sight shows what was last seen of it, refreshed whenever it comes into sight', () => {
+  const s = createGame({ seed: 3 });
+  assert.equal(s.version, 50);
+  const capital = s.cities.find((c) => c.owner === 0);
+  const vis = () => visibleTiles(s, 0);
+  // a neutral city the player hasn't explored yet
+  const c = s.cities.filter((x) => x.owner === null && !exploredTiles(s, 0).has(`${x.q},${x.r}`))
+    .sort((a, b) => distance(a, capital) - distance(b, capital))[0];
+  assert.ok(c, 'a neutral city in the fog');
+  assert.equal(s.cityMemory[0][c.id], undefined, 'never seen – nothing remembered');
+  assert.deepEqual(s.cityMemory[1], {}, 'the AI keeps no memory');
+  const scout = s.units.find((u) => u.owner === 0 && u.type === 'archer');
+  const home = { q: scout.q, r: scout.r };
+  const spot = neighbors(c.q, c.r).find((n) => isPassable(s, n.q, n.r) && !unitAt(s, n.q, n.r));
+  Object.assign(scout, spot);
+  updateExplored(s, 0);
+  assert.deepEqual(s.cityMemory[0][c.id], { owner: null, size: 1, buildings: [], garrison: null, turn: 1 });
+  assert.equal(cityView(s, 0, c), c, 'in sight – the live city');
+  // the scout walks home; meanwhile the AI takes the city in the fog, walls it and leaves a warrior inside
+  Object.assign(scout, home);
+  assert.ok(!vis().has(`${c.q},${c.r}`));
+  c.owner = 1;
+  c.buildings = ['walls'];
+  c.unrest = 2;
+  spawnUnit(s, 'warrior', 1, c.q, c.r);
+  const v = cityView(s, 0, c);
+  assert.notEqual(v, c);
+  assert.equal(v.owner, null, 'still neutral as far as the player knows');
+  assert.deepEqual(v.buildings, []);
+  assert.equal(v.unrest, undefined);
+  assert.equal(v.remembered, true);
+  assert.equal(v.seenGarrison, null);
+  assert.equal(cityInfo(s, v).garrison, null, 'the warrior inside is not given away');
+  assert.equal(c.owner, 1, 'the view never changes the state');
+  assert.equal(citySeenText(s, v), 'last seen this turn');
+  s.turn += 1;
+  assert.equal(citySeenText(s, cityView(s, 0, c)), 'last seen 1 turn ago');
+  s.turn += 1;
+  assert.equal(citySeenText(s, cityView(s, 0, c)), 'last seen 2 turns ago');
+  assert.equal(citySeenText(s, c), '', 'a live city has no "last seen"');
+  assert.equal(cityViews(s, 0).find((x) => x.id === c.id).owner, null);
+  assert.equal(seenTerritoryOwner(s, 0, c.q, c.r), null);
+  assert.equal(territoryOwner(s, c.q, c.r), 1);
+  const cell = minimapInfo(s, 0).cells.find((x) => x.q === c.q && x.r === c.r);
+  assert.equal(cell.city, null);
+  assert.equal(cell.land, null);
+  const row = cityList(s, 0).rows.find((r) => r.id === c.id);
+  assert.equal(row.side, 'neutral');
+  assert.equal(row.seenTurn, 1);
+  assert.equal(row.garrison, undefined);
+  assert.match(cityRowText(row).detail, /^Neutral · as seen on turn 1 · /);
+  // the AI's own view of the board is untouched
+  assert.equal(cityView(s, 1, c), c);
+  // seen again: the live city, and the memory follows
+  Object.assign(scout, spot);
+  updateExplored(s, 0);
+  assert.equal(cityView(s, 0, c), c);
+  assert.deepEqual(s.cityMemory[0][c.id], { owner: 1, size: 1, buildings: ['walls'], garrison: 'warrior', turn: 3, unrest: 2 });
+  // a change made while in sight is caught when the turn ends, before the scout walks off again
+  unitAt(s, c.q, c.r).type = 'spearman';
+  c.unrest = 1;
+  s.current = 0;
+  endTurn(s);
+  assert.equal(s.cityMemory[0][c.id].garrison, 'spearman');
+  assert.equal(s.cityMemory[0][c.id].unrest, c.unrest, 'the AI turn start (calming) is caught too');
+  // …and a real move: the memory is taken from where the unit stood before it walks off
+  s.current = 0;
+  scout.movesLeft = 3;
+  scout.moved = false;
+  unitAt(s, c.q, c.r).type = 'archer';
+  const away = [...reachable(s, scout).keys()].map((k) => k.split(',').map(Number))
+    .find(([q, r]) => !visibleTiles({ ...s, units: s.units.map((u) => (u === scout ? { ...u, q, r } : u)) }, 0).has(`${c.q},${c.r}`));
+  assert.ok(away, 'a tile in reach from where the city is out of sight');
+  assert.ok(moveUnit(s, scout.id, away[0], away[1]));
+  assert.ok(!vis().has(`${c.q},${c.r}`));
+  assert.equal(cityView(s, 0, c).seenGarrison, 'archer');
+  // own cities, no fog and the end of the game always show the live city
+  assert.equal(cityView(s, 0, capital), capital);
+  const open = createGame({ seed: 3, fog: false });
+  assert.equal(cityView(open, 0, open.cities[1]), open.cities[1]);
+  assert.equal(cityViews(open, 0), open.cities);
+  const over = cloneState(s);
+  over.winner = 0;
+  const oc = over.cities.find((x) => x.id === c.id);
+  assert.equal(cityView(over, 0, oc), oc);
+  // a city the player lost in the fog shows its real owner (the turn report told them)
+  s.cityMemory[0][c.id].owner = 0;
+  assert.equal(cityView(s, 0, c), c);
+  s.cityMemory[0][c.id].owner = null;
+  // saves: JSON round trip, validation and migration
+  assert.equal(stateProblem(JSON.parse(JSON.stringify(s))), null);
+  for (const bad of [
+    (x) => { x.cityMemory = {}; },
+    (x) => { x.cityMemory = [{}]; },
+    (x) => { x.cityMemory[0][999] = { owner: null, size: 1, buildings: [], garrison: null, turn: 1 }; },
+    (x) => { x.cityMemory[0][c.id].size = 9; },
+    (x) => { x.cityMemory[0][c.id].owner = 5; },
+    (x) => { x.cityMemory[0][c.id].buildings = ['castle']; },
+    (x) => { x.cityMemory[0][c.id].garrison = 'dragon'; },
+    (x) => { x.cityMemory[0][c.id].turn = x.turn + 1; },
+    (x) => { x.cityMemory[0][c.id].unrest = 0; },
+  ]) {
+    const x = JSON.parse(JSON.stringify(s));
+    bad(x);
+    assert.ok(stateProblem(x), String(bad));
+  }
+  const old = createGame({ seed: 3 });
+  delete old.cityMemory;
+  old.version = 49;
+  const m = migrateState(JSON.parse(JSON.stringify(old)));
+  assert.equal(m.version, STATE_VERSION);
+  const explored = exploredTiles(m, 0);
+  for (const x of m.cities) assert.equal(!!m.cityMemory[0][x.id], explored.has(`${x.q},${x.r}`), x.name);
+  assert.equal(stateProblem(m), null);
+  // rememberCities is a no-op for the AI and without fog
+  rememberCities(open, 0);
+  assert.deepEqual(open.cityMemory[0], {});
+});
+
+test('city memory in real games: cities in sight are live, remembered ones never newer than the game', () => {
+  for (const seed of [2, 9]) {
+    const s = createGame({ seed });
+    for (let i = 0; i < 50 && s.winner === null; i++) {
+      runAITurn(s);
+      endTurn(s);
+      if (s.winner !== null) break;
+      const vis = visibleTiles(s, 0);
+      for (const c of s.cities) {
+        const v = cityView(s, 0, c, vis);
+        if (vis.has(`${c.q},${c.r}`) || c.owner === 0) assert.equal(v, c, `seed ${seed}: ${c.name} in sight is live`);
+        else if (v.remembered) {
+          assert.ok(v.seenTurn <= s.turn);
+          assert.ok(exploredTiles(s, 0).has(`${c.q},${c.r}`), 'only explored cities are remembered');
+        }
+      }
+      assert.equal(stateProblem(JSON.parse(JSON.stringify(s))), null);
     }
   }
 });

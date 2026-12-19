@@ -228,6 +228,7 @@ Check off `[x]` when done. Add new ideas to the end of the relevant phase or to 
 ## Phase 41 – knowing the enemy (own improvements)
 - [x] Enemy panel (🔍): a side panel lists every enemy unit the player knows of – in sight now (HP, rank, hero name) or last seen in the fog (HP as last seen, how long ago) – nearest to an own city first; it sums up their mix ("2 Warriors, 1 Archer") and compares their known power with the player's army (stronger / about even / weaker – "by what you have seen" while fog hides the rest); the header counts them while closed; a click selects a unit in sight (its strike plan shows) or points at a last-seen tile
 - [x] New sightings (👁): with fog on, the start-of-turn bar names the enemy units that came into sight during the enemy's turn – walked out of the fog or recruited in sight – how many and the one nearest an own city ("👁 An enemy Horseman came into sight 2 tiles from Oakford."), in a neutral tone that doesn't colour the bar; each of them carries a small yellow eye above it until the turn ends (gone when it dies or slips back into the fog)
+- [x] City memory (🕰): with fog on, a city out of sight shows what the player last saw of it – owner, size, buildings, unrest, breached walls, who stood inside – on the map, its territory, the minimap, the 🏰 cities panel, the tooltip and the city panel ("last seen 2 turns ago with a Warrior inside"); a town the AI takes in the fog still looks neutral until seen again; own cities and the end of the game always show the truth
 
 ## Ideas (unordered)
 - Diplomacy with multiple AIs
