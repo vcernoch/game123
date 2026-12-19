@@ -1246,6 +1246,37 @@ try {
   // the banner is cleared at the end of the turn (showNotice([]) is what ending the turn calls) – the marks go with it
   const sightCleared = await page.evaluate(() => { window.__game.showNotice([]); return window.__game.sightMarks().length; });
   if (sightCleared !== 0) throw new Error('sighting: the eye marks stayed after the banner was cleared');
+  // enemy trails: a horseman riding out of the fog into sight leaves a red trail (cleared with the banner)
+  const trail = await page.evaluate(async () => {
+    const g = await import('./src/game.js');
+    window.__game.newGame(777, { fog: true });
+    const st = window.__game.getState();
+    const mine = st.units.find((u) => u.owner === 0);
+    const vis = g.visibleTiles(st, 0);
+    const dist = (a, b) => Math.max(Math.abs(a.q - b.q), Math.abs(a.r - b.r), Math.abs(a.q + a.r - b.q - b.r));
+    const free = (t) => g.isPassable(st, t.q, t.r) && !g.unitAt(st, t.q, t.r) && !g.cityAt(st, t.q, t.r);
+    st.current = 1;
+    for (const start of Object.values(st.tiles).filter((t) => free(t) && !vis.has(`${t.q},${t.r}`) && dist(t, mine) <= 4)) {
+      const foe = g.spawnUnit(st, 'horseman', 1, start.q, start.r);
+      foe.movesLeft = 4; // recruits can't move on the turn they appear
+      const goal = Object.values(st.tiles).find((t) => free(t) && vis.has(`${t.q},${t.r}`) && g.pathTo(st, foe, t.q, t.r));
+      if (!goal) { st.units = st.units.filter((u) => u.id !== foe.id); continue; }
+      g.drainEvents(st);
+      const before = g.cloneState(st);
+      g.moveUnit(st, foe.id, goal.q, goal.r);
+      const events = g.drainEvents(st);
+      st.current = 0;
+      window.__game.showReport(before, events);
+      const tr = window.__game.tracks();
+      return { n: tr.length, mine: tr[0] && tr[0].unitId === foe.id, steps: tr[0] && tr[0].steps, segs: tr[0] && tr[0].segments.length };
+    }
+    return { none: true };
+  });
+  if (trail.none || trail.n !== 1 || !trail.mine || !(trail.steps >= 1) || trail.segs !== 1) throw new Error(`trail: ${JSON.stringify(trail)}`);
+  await page.screenshot({ path: 'artifacts/screenshot-trail.png' });
+  if (await page.evaluate(() => { window.__game.showNotice([]); return window.__game.tracks().length; }) !== 0) {
+    throw new Error('trail: the trails stayed after the banner was cleared');
+  }
   // replay of the enemy turn: the banner offers it, the button replays the attack on a copy, the map snaps back
   const replay = await page.evaluate(async () => {
     const g = await import('./src/game.js');

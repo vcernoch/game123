@@ -2,6 +2,15 @@
 
 Newest entry on top. Format: date – what was done – test status – questions for Vladimír.
 
+## 2026-12-19 – Enemy trails (v0.105.0)
+- **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.105.0) is ahead of `main` (v0.37.0) – please merge it.
+- Starting state green (221 logic tests + smoke).
+- Phase 41 (knowing the enemy), fourth own improvement. After the enemy turn the player saw where enemy units *stood*, but where they had come from was only in the (optional) animation or the replay – so it was hard to tell at a glance which way an enemy column was heading.
+- In `game.js`: `enemyTracks(before, events, viewer)` replays the turn on a copy (spawns and captures first, like the replay) and for each enemy `move` keeps the runs of path tiles in the viewer's sight at that moment, each widened by the one step in from / out into the fog; moves of one unit that meet are joined; `steps` counts the seen steps; nothing after the game ends. `turnReport` carries it as `tracks`. `trackText` makes the tooltip line ("↝ Seen moving 3 tiles in the enemy's last turn.").
+- UI: `drawTracks` in `render.js` – a thin dashed red line with an arrowhead stopping short of the unit, drawn under the units; the trail of the selected or hovered enemy is stronger. The trails live in memory like the loss and eye marks and go with the banner at the end of the turn. Enemy unit tooltip gets the line. Help text updated. No state structure change (`state.version` stays 50).
+- Tests: +1 logic (ride in from the fog keeps one fog step and joins two moves, moves only in the fog and own moves give nothing, walking out keeps one fog step, out-and-back, two separate moves, recruit-then-move, no fog = whole path, report carries it, game over, 2 real AI games: every inner trail tile was in sight). Smoke test: a horseman riding out of the fog into sight leaves exactly one trail, cleared with the banner (`artifacts/screenshot-trail.png`).
+- Status: `npm run check` green (222 logic tests + smoke).
+
 ## 2026-12-19 – City memory (v0.104.0)
 - **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.104.0) is ahead of `main` (v0.37.0) – please merge it.
 - Starting state green (219 logic tests + smoke).

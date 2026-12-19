@@ -11774,3 +11774,92 @@ test('city memory in real games: cities in sight are live, remembered ones never
     }
   }
 });
+
+import { enemyTracks, trackText } from '../src/game.js';
+
+test('enemy tracks: only the stretches of enemy moves the viewer saw, with the step in or out of sight', () => {
+  const s = createGame({ seed: 1, fog: true, happenings: false });
+  for (const t of Object.values(s.tiles)) { t.terrain = 'plains'; delete t.rivers; delete t.road; }
+  const cap = s.cities.find((c) => c.owner === 0 && c.capital);
+  s.cities = s.cities.filter((c) => c.id === cap.id || distance(c, cap) > 9);
+  const mk = (id, owner, q, r, type = 'warrior') => ({ id, type, owner, q, r, hp: UNIT_TYPES[type].hp, movesLeft: UNIT_TYPES[type].move, hasAttacked: false, xp: 0 });
+  // a straight line of tiles going away from the capital in one direction
+  const line = (dir, n) => Array.from({ length: n }, (_, i) => ({ q: cap.q + DIRS[dir][0] * i, r: cap.r + DIRS[dir][1] * i }));
+  const ray = line(Object.keys(DIRS).find((d) => line(d, 7).every((p) => tileAt(s, p.q, p.r))), 7);
+  assert.ok(ray.every((p) => tileAt(s, p.q, p.r)), 'precondition: a straight ray on the map');
+  s.units = [mk(900, 0, cap.q, cap.r)];
+  s.nextUnitId = 1000;
+  s.current = 1;
+  const vis = visibleTiles(s, 0);
+  const seen = ray.map((p) => vis.has(`${p.q},${p.r}`));
+  assert.deepEqual(seen, [true, true, true, false, false, false, false], 'precondition: sight 2 along the ray');
+  const before = cloneState(s);
+  // a hand-made event list: a horseman rides in from the fog (6 → 2), a hidden one moves in the fog, an own move is ignored
+  const rider = mk(910, 1, ray[6].q, ray[6].r, 'horseman');
+  before.units.push(rider);
+  const evs = [
+    { type: 'move', unitId: 910, path: [ray[6], ray[5], ray[4], ray[3], ray[2]] },
+    { type: 'move', unitId: 910, path: [ray[2], ray[1]] },
+  ];
+  const tr = enemyTracks(before, evs, 0);
+  assert.equal(tr.length, 1);
+  assert.equal(tr[0].unitId, 910);
+  assert.equal(tr[0].type, 'horseman');
+  assert.deepEqual(tr[0].segments, [[ray[3], ray[2], ray[1]]], 'the step in from the fog is kept, the two moves join up');
+  assert.equal(tr[0].steps, 2);
+  assert.equal(trackText(tr[0]), "↝ Seen moving 2 tiles in the enemy's last turn.");
+  assert.equal(trackText({ steps: 1 }), "↝ Seen moving 1 tile in the enemy's last turn.");
+  assert.equal(trackText(null), '');
+  // a unit moving only in the fog leaves nothing; the viewer's own moves never count
+  const b2 = cloneState(before);
+  b2.units = b2.units.filter((u) => u.id !== 910);
+  b2.units.push(mk(912, 1, ray[6].q, ray[6].r));
+  assert.deepEqual(enemyTracks(b2, [{ type: 'move', unitId: 912, path: [ray[6], ray[5], ray[4]] }], 0), []);
+  assert.deepEqual(enemyTracks(b2, [{ type: 'move', unitId: 900, path: [ray[0], ray[1]] }], 0), []);
+  // walking out of sight: the step into the fog is kept, the rest isn't; a gap makes two segments
+  const b3 = cloneState(before);
+  b3.units = b3.units.filter((u) => u.id !== 910);
+  b3.units.push({ ...rider, q: ray[1].q, r: ray[1].r });
+  const out = enemyTracks(b3, [{ type: 'move', unitId: 910, path: [ray[1], ray[2], ray[3], ray[4]] }], 0);
+  assert.deepEqual(out[0].segments, [[ray[1], ray[2], ray[3]]]);
+  const zig = enemyTracks(b3, [{ type: 'move', unitId: 910, path: [ray[2], ray[3], ray[4], ray[5], ray[4], ray[3], ray[2]] }], 0);
+  // out into the fog and back: the stretch out and the one back meet at the edge tile and join up
+  assert.deepEqual(zig[0].segments, [[ray[2], ray[3], ray[2]]], 'out and back at the edge of sight');
+  assert.equal(zig[0].steps, 2, 'the steps in the fog are not counted');
+  // two moves that don't meet stay two segments
+  const two = enemyTracks(b3, [{ type: 'move', unitId: 910, path: [ray[1], ray[2]] }, { type: 'move', unitId: 910, path: [ray[1], ray[2]] }], 0);
+  assert.equal(two[0].segments.length, 2);
+  // a unit recruited and moved in sight: the spawn is applied first
+  const born = { type: 'spawn', unit: mk(913, 1, ray[2].q, ray[2].r) };
+  const bornTr = enemyTracks(b2, [born, { type: 'move', unitId: 913, path: [ray[2], ray[1]] }], 0);
+  assert.deepEqual(bornTr.map((t) => t.unitId), [913]);
+  // no fog: every move is seen in full
+  const open = cloneState(before);
+  open.fog = false;
+  assert.deepEqual(enemyTracks(open, evs, 0)[0].segments, [[ray[6], ray[5], ray[4], ray[3], ray[2], ray[1]]]);
+  // the report carries them; game over: none
+  assert.deepEqual(turnReport(before, evs, 0).tracks, tr);
+  const over = cloneState(before);
+  over.winner = 1;
+  assert.deepEqual(enemyTracks(over, evs, 0), []);
+  // real AI turns: every inner tile of a trail was in the viewer's sight at the time, and that sight only
+  // shrinks during the enemy turn – so it lies within the sight at the start of the turn
+  for (const seed of [2, 5]) {
+    const g = createGame({ seed, fog: true, happenings: false });
+    for (let i = 0; i < 10 && g.winner === null; i++) {
+      endTurn(g);
+      drainEvents(g);
+      const b = cloneState(g);
+      const visB = visibleTiles(b, 0);
+      runAITurn(g);
+      const t = enemyTracks(b, drainEvents(g), 0);
+      for (const x of t) {
+        assert.ok(x.steps >= 1);
+        for (const seg of x.segments) {
+          assert.ok(seg.length >= 2);
+          for (const p of seg.slice(1, -1)) assert.ok(visB.has(`${p.q},${p.r}`), 'inner tiles of a trail were in sight');
+        }
+      }
+    }
+  }
+});

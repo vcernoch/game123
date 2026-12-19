@@ -5361,7 +5361,64 @@ export function turnReport(before, events, viewer) {
   }
   rep.wounded = wounded.size;
   rep.sighted = newSightings(before, st, viewer);
+  rep.tracks = enemyTracks(before, events, viewer);
   return rep;
+}
+
+// Where the viewer saw enemy units walk during the enemy turn, for faint trails on the map:
+// [{ unitId, type, steps, segments: [[{ q, r }, …], …] }] – one entry per unit, lowest id first.
+// Each move is judged on a replayed copy at the moment it happens (like the replay), so only the
+// stretches of a path on tiles the viewer saw are kept. A stretch that starts or ends at the edge of
+// sight keeps the one tile beyond it: the viewer saw the unit come in from (or leave towards) that side.
+// `steps` counts the seen steps. Empty after the game ends.
+export function enemyTracks(before, events, viewer) {
+  const st = cloneState(before);
+  const byUnit = new Map();
+  for (const ev of events) {
+    if (ev.type === 'spawn' || ev.type === 'capture') { applyEvent(st, ev); continue; }
+    const u = ev.type === 'move' ? getUnit(st, ev.unitId) : null;
+    if (u && u.owner !== viewer && ev.path.length > 1) {
+      const vis = visibleTiles(st, viewer);
+      const seen = ev.path.map((p) => vis.has(key(p.q, p.r)));
+      for (const seg of seenStretches(ev.path, seen)) addTrack(byUnit, u, seg);
+    }
+    applyEvent(st, ev);
+  }
+  if (st.winner !== null) return [];
+  return [...byUnit.values()].sort((a, b) => a.unitId - b.unitId);
+}
+
+// Runs of seen tiles of a path, each widened by one tile on either side (the step in or out of sight);
+// runs that end up a single tile (nothing moved in sight) are dropped.
+function seenStretches(path, seen) {
+  const out = [];
+  let i = 0;
+  while (i < path.length) {
+    if (!seen[i]) { i++; continue; }
+    let j = i;
+    while (j + 1 < path.length && seen[j + 1]) j++;
+    const from = Math.max(0, i - 1);
+    const to = Math.min(path.length - 1, j + 1);
+    if (to > from) out.push(path.slice(from, to + 1).map((p) => ({ q: p.q, r: p.r })));
+    i = j + 1;
+  }
+  return out;
+}
+
+function addTrack(byUnit, u, seg) {
+  let t = byUnit.get(u.id);
+  if (!t) { t = { unitId: u.id, type: u.type, steps: 0, segments: [] }; byUnit.set(u.id, t); }
+  const last = t.segments[t.segments.length - 1];
+  const tail = last && last[last.length - 1];
+  if (tail && tail.q === seg[0].q && tail.r === seg[0].r) last.push(...seg.slice(1)); // walked on from where it stopped
+  else t.segments.push(seg);
+  t.steps += seg.length - 1;
+}
+
+// Tooltip line for an enemy unit with a trail: "↝ Seen moving 3 tiles in the enemy's last turn." ('' without one).
+export function trackText(track) {
+  if (!track || !track.steps) return '';
+  return `↝ Seen moving ${track.steps} tile${track.steps === 1 ? '' : 's'} in the enemy's last turn.`;
 }
 
 // Enemy units in the viewer's sight on `after` that weren't in sight on `before` (they walked out of the fog

@@ -201,6 +201,9 @@ export function render(ctx, state, view = {}) {
     drawRallyFlag(ctx, c.x - HEX_SIZE * 0.05, c.y + HEX_SIZE * 0.05, 0.8);
   }
 
+  // where enemy units were seen walking in the last enemy turn: faint red trails with an arrow
+  if (view.tracks) drawTracks(ctx, view.tracks);
+
   // last-seen markers of enemy units that went into the fog
   for (const g of view.ghosts || []) {
     const c = tileCenter(g.q, g.r);
@@ -442,6 +445,50 @@ function drawLossMark(ctx, x, y) {
   ctx.moveTo(x - d, y - d); ctx.lineTo(x + d, y + d);
   ctx.moveTo(x + d, y - d); ctx.lineTo(x - d, y + d);
   ctx.stroke();
+  ctx.restore();
+}
+
+// Enemy trails: a thin dashed dark-red line along each seen stretch and a small arrowhead where it ends.
+// The trail of the selected or hovered enemy unit (`focus`) is drawn stronger.
+function drawTracks(ctx, tracks) {
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  for (const t of tracks) {
+    ctx.globalAlpha = t.focus ? 0.95 : 0.55;
+    for (const seg of t.segments) {
+      const pts = seg.map((p) => tileCenter(p.q, p.r));
+      if (pts.length < 2) continue;
+      const end = pts[pts.length - 1];
+      const prev = pts[pts.length - 2];
+      const ang = Math.atan2(end.y - prev.y, end.x - prev.x);
+      // stop short of the centre so the unit itself stays clear
+      const stop = HEX_SIZE * 0.62;
+      const tip = { x: end.x - Math.cos(ang) * stop, y: end.y - Math.sin(ang) * stop };
+      ctx.setLineDash([4, 4]);
+      for (const [stroke, width] of [['rgba(0,0,0,0.45)', t.focus ? 5 : 4], ['#e0524a', t.focus ? 3.5 : 2.5]]) {
+        ctx.beginPath();
+        ctx.moveTo(pts[0].x, pts[0].y);
+        for (const p of pts.slice(1, -1)) ctx.lineTo(p.x, p.y);
+        ctx.lineTo(tip.x, tip.y);
+        ctx.strokeStyle = stroke;
+        ctx.lineWidth = width;
+        ctx.stroke();
+      }
+      ctx.setLineDash([]);
+      const a = Math.max(5, HEX_SIZE * 0.17);
+      ctx.beginPath();
+      ctx.moveTo(tip.x + Math.cos(ang) * a, tip.y + Math.sin(ang) * a);
+      ctx.lineTo(tip.x + Math.cos(ang + 2.4) * a, tip.y + Math.sin(ang + 2.4) * a);
+      ctx.lineTo(tip.x + Math.cos(ang - 2.4) * a, tip.y + Math.sin(ang - 2.4) * a);
+      ctx.closePath();
+      ctx.fillStyle = '#e0524a';
+      ctx.strokeStyle = 'rgba(0,0,0,0.6)';
+      ctx.lineWidth = 1.2;
+      ctx.fill();
+      ctx.stroke();
+    }
+  }
   ctx.restore();
 }
 
