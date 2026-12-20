@@ -1311,6 +1311,37 @@ try {
   if (await page.evaluate(() => { window.__game.showNotice([]); return window.__game.headings().length; }) !== 0) {
     throw new Error('heading: the headings stayed after the banner was cleared');
   }
+  // ghost range: hovering a last-seen marker washes the tiles it could be on by now, the capital in reach gets named
+  const ghostPt = await page.evaluate(async () => {
+    const g = await import('./src/game.js');
+    const rnd = await import('./src/render.js');
+    window.__game.newGame(777, { fog: true });
+    const st = window.__game.getState();
+    const cap = st.cities.find((c) => c.owner === 0 && c.capital);
+    const dist = (a, b) => Math.max(Math.abs(a.q - b.q), Math.abs(a.r - b.r), Math.abs(a.q + a.r - b.q - b.r));
+    const vis = g.visibleTiles(st, 0);
+    // the land around the capital is known, the marker sits in the fog 4–5 tiles away, seen 1 turn ago
+    for (const t of Object.values(st.tiles)) if (dist(t, cap) <= 7 && !st.explored[0].includes(`${t.q},${t.r}`)) st.explored[0].push(`${t.q},${t.r}`);
+    const spot = Object.values(st.tiles).find((t) => g.isPassable(st, t.q, t.r) && !g.unitAt(st, t.q, t.r) && !g.cityAt(st, t.q, t.r)
+      && !vis.has(`${t.q},${t.r}`) && dist(t, cap) >= 4 && dist(t, cap) <= 5);
+    st.turn = 3;
+    st.sightings[0] = [{ unitId: 4242, type: 'horseman', owner: 1, q: spot.q, r: spot.r, hp: 10, turn: 2 }];
+    window.__game.refresh();
+    window.scrollTo(0, 0);
+    const c = rnd.tileCenter(spot.q, spot.r);
+    const rect = document.getElementById('board').getBoundingClientRect();
+    const k = rect.width / rnd.canvasSize(st).w;
+    return { x: rect.left + c.x * k, y: rect.top + c.y * k, cap: cap.name };
+  });
+  await page.mouse.move(ghostPt.x, ghostPt.y);
+  const ghostView = await page.evaluate(() => window.__game.ghostRange());
+  const ghostRangeTip = await page.textContent('#tooltip');
+  if (!ghostView || ghostView.turns !== 2 || ghostView.tiles < 10 || !ghostView.cities.includes(ghostPt.cap)
+    || !ghostRangeTip.includes(`🕰 By the end of the enemy's next turn it could be on any of ${ghostView.tiles} known tiles – it could reach ${ghostPt.cap}.`)) {
+    throw new Error(`ghost range: ${JSON.stringify(ghostView)} / "${ghostRangeTip}"`);
+  }
+  await page.screenshot({ path: 'artifacts/screenshot-ghost.png' });
+  await page.mouse.move(2, 2);
   // replay of the enemy turn: the banner offers it, the button replays the attack on a copy, the map snaps back
   const replay = await page.evaluate(async () => {
     const g = await import('./src/game.js');

@@ -649,6 +649,7 @@ export function enemyIntel(state, viewer) {
       unitId: m.unitId, owner: m.owner, type: m.type, name: t.name, symbol: t.symbol, hero: null, q: m.q, r: m.r,
       hp: m.hp, maxHp: t.hp, rank: 0, inSight: false, ago: Math.max(0, state.turn - m.turn), near: nearCity(m),
       power: t.cost * (m.hp / t.hp),
+      reaches: ghostRange(state, m, viewer).cities.map((c) => c.name), // own cities it could walk into by then
     });
   }
   const far = (r) => (r.near ? r.near.dist : Infinity);
@@ -693,6 +694,7 @@ export function intelRowText(row) {
   const when = row.inSight ? 'in sight' : row.ago === 0 ? 'last seen this turn' : row.ago === 1 ? 'last seen 1 turn ago' : `last seen ${row.ago} turns ago`;
   const parts = [when, `${row.hp}/${row.maxHp} HP`];
   if (row.near) parts.push(row.near.dist === 0 ? `in ${row.near.name}` : `${row.near.dist} tile${row.near.dist === 1 ? '' : 's'} from ${row.near.name}`);
+  if (row.reaches && row.reaches.length) parts.push(`🕰 could reach ${row.reaches.join(' and ')}`);
   return parts.join(' · ');
 }
 
@@ -985,6 +987,62 @@ export function lastSeenText(state, s) {
   const when = ago <= 0 ? 'this turn' : ago === 1 ? '1 turn ago' : `${ago} turns ago`;
   const what = `${PLAYERS[s.owner].name}: ${UNIT_TYPES[s.type].name}`;
   return `${what} – ${s.left ? 'seen heading here' : 'last seen here'} ${when} (HP ${s.hp}/${UNIT_TYPES[s.type].hp})`;
+}
+
+// ---------- ghost range ----------
+// Where an enemy unit last seen in the fog could be by the end of the enemy's next turn: every known
+// (explored) passable tile it could walk to with its full movement in the enemy turns it has had since it
+// was seen plus the next one – one more when it was seen walking into the fog (it may have kept walking).
+// The marker tile itself always counts. Units and zones of control are ignored (the viewer can't know where they are now); terrain, roads,
+// rivers, the season and its type's movement are counted (a scout never enters a foreign city).
+// → null without fog, after the game ends or for no marker; else { tiles: Map key → turn it gets there
+// (1 = the first of those turns), turns, cities: [{ id, name, q, r, turn }] (the viewer's own cities it could
+// walk into, soonest first) }. Changes nothing.
+export function ghostRange(state, sighting, viewer) {
+  if (!sighting || !state.fog || state.winner !== null) return null;
+  const explored = exploredTiles(state, viewer);
+  const ghost = { id: sighting.unitId, type: sighting.type, owner: sighting.owner, q: sighting.q, r: sighting.r };
+  const full = unitMove(state, ghost);
+  const turns = Math.max(0, state.turn - sighting.turn) + 1 + (sighting.left ? 1 : 0);
+  // best = fewest turns, then most points left; a first step of a fresh turn may use up the last points
+  const better = (a, b) => a.t < b.t || (a.t === b.t && a.left > b.left);
+  const start = { q: ghost.q, r: ghost.r, t: 1, left: full };
+  const best = new Map([[key(ghost.q, ghost.r), start]]);
+  const frontier = [start];
+  while (frontier.length) {
+    frontier.sort((a, b) => a.t - b.t || b.left - a.left);
+    const cur = frontier.shift();
+    if (best.get(key(cur.q, cur.r)) !== cur) continue; // a better way here was found meanwhile
+    for (const n of neighbors(cur.q, cur.r)) {
+      const k = key(n.q, n.r);
+      if (!explored.has(k) || !isPassable(state, n.q, n.r) || cityForbidden(state, ghost, n.q, n.r)) continue;
+      const c = stepCost(state, cur, n, ghost);
+      const next = c <= cur.left ? { t: cur.t, left: cur.left - c }
+        : cur.left === full ? { t: cur.t, left: 0 }
+          : { t: cur.t + 1, left: Math.max(0, full - c) };
+      if (next.t > turns) continue;
+      const old = best.get(k);
+      if (old && !better(next, old)) continue;
+      const node = { q: n.q, r: n.r, ...next };
+      best.set(k, node);
+      frontier.push(node);
+    }
+  }
+  const tiles = new Map([...best].map(([k, v]) => [k, v.t]));
+  const cities = state.cities
+    .filter((c) => c.owner === viewer && tiles.has(key(c.q, c.r)))
+    .map((c) => ({ id: c.id, name: c.name, q: c.q, r: c.r, turn: tiles.get(key(c.q, c.r)) }))
+    .sort((a, b) => a.turn - b.turn || a.id - b.id);
+  return { tiles, turns, cities };
+}
+
+// "🕰 By the end of the enemy's next turn it could be on any of 23 known tiles – even in Oakford." –
+// the range as one line (tooltip, tile panel).
+export function ghostRangeText(range) {
+  const n = range.tiles.size;
+  let text = `🕰 By the end of the enemy's next turn it could be on any of ${n} known tile${n === 1 ? '' : 's'}`;
+  if (range.cities.length) text += ` – it could reach ${range.cities.map((c) => c.name).join(' and ')}`;
+  return `${text}.`;
 }
 
 // ---------- events for animations ----------

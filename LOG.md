@@ -2,6 +2,15 @@
 
 Newest entry on top. Format: date – what was done – test status – questions for Vladimír.
 
+## 2026-12-20 – Ghost range (v0.107.0)
+- **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.107.0) is ahead of `main` (v0.37.0) – please merge it.
+- Starting state green (224 logic tests + smoke).
+- Phase 41 (knowing the enemy), sixth own improvement. A last-seen marker said where and when an enemy unit vanished, but not how far it could have got since – a horseman seen 2 turns ago 6 tiles from the capital may already be at the gates.
+- In `game.js`: `ghostRange(state, sighting, viewer)` – a multi-turn search (fewest turns, then most points left; the first step of a fresh turn may use up the last points, like `reachable`) from the marker over explored passable tiles, with the unit type's full move for `ago + 1` turns (+1 for a marker of a unit seen walking into the fog); units and zones of control are ignored (unknown now); a scout never enters a foreign city. Returns the tiles with the turn they are reached and the viewer's cities in range. `ghostRangeText` makes the line. `enemyIntel` marker rows carry `reaches`, `intelRowText` adds "🕰 could reach …". Pure, nothing stored.
+- UI: `drawGhostRange` in `render.js` – violet wash (stronger for the first turn) with a dashed outline, a red dashed ring on own cities in reach; shown while the pointer is over a marker tile, after a touch tap on one (the tap keeps the tile as hover), or after clicking a last-seen row in the 🔍 panel. Tooltip and tile panel get the line. Help text updated. No state structure change (`state.version` stays 50).
+- Tests: +2 logic (plains = exactly the tiles within the move, purity, older marker reaches the capital, walked-off marker +1 turn, only known land, hills slow it, scout never into a city, null cases, enemy panel row; 3 real AI games: ranges stay on known passable land, own cities listed are in range, and units seen again stand inside their earlier range – 24 of 24 here, asserted ≥ 70 % since forced marches and paths through unexplored land aren't counted). Smoke test: hovering a horseman marker 4–5 tiles from the capital seen a turn ago names the capital in the tooltip (`artifacts/screenshot-ghost.png`).
+- Status: `npm run check` green (226 logic tests + smoke).
+
 ## 2026-12-20 – Enemy headings (v0.106.0)
 - **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.106.0) is ahead of `main` (v0.37.0) – please merge it.
 - Starting state green (222 logic tests + smoke).

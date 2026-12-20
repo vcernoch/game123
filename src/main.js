@@ -5,7 +5,7 @@ import {
   cloneState, drainEvents, migrateState, logFor, turnReport, trackText, headingText, headingUnitText, reportText, reportIsBad, sightingText, isUndoableMove, canFortify, fortify, canDigIn, digIn, setHold, plainMarch, canForceMarch, forceMarch, marchReach, canSentry, sentry, SENTRY_TEXT, animSpeedOf, nextAnimSpeed, activeUnits, territoryOwner, cityResources, unitSummary, planRoute, setOrder, runOrders, cancelOrder, visibleTiles, exploredTiles, build, unitCost, hasBuilding,
   rankOf, rankMult, buildingCost, inspiredUnits, bountyFor, unitMove, factionOf, riverDefense, givesCover, screenable, screenGuard, guardName, flankers, zocTiles, threatTiles, standingOrders, ordersText, enemyReach, reachText, strikePlan, strikeText, carryOutStrikes, carryOutText, exportGame, importGame, saveFileName, slotRecord, readSlot, slotText, slotKey, turnCheckpoint, restartCheck, restartText, turnHistory, historyEntries, rewindCheck, historyText, parseSeed, restartOptions,
   upgradeOptions, upgradeUnit, canDisband, disbandRefund, disbandUnit, chargeReady, movesAfterAttack, pursuesInto,
-  updateSightings, lastSeen, lastSeenAt, lastSeenText, armyOverview, ARMY_STATUS, ruinBelieved,
+  updateSightings, lastSeen, lastSeenAt, lastSeenText, ghostRange, ghostRangeText, armyOverview, ARMY_STATUS, ruinBelieved,
   canExplore, setExplore, setPatrol, onPatrol, goHeal, healTrip, healTripOf, healTripText, setFollow, followingId, followersOf, moveFollowers, canPillage, pillageKind, pillage, isPillaged, pillageTurnsLeft, canRepair, repair,
   rallyPath, setRally, clearRally, swapPartners, swapUnits, canBuildRoad, buildRoad, canFell, fellForest, canPlant, plantForest, saplingRoundsLeft, canFarm, buildFarm, farmCities, canStockade, buildStockade, canBeacon, lightBeacon, beaconReveals, beaconSight, beaconAlarms, alarmText, timelineFor, adviseTurn, suggestRecruit, growthText, tradeText, tradeRoute, unrestText, breachText, wallRepairCost, wallRepairProblem, repairWalls, siegeText, siegePlan, siegePlanText, focusOf, focusText, setFocus, levy, levyProblem, setRecruitOrder, clearRecruitOrder, recruitOrderText, enemyTurnReplay,
   perkAttackMult, perkOptions, perkChoices, perkText, learnPerk, seasonInfo, seasonStarted, riverCrossCost, frostBound, frostLoss, harvestGold, winterCamp, campSaves, incomeLedger, lostText, sackRisk,
@@ -343,6 +343,18 @@ function aimMoveText(u, q, r) {
   return aimWarning(state, u, q, r, visibleTiles(state, 0));
 }
 
+// The last-seen marker under the pointer (or the tile tapped / picked in the enemy panel), when nothing
+// else is there, and where that enemy could be by the end of its next turn.
+function hoveredGhost() {
+  if (!hover || state.winner !== null || seenUnitAt(hover.q, hover.r)) return null;
+  return lastSeenAt(state, 0, hover.q, hover.r);
+}
+
+function ghostRangeView() {
+  const g = hoveredGhost();
+  return g ? ghostRange(state, g, 0) : null;
+}
+
 // Next-turn reach of a selected visible enemy unit (tiles it could move to / strike, own units it threatens).
 function reachOf(u) {
   if (!u || u.owner === 0 || busy() || state.winner !== null) return null;
@@ -483,6 +495,7 @@ function drawBoard() {
     alarms: busy() ? null : beaconAlarms(state, 0),
     ping: pingView(),
     ghosts: busy() ? null : lastSeen(state, 0),
+    ghostRange: busy() ? null : ghostRangeView(),
     ...paths,
     exposure: mine ? exposureView(u, paths) : null,
     enemyReach: reachView(u),
@@ -831,7 +844,7 @@ function updateHud() {
     }
   }
   const ghost = !u && !city && hover && lastSeenAt(state, 0, hover.q, hover.r);
-  if (ghost) html += `<p class="hint ghost">${lastSeenText(state, ghost)}</p>`;
+  if (ghost) html += `<p class="hint ghost">${lastSeenText(state, ghost)}</p><p class="hint ghost">${esc(ghostRangeText(ghostRange(state, ghost, 0)))}</p>`;
   if (pending && u) {
     const target = seenUnitAt(pending.q, pending.r);
     if (target && target.owner !== u.owner) {
@@ -1138,6 +1151,8 @@ function selectFromIntel(btn) {
   if (u && u.id === Number(btn.dataset.intel) && !btn.classList.contains('fog')) {
     selectedId = u.id;
     selectedCityId = null;
+  } else if (btn.classList.contains('fog')) {
+    hover = { q, r }; // the marker's tile panel and ghost range show until the pointer moves on the map
   }
   sound.play('click');
   draw();
@@ -1575,7 +1590,8 @@ function onClick(ev) {
   selectedCityId = act.cityId;
   patrolStatus = '';
   followStatus = '';
-  if (touch) hover = null;
+  // a tap on an empty last-seen marker keeps the tile: its panel and ghost range stay until the next tap
+  if (touch) hover = !act.unitId && !act.cityId && lastSeenAt(state, 0, hex.q, hex.r) ? { q: hex.q, r: hex.r } : null;
   draw();
 }
 
@@ -1617,7 +1633,8 @@ function showTooltip(ev, hex) {
     tip.textContent = lines.join('\n');
     placeTip(tip, ev);
   } else if (hex && lastSeenAt(state, 0, hex.q, hex.r) && !busy()) {
-    tip.textContent = lastSeenText(state, lastSeenAt(state, 0, hex.q, hex.r));
+    const g = lastSeenAt(state, 0, hex.q, hex.r);
+    tip.textContent = `${lastSeenText(state, g)}\n${ghostRangeText(ghostRange(state, g, 0))}`;
     placeTip(tip, ev);
   } else if (sel && hex && sel.owner === state.current && !busy() && reachable(state, sel).has(key(hex.q, hex.r))) {
     // a tile the unit can move to: zone of control and what could strike it there next turn
@@ -2946,6 +2963,7 @@ window.__game = {
   replayInfo: () => (enemyReplay ? { seen: enemyReplay.seen, events: enemyReplay.events.length, replaying } : null),
   replay: replayEnemyTurn,
   ghosts: () => lastSeen(state, 0),
+  ghostRange: () => { const v = ghostRangeView(); return v ? { tiles: v.tiles.size, turns: v.turns, cities: v.cities.map((c) => c.name) } : null; },
   // recomputes the last-seen markers after a test changed the state directly
   updateSightings: (events = []) => { updateSightings(state, 0, events); draw(); },
   threatsShown: () => showThreats,

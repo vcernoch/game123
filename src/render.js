@@ -204,6 +204,9 @@ export function render(ctx, state, view = {}) {
   // where enemy units were seen walking in the last enemy turn: faint red trails with an arrow
   if (view.tracks) drawTracks(ctx, view.tracks);
 
+  // where the hovered last-seen enemy could be by the end of the enemy's next turn
+  if (view.ghostRange) drawGhostRange(ctx, view.ghostRange);
+
   // last-seen markers of enemy units that went into the fog
   for (const g of view.ghosts || []) {
     const c = tileCenter(g.q, g.r);
@@ -1067,6 +1070,34 @@ function drawEnemyReach(ctx, reach) {
     ctx.strokeStyle = 'rgba(255,190,110,0.8)';
     ctx.lineWidth = 1;
     ctx.stroke();
+  }
+  ctx.restore();
+}
+
+// Ghost range of a last-seen enemy: a faint violet wash over every known tile it could be on by the end of
+// the enemy's next turn (lighter the more turns it needs), own cities it could reach get a red dashed ring.
+function drawGhostRange(ctx, range) {
+  ctx.save();
+  for (const [k, t] of range.tiles) {
+    const [q, r] = k.split(',').map(Number);
+    const c = tileCenter(q, r);
+    hexPath(ctx, c.x, c.y, HEX_SIZE - 3);
+    ctx.fillStyle = `rgba(150,120,230,${t === 1 ? 0.32 : 0.2})`;
+    ctx.fill();
+    ctx.setLineDash([3, 3]);
+    ctx.strokeStyle = 'rgba(190,170,255,0.7)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+  for (const city of range.cities) {
+    const c = tileCenter(city.q, city.r);
+    hexPath(ctx, c.x, c.y, HEX_SIZE - 2);
+    ctx.setLineDash([5, 3]);
+    ctx.strokeStyle = 'rgba(255,80,70,0.95)';
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
+    ctx.setLineDash([]);
   }
   ctx.restore();
 }

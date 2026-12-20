@@ -11963,3 +11963,102 @@ test('enemy headings: the turn report warns of a rider coming out of the fog at 
     }
   }
 });
+
+test('ghost range: where a last-seen enemy could be by the end of its next turn', async () => {
+  const { ghostRange, ghostRangeText } = await import('../src/game.js');
+  const s = createGame({ seed: 1, fog: true, happenings: false, seasons: false });
+  for (const t of Object.values(s.tiles)) { t.terrain = 'plains'; delete t.rivers; delete t.road; }
+  const cap = s.cities.find((c) => c.owner === 0 && c.capital);
+  s.cities = s.cities.filter((c) => c.id === cap.id || distance(c, cap) > 12);
+  const all = Object.keys(s.tiles);
+  s.explored = [all.slice(), all.slice()];
+  const spot = Object.values(s.tiles).filter((t) => distance(t, cap) === 6).sort((a, b) => a.q - b.q || a.r - b.r)[0];
+  const marker = (type, extra = {}) => ({ unitId: 950, type, owner: 1, q: spot.q, r: spot.r, hp: UNIT_TYPES[type].hp, turn: s.turn, ...extra });
+  const before = JSON.stringify(s);
+  // a warrior seen this turn: one enemy turn of moves – plains cost 1, so every tile within its move
+  const w = ghostRange(s, marker('warrior'), 0);
+  assert.equal(JSON.stringify(s), before, 'pure');
+  assert.equal(w.turns, 1);
+  const move = UNIT_TYPES.warrior.move;
+  for (const t of Object.values(s.tiles)) {
+    assert.equal(w.tiles.has(key(t.q, t.r)), distance(t, spot) <= move && isPassable(s, t.q, t.r), `${t.q},${t.r}`);
+  }
+  assert.ok([...w.tiles.values()].every((t) => t === 1));
+  assert.deepEqual(w.cities, [], 'the capital is 6 tiles away');
+  assert.equal(ghostRangeText(w), `🕰 By the end of the enemy's next turn it could be on any of ${w.tiles.size} known tiles.`);
+  // seen longer ago: more turns of moves, and now the capital is within reach
+  const old = marker('warrior', { turn: s.turn - (Math.ceil(6 / move) - 1) });
+  const o = ghostRange(s, old, 0);
+  assert.equal(o.turns, Math.ceil(6 / move));
+  assert.deepEqual(o.cities.map((c) => [c.id, c.turn]), [[cap.id, Math.ceil(6 / move)]]);
+  assert.ok(ghostRangeText(o).endsWith(` – it could reach ${cap.name}.`));
+  // seen walking into the fog: it may have kept walking, one more turn
+  assert.equal(ghostRange(s, marker('warrior', { left: true }), 0).turns, 2);
+  // only known land: forget everything but the marker's surroundings
+  s.explored[0] = all.filter((k) => { const [q, r] = k.split(',').map(Number); return distance({ q, r }, spot) <= 1; });
+  const small = ghostRange(s, marker('horseman'), 0);
+  assert.ok([...small.tiles.keys()].every((k) => s.explored[0].includes(k)));
+  assert.equal(small.tiles.size, s.explored[0].filter((k) => { const [q, r] = k.split(',').map(Number); return isPassable(s, q, r); }).length);
+  s.explored[0] = all.slice();
+  // rough ground slows it: hills around the marker cost more
+  for (const t of Object.values(s.tiles)) if (distance(t, spot) >= 1 && distance(t, spot) <= 3) t.terrain = 'hills';
+  const slow = ghostRange(s, marker('warrior'), 0);
+  assert.ok(slow.tiles.size < w.tiles.size, `${slow.tiles.size} < ${w.tiles.size}`);
+  // a scout never walks into a foreign city
+  for (const t of Object.values(s.tiles)) t.terrain = 'plains';
+  const scout = ghostRange(s, marker('scout', { turn: s.turn - 5 }), 0);
+  assert.ok(!scout.tiles.has(key(cap.q, cap.r)) && scout.cities.length === 0);
+  // nothing without fog, after the game or without a marker
+  assert.equal(ghostRange({ ...s, fog: false }, marker('warrior'), 0), null);
+  assert.equal(ghostRange({ ...s, winner: 0 }, marker('warrior'), 0), null);
+  assert.equal(ghostRange(s, null, 0), null);
+  // the enemy panel row names the cities a last-seen unit could reach
+  s.units = s.units.filter((u) => u.owner === 0);
+  s.sightings = [[old], []];
+  const row = enemyIntel(s, 0).rows.find((r) => r.unitId === 950);
+  assert.ok(row && !row.inSight);
+  assert.deepEqual(row.reaches, [cap.name]);
+  assert.ok(intelRowText(row).endsWith(`🕰 could reach ${cap.name}`));
+});
+
+test('ghost range: on real AI games ranges stay on known land, and units seen again are mostly inside them', async () => {
+  const { ghostRange } = await import('../src/game.js');
+  let again = 0;
+  let inside = 0;
+  for (const seed of [3, 8, 11]) {
+    const s = createGame({ seed, fog: true });
+    updateSightings(s, 0);
+    for (let round = 0; round < 25 && s.winner === null; round++) {
+      const explored = exploredTiles(s, 0);
+      const ranges = new Map();
+      for (const g of lastSeen(s, 0)) {
+        const range = ghostRange(s, g, 0);
+        assert.ok(range.tiles.has(key(g.q, g.r)) || !explored.has(key(g.q, g.r)), 'the marker tile is in its own range');
+        for (const k of range.tiles.keys()) {
+          const [q, r] = k.split(',').map(Number);
+          // (the marker itself may stand on a fog tile the player never explored – the step it walked into)
+          assert.ok((explored.has(k) || k === key(g.q, g.r)) && isPassable(s, q, r), `seed ${seed}: ${k} is known passable land`);
+        }
+        for (const c of range.cities) {
+          assert.ok(range.tiles.has(key(c.q, c.r)) && s.cities.find((x) => x.id === c.id).owner === 0);
+        }
+        ranges.set(g.unitId, range);
+      }
+      endTurn(s);
+      const events = drainEvents(s);
+      runAITurn(s);
+      events.push(...drainEvents(s));
+      if (s.winner !== null) break;
+      updateSightings(s, 0, events);
+      const visible = visibleTiles(s, 0);
+      for (const [id, range] of ranges) {
+        const u = getUnit(s, id);
+        if (!u || !visible.has(key(u.q, u.r))) continue;
+        again++;
+        if (range.tiles.has(key(u.q, u.r))) inside++;
+      }
+    }
+  }
+  // the range ignores forced marches and paths through unexplored land, so a few may slip out
+  if (again >= 5) assert.ok(inside / again >= 0.7, `${inside} of ${again} inside`);
+});
