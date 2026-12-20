@@ -11863,3 +11863,103 @@ test('enemy tracks: only the stretches of enemy moves the viewer saw, with the s
     }
   }
 });
+
+import { enemyHeadings, headingText, headingUnitText } from '../src/game.js';
+import { HEADING } from '../src/rules.js';
+
+test('enemy headings: a trail that closes in on an own city names it, wandering or walking away does not', () => {
+  const A = { id: 1, owner: 0, name: 'Oakford', q: 0, r: 0 };
+  const B = { id: 2, owner: 0, name: 'Ashby', q: 10, r: 0 };
+  const E = { id: 3, owner: 1, name: 'Darkhold', q: -5, r: 12 };
+  const st = { cities: [A, B, E] };
+  const tr = (unitId, segs, type = 'warrior') => ({ unitId, type, segments: segs.map((s) => s.map(([q, r]) => ({ q, r }))), steps: segs.reduce((n, s) => n + s.length - 1, 0) });
+  // straight at Oakford along r = 0: 6 → 3 (gain 3 of 3 steps)
+  const straight = tr(10, [[[-6, 0], [-5, 0], [-4, 0], [-3, 0]]]);
+  // round Oakford at a distance of 4 (no gain); it does close in on Ashby, but ends 10 tiles from it
+  const past = tr(11, [[[0, -4], [1, -4], [2, -4], [3, -4], [4, -4]]]);
+  // walking away from both
+  const away = tr(12, [[[5, -2], [5, -3], [5, -4], [5, -5]]]);
+  // closing in but still far off (ends 9 tiles from every own city)
+  const far = tr(13, [[[-13, 0], [-12, 0], [-11, 0], [-10, 0], [-9, 0]]]);
+  // a zig-zag that wins only 2 tiles in 6 seen steps – not even half: no heading
+  const zig = tr(14, [[[-5, 0], [-4, 0], [-5, 0], [-4, 0], [-3, 0], [-4, 0], [-3, 0]]]);
+  // two segments: start of the first and end of the last count (gain 4 towards Ashby, ends 2 away)
+  const twoSeg = tr(15, [[[16, 0], [15, 0]], [[14, 0], [13, 0], [12, 0]]], 'horseman');
+  const out = enemyHeadings(st, [straight, past, away, far, zig, twoSeg], 0);
+  assert.deepEqual(out, [
+    { unitId: 15, type: 'horseman', cityId: 2, city: 'Ashby', dist: 2, gain: 4 },
+    { unitId: 10, type: 'warrior', cityId: 1, city: 'Oakford', dist: 3, gain: 3 },
+  ], 'nearest first; past, away, far and zig-zag give nothing');
+  assert.ok(HEADING.range === 8 && HEADING.minGain === 2);
+  // the enemy's own city is never a target; the other player sees the trails the other way round
+  assert.deepEqual(enemyHeadings(st, [tr(16, [[[-5, 15], [-5, 14], [-5, 13]]])], 0), []);
+  assert.equal(enemyHeadings(st, [tr(16, [[[-5, 15], [-5, 14], [-5, 13]]])], 1)[0].city, 'Darkhold');
+  // between two cities: the bigger gain wins, on a tie the nearer city
+  const mid = tr(17, [[[7, -4], [7, -3], [6, -2], [6, -1], [5, 0]]]); // gain 2 to both, ends 5 from both
+  assert.equal(enemyHeadings(st, [mid], 0)[0].city, 'Oakford', 'tie in gain and distance: city list order');
+  const lean = tr(18, [[[7, -3], [7, -2], [7, -1], [7, 0]]]); // gain 3 to Ashby (ends 3 away), none to Oakford
+  assert.equal(enemyHeadings(st, [lean], 0)[0].city, 'Ashby');
+  assert.deepEqual(enemyHeadings(st, [], 0), []);
+  assert.deepEqual(enemyHeadings(st, undefined, 0), []);
+  assert.deepEqual(enemyHeadings({ cities: [E] }, [straight], 0), [], 'no own cities: nothing');
+  // texts
+  assert.equal(headingText({ headings: [out[1]] }), '➹ An enemy Warrior is closing in on Oakford (3 tiles away).');
+  const many = [
+    { unitId: 1, type: 'warrior', cityId: 1, city: 'Oakford', dist: 3, gain: 2 },
+    { unitId: 2, type: 'archer', cityId: 2, city: 'Ashby', dist: 1, gain: 2 },
+    { unitId: 3, type: 'warrior', cityId: 1, city: 'Oakford', dist: 2, gain: 2 },
+  ];
+  assert.equal(headingText({ headings: many }), '➹ 2 enemy units are closing in on Oakford (nearest 2 tiles away), 1 on Ashby.');
+  assert.equal(headingText({ headings: [many[1]] }), '➹ An enemy Archer is closing in on Ashby (1 tile away).');
+  assert.equal(headingText({ headings: [] }), '');
+  assert.equal(headingText(null), '');
+  assert.equal(headingUnitText(out[0]), '➹ Closing in on Ashby (2 tiles away).');
+  assert.equal(headingUnitText({ ...out[0], dist: 1 }), '➹ Closing in on Ashby (1 tile away).');
+  assert.equal(headingUnitText(null), '');
+});
+
+test('enemy headings: the turn report warns of a rider coming out of the fog at the capital', () => {
+  const s = createGame({ seed: 1, fog: true, happenings: false });
+  for (const t of Object.values(s.tiles)) { t.terrain = 'plains'; delete t.rivers; delete t.road; }
+  const cap = s.cities.find((c) => c.owner === 0 && c.capital);
+  s.cities = s.cities.filter((c) => c.id === cap.id || distance(c, cap) > 9);
+  const mk = (id, owner, q, r, type = 'warrior') => ({ id, type, owner, q, r, hp: UNIT_TYPES[type].hp, movesLeft: UNIT_TYPES[type].move, hasAttacked: false, xp: 0 });
+  const line = (dir, n) => Array.from({ length: n }, (_, i) => ({ q: cap.q + DIRS[dir][0] * i, r: cap.r + DIRS[dir][1] * i }));
+  const ray = line(Object.keys(DIRS).find((d) => line(d, 7).every((p) => tileAt(s, p.q, p.r))), 7);
+  s.units = [mk(900, 0, cap.q, cap.r), mk(910, 1, ray[6].q, ray[6].r, 'horseman')];
+  s.nextUnitId = 1000;
+  s.current = 1;
+  const before = cloneState(s);
+  const evs = [{ type: 'move', unitId: 910, path: [ray[6], ray[5], ray[4], ray[3], ray[2]] }];
+  const rep = turnReport(before, evs, 0);
+  assert.deepEqual(rep.tracks[0].segments, [[ray[3], ray[2]]], 'precondition: one step seen');
+  assert.deepEqual(rep.headings, [], 'a single seen step is not enough to tell');
+  const evs2 = [...evs, { type: 'move', unitId: 910, path: [ray[2], ray[1]] }];
+  const rep2 = turnReport(before, evs2, 0);
+  assert.deepEqual(rep2.headings, [{ unitId: 910, type: 'horseman', cityId: cap.id, city: cap.name, dist: 1, gain: 2 }]);
+  assert.equal(cap.name, 'Your Capital', 'precondition');
+  assert.equal(headingText(rep2), '➹ An enemy Horseman is closing in on your capital (1 tile away).');
+  assert.equal(headingUnitText(rep2.headings[0]), '➹ Closing in on your capital (1 tile away).');
+  assert.equal(reportIsBad(rep2), false, 'a warning, not damage done');
+  // a rider leaving the capital's surroundings gives no heading
+  const b3 = cloneState(before);
+  b3.units = [mk(900, 0, cap.q, cap.r), mk(910, 1, ray[1].q, ray[1].r, 'horseman')];
+  assert.deepEqual(turnReport(b3, [{ type: 'move', unitId: 910, path: [ray[1], ray[2], ray[3], ray[4]] }], 0).headings, []);
+  // real AI turns: every heading points at an own city the unit ended up closer to and within range
+  for (const seed of [3, 7]) {
+    const g = createGame({ seed, fog: true, happenings: false });
+    for (let i = 0; i < 10 && g.winner === null; i++) {
+      endTurn(g);
+      drainEvents(g);
+      const b = cloneState(g);
+      runAITurn(g);
+      const r = turnReport(b, drainEvents(g), 0);
+      for (const h of r.headings) {
+        const c = g.cities.find((x) => x.id === h.cityId);
+        assert.equal(c.owner, 0);
+        assert.ok(h.gain >= HEADING.minGain && h.dist <= HEADING.range);
+        assert.ok(r.tracks.some((t) => t.unitId === h.unitId));
+      }
+    }
+  }
+});

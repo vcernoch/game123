@@ -2,6 +2,15 @@
 
 Newest entry on top. Format: date – what was done – test status – questions for Vladimír.
 
+## 2026-12-20 – Enemy headings (v0.106.0)
+- **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.106.0) is ahead of `main` (v0.37.0) – please merge it.
+- Starting state green (222 logic tests + smoke).
+- Phase 41 (knowing the enemy), fifth own improvement. The trails showed where enemy units came from, but the player still had to work out for each one which of their cities it was making for.
+- `HEADING` in `rules.js` (`minGain` 2, `range` 8). In `game.js`: `enemyHeadings(state, tracks, viewer)` – for each trail, the own city it got the most tiles closer to between the first and last tile seen (at least `minGain` and half of its seen steps, ending within `range`; ties: nearer city, then city order). `turnReport` carries it as `headings` (worked out on the board after the turn). `headingText` makes the bar line (cities with the most units first, "your capital" for the capital), `headingUnitText` the tooltip line. Pure, nothing stored.
+- UI: the line joins the bar as neutral news like the sightings (a warning, not damage done – it doesn't turn the bar red); enemy unit tooltip gets "➹ Closing in on Oakford (3 tiles away)."; an in-sight row of the 🔍 Enemy panel ends with "· ➹ Oakford". The headings live in memory and go with the banner at the end of the turn. Help text updated. No state structure change (`state.version` stays 50).
+- Tests: +2 logic (straight approach, passing round at a distance, walking away, ending too far, a zig-zag that gains too little, two segments, the enemy's own city, the other viewer, bigger gain and tie between two cities, texts; turn report: one seen step is not enough, two are, not a "bad" report, a rider leaving gives nothing; 2 real AI games: every heading points at an own city within range that its trail closed in on). Smoke test: a horseman riding 5 → 2 tiles from the capital puts "➹ An enemy Horseman is closing in on your capital (2 tiles away)." in a neutral bar, cleared with the banner (`artifacts/screenshot-heading.png`).
+- Status: `npm run check` green (224 logic tests + smoke).
+
 ## 2026-12-19 – Enemy trails (v0.105.0)
 - **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.105.0) is ahead of `main` (v0.37.0) – please merge it.
 - Starting state green (221 logic tests + smoke).

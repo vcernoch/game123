@@ -4,7 +4,7 @@ import { generateMap, hasRiverEdge } from './map.js';
 import {
   TERRAIN, UNIT_TYPES, PLAYERS, ECONOMY, VISION, DIFFICULTY, BUILDINGS, BUILDING_EFFECTS, RANKS, XP, ROAD_COST, RIVER, FLANK, HIGH_GROUND, CHARGE, SKIRMISH, PURSUIT, INSPIRE,
   FACTIONS, NO_FACTION, MAP_SIZES, HAPPENINGS, FORTIFY, TERRITORY, RESOURCES,
-  UPGRADES, UPGRADE, DISBAND, SIGHTINGS, RUINS, EXPLORE, PATROL, FOLLOW, HEAL_TRIP, PILLAGE, SACK, BOUNTY, REPAIR, ROADWORK, TIMBER, PLANTING, FARMS, SENTRY, VOLLEY, FORCED_MARCH, ANIM_SPEEDS, HEROES, MILESTONES, ADVISOR, COMBAT, GROWTH, TRADE, UNREST, FOCUS, LEVY, PERKS, SEASONS, LEDGER, OUTLOOK, EXPOSURE, HEAL_FORECAST, REST_SPOT, SIEGE, BREACH, STOCKADE, BEACON, OVERWATCH, COVER, SCREEN, STRIKES, SAVE_SLOTS, TURN_HISTORY, PINS, CITY_LIST, INTEL, MAP_KEY, SCORE, RECORDS, MEDALS, CAREER, DAILY, SHARE, CHALLENGE, RIVAL,
+  UPGRADES, UPGRADE, DISBAND, SIGHTINGS, RUINS, EXPLORE, PATROL, FOLLOW, HEAL_TRIP, PILLAGE, SACK, BOUNTY, REPAIR, ROADWORK, TIMBER, PLANTING, FARMS, SENTRY, VOLLEY, FORCED_MARCH, ANIM_SPEEDS, HEROES, MILESTONES, ADVISOR, COMBAT, GROWTH, TRADE, UNREST, FOCUS, LEVY, PERKS, SEASONS, LEDGER, OUTLOOK, EXPOSURE, HEAL_FORECAST, REST_SPOT, SIEGE, BREACH, STOCKADE, BEACON, OVERWATCH, COVER, SCREEN, STRIKES, SAVE_SLOTS, TURN_HISTORY, PINS, CITY_LIST, INTEL, HEADING, MAP_KEY, SCORE, RECORDS, MEDALS, CAREER, DAILY, SHARE, CHALLENGE, RIVAL,
 } from './rules.js';
 import { createRng } from './rng.js';
 
@@ -5362,6 +5362,7 @@ export function turnReport(before, events, viewer) {
   rep.wounded = wounded.size;
   rep.sighted = newSightings(before, st, viewer);
   rep.tracks = enemyTracks(before, events, viewer);
+  rep.headings = enemyHeadings(st, rep.tracks, viewer); // which own cities those trails close in on
   return rep;
 }
 
@@ -5419,6 +5420,60 @@ function addTrack(byUnit, u, seg) {
 export function trackText(track) {
   if (!track || !track.steps) return '';
   return `↝ Seen moving ${track.steps} tile${track.steps === 1 ? '' : 's'} in the enemy's last turn.`;
+}
+
+// Which own city each enemy trail is closing in on (➹): for a track, the own city it got the most tiles closer to
+// between the first and the last tile the viewer saw of it – at least HEADING.minGain tiles and half of its seen
+// steps, ending within HEADING.range tiles (ties: the nearer city, then the city list order). Units that wander
+// past, walk away or stay far off give nothing. state = the board after the enemy turn (its own cities).
+// → [{ unitId, type, cityId, city, dist, gain }], nearest to its city first.
+export function enemyHeadings(state, tracks, viewer) {
+  const out = [];
+  for (const t of tracks || []) {
+    if (!t.segments.length) continue;
+    const from = t.segments[0][0];
+    const lastSeg = t.segments[t.segments.length - 1];
+    const to = lastSeg[lastSeg.length - 1];
+    let best = null;
+    for (const c of state.cities) {
+      if (c.owner !== viewer) continue;
+      const gain = distance(from, c) - distance(to, c);
+      const dist = distance(to, c);
+      if (gain < HEADING.minGain || gain * 2 < t.steps || dist > HEADING.range) continue;
+      if (!best || gain > best.gain || (gain === best.gain && dist < best.dist)) best = { unitId: t.unitId, type: t.type, cityId: c.id, city: c.name, dist, gain };
+    }
+    if (best) out.push(best);
+  }
+  return out.sort((a, b) => a.dist - b.dist || a.unitId - b.unitId);
+}
+
+// Banner line for the headings ('' when none): "➹ An enemy Warrior is closing in on Oakford (3 tiles away)." /
+// "➹ 3 enemy units are closing in on Oakford (nearest 2 tiles away), 1 on Ashby." – cities with the most first.
+const cityCalled = (name) => (name === 'Your Capital' ? 'your capital' : name);
+export function headingText(rep) {
+  const list = (rep && rep.headings) || [];
+  if (!list.length) return '';
+  const groups = new Map();
+  for (const h of list) {
+    const g = groups.get(h.cityId) || { city: cityCalled(h.city), type: h.type, n: 0, dist: Infinity };
+    g.n++; g.dist = Math.min(g.dist, h.dist);
+    groups.set(h.cityId, g);
+  }
+  const order = [...groups.values()].sort((a, b) => b.n - a.n || a.dist - b.dist);
+  const away = (d) => (d === 0 ? 'already inside' : `${d} tile${d === 1 ? '' : 's'} away`);
+  const first = order[0];
+  let head;
+  if (first.n === 1) {
+    head = `➹ An enemy ${UNIT_TYPES[first.type].name} is closing in on ${first.city} (${away(first.dist)})`;
+  } else head = `➹ ${first.n} enemy units are closing in on ${first.city} (nearest ${away(first.dist)})`;
+  const rest = order.slice(1).map((g) => `${g.n} on ${g.city}`);
+  return `${head}${rest.length ? `, ${rest.join(', ')}` : ''}.`;
+}
+
+// Tooltip / enemy panel line for one unit's heading: "➹ Closing in on Oakford (3 tiles away)." ('' without one).
+export function headingUnitText(h) {
+  if (!h) return '';
+  return `➹ Closing in on ${cityCalled(h.city)} (${h.dist === 0 ? 'already inside' : `${h.dist} tile${h.dist === 1 ? '' : 's'} away`}).`;
 }
 
 // Enemy units in the viewer's sight on `after` that weren't in sight on `before` (they walked out of the fog

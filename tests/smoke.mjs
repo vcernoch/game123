@@ -1277,6 +1277,40 @@ try {
   if (await page.evaluate(() => { window.__game.showNotice([]); return window.__game.tracks().length; }) !== 0) {
     throw new Error('trail: the trails stayed after the banner was cleared');
   }
+  // enemy headings: a horseman riding at the capital → a neutral ➹ warning in the bar, the heading kept until the banner goes
+  const heading = await page.evaluate(async () => {
+    const g = await import('./src/game.js');
+    window.__game.newGame(777, { fog: false });
+    const st = window.__game.getState();
+    const cap = st.cities.find((c) => c.owner === 0 && c.capital);
+    const dist = (a, b) => Math.max(Math.abs(a.q - b.q), Math.abs(a.r - b.r), Math.abs(a.q + a.r - b.q - b.r));
+    const free = (t) => g.isPassable(st, t.q, t.r) && !g.unitAt(st, t.q, t.r) && !g.cityAt(st, t.q, t.r);
+    st.current = 1;
+    for (const start of Object.values(st.tiles).filter((t) => free(t) && dist(t, cap) === 5)) {
+      const foe = g.spawnUnit(st, 'horseman', 1, start.q, start.r);
+      foe.movesLeft = 4;
+      const goal = Object.values(st.tiles).find((t) => free(t) && dist(t, cap) === 2 && g.pathTo(st, foe, t.q, t.r));
+      if (!goal) { st.units = st.units.filter((u) => u.id !== foe.id); continue; }
+      g.drainEvents(st);
+      const before = g.cloneState(st);
+      g.moveUnit(st, foe.id, goal.q, goal.r);
+      if (foe.q !== goal.q || foe.r !== goal.r) { st.units = st.units.filter((u) => u.id !== foe.id); continue; }
+      const events = g.drainEvents(st);
+      st.current = 0;
+      window.__game.showReport(before, events);
+      const el = document.getElementById('notice');
+      const hs = window.__game.headings();
+      return { text: el.textContent, cls: el.className, n: hs.length, mine: hs[0] && hs[0].unitId === foe.id, city: hs[0] && hs[0].cityId === cap.id };
+    }
+    return { none: true };
+  });
+  if (heading.none || heading.n !== 1 || !heading.mine || !heading.city || !heading.text.includes('➹ An enemy Horseman is closing in on your capital (2 tiles away).') || heading.cls === 'bad') {
+    throw new Error(`heading: ${JSON.stringify(heading)}`);
+  }
+  await page.screenshot({ path: 'artifacts/screenshot-heading.png' });
+  if (await page.evaluate(() => { window.__game.showNotice([]); return window.__game.headings().length; }) !== 0) {
+    throw new Error('heading: the headings stayed after the banner was cleared');
+  }
   // replay of the enemy turn: the banner offers it, the button replays the attack on a copy, the map snaps back
   const replay = await page.evaluate(async () => {
     const g = await import('./src/game.js');
