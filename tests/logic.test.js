@@ -10342,7 +10342,7 @@ test('map key: every kind of sign on known land, its meaning by the rules in for
   assert.equal(byId.pillaged, undefined);
   // exact meanings from the rules
   assert.equal(byId.plains.text, 'costs 1 move to enter');
-  assert.equal(mapKeyText(s, 0, 'forest'), 'costs 2 moves to enter · defense +25 % · +25 % more against archers and catapults · no cavalry charge into it');
+  assert.equal(mapKeyText(s, 0, 'forest'), 'costs 2 moves to enter · defense +25 % · +25 % more against archers and catapults · no cavalry charge into it · warriors and spearmen ambush from it: +20 % attack on units in the open');
   assert.equal(mapKeyText(s, 0, 'hills'), 'costs 2 moves to enter · defense +50 % · +20 % attack on units below');
   assert.equal(mapKeyText(s, 0, 'mountain'), 'impassable');
   assert.equal(mapKeyText(s, 0, 'river'), 'crossing costs +1 move · defense +25 % against melee across it · frozen in winter');
@@ -10355,7 +10355,7 @@ test('map key: every kind of sign on known land, its meaning by the rules in for
   s.turn = 10;
   assert.equal(mapKeyText(s, 0, 'river'), 'frozen now (winter): free to cross and no defense bonus');
   const folk = createGame({ seed: 31, faction: 'forest' });
-  assert.equal(mapKeyText(folk, 0, 'forest'), 'costs 1 move to enter · defense +50 % · +25 % more against archers and catapults · no cavalry charge into it');
+  assert.equal(mapKeyText(folk, 0, 'forest'), 'costs 1 move to enter · defense +50 % · +25 % more against archers and catapults · no cavalry charge into it · warriors and spearmen ambush from it: +20 % attack on units in the open');
   // a pillaged resource shows while it burns; a ruin only while the viewer believes in it
   const open = createGame({ seed: 31, fog: false });
   const res = Object.values(open.tiles).find((t) => t.resource);
@@ -12061,4 +12061,58 @@ test('ghost range: on real AI games ranges stay on known land, and units seen ag
   }
   // the range ignores forced marches and paths through unexplored land, so a few may slip out
   if (again >= 5) assert.ok(inside / again >= 0.7, `${inside} of ${again} inside`);
+});
+
+import { ambushBonus } from '../src/game.js';
+import { AMBUSH } from '../src/rules.js';
+
+test('ambush: a warrior or spearman in forest striking a unit in the open gets +20 %, only then; preview, breakdown, attack, texts', () => {
+  const s = createGame({ seed: 1, fog: false });
+  for (const t of Object.values(s.tiles)) { t.terrain = 'plains'; delete t.rivers; delete t.road; }
+  s.cities = s.cities.filter((c) => distance(c, { q: 5, r: 4 }) > 3);
+  const center = tileAt(s, 5, 4);
+  const around = neighbors(center.q, center.r);
+  const mk = (id, owner, p, type = 'warrior') => ({ id, type, owner, q: p.q, r: p.r, hp: UNIT_TYPES[type].hp, movesLeft: 2, hasAttacked: false, xp: 0 });
+  const foe = mk(901, 1, center);
+  const me = mk(900, 0, around[0]);
+  s.units = [me, foe];
+  const flat = previewAttack(s, me, foe);
+  assert.equal(flat.ambush, 0);
+  assert.equal(ambushBonus(s, me, foe), 0, 'both in the open: no ambush');
+  tileAt(s, me.q, me.r).terrain = 'forest';
+  assert.equal(ambushBonus(s, me, foe), AMBUSH.atkBonus);
+  const amb = previewAttack(s, me, foe);
+  assert.equal(amb.ambush, AMBUSH.atkBonus);
+  assert.ok(amb.damage > flat.damage, `ambush ${amb.damage} > open ${flat.damage}`);
+  assert.ok(amb.counter <= flat.counter, 'the counter is not boosted (the forest even shields the attacker)');
+  // the defender's blow back never ambushes, even from forest onto plains it is the attacker who stands in the trees
+  assert.equal(ambushBonus(s, foe, me), 0);
+  // a spearman ambushes too; horsemen, archers and scouts don't
+  assert.equal(ambushBonus(s, { ...me, type: 'spearman' }, foe), AMBUSH.atkBonus);
+  for (const type of ['horseman', 'archer', 'scout', 'catapult']) assert.equal(ambushBonus(s, { ...me, type }, foe), 0, type);
+  // only against the open: a defender in forest or on hills, or in a city, is not caught
+  for (const terrain of ['forest', 'hills']) {
+    tileAt(s, foe.q, foe.r).terrain = terrain;
+    assert.equal(ambushBonus(s, me, foe), 0, terrain);
+  }
+  tileAt(s, foe.q, foe.r).terrain = 'plains';
+  s.cities.push({ id: 99, name: 'Testford', q: foe.q, r: foe.r, owner: 1, capital: false, buildings: [], size: 1, growth: 0 });
+  assert.equal(ambushBonus(s, me, foe), 0, 'a city is no open field');
+  s.cities.pop();
+  // the breakdown names it and still multiplies to the preview's attack
+  const bd = combatBreakdown(s, me, foe);
+  assert.ok(bd.attack.factors.some((f) => f.text.includes('ambush +20 %')), JSON.stringify(bd.attack.factors));
+  assert.ok(Math.abs(bd.attack.value - previewAttack(s, me, foe).atk) < 1e-9);
+  // stacks additively with flanking
+  s.units.push(mk(911, 0, around[2]));
+  const both = previewAttack(s, me, foe);
+  assert.ok(Math.abs(both.flank - FLANK.perUnit) < 1e-9 && both.ambush === AMBUSH.atkBonus);
+  assert.ok(both.damage >= amb.damage);
+  // the map key explains forest
+  assert.match(mapKeyText(s, 0, 'forest'), /ambush from it: \+20 % attack on units in the open/);
+  // the real attack deals the previewed damage
+  s.current = 0;
+  const expected = previewAttack(s, me, foe).damage;
+  assert.ok(attack(s, me.id, foe.id));
+  assert.equal(getUnit(s, foe.id) ? getUnit(s, foe.id).hp : 0, Math.max(0, UNIT_TYPES.warrior.hp - expected));
 });

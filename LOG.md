@@ -2,6 +2,17 @@
 
 Newest entry on top. Format: date – what was done – test status – questions for Vladimír.
 
+## 2026-12-21 – Ambush (v0.108.0)
+- **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.108.0) is ahead of `main` (v0.37.0) – please merge it.
+- Starting state green (226 logic tests + smoke).
+- Phase 41 was done, so I opened phase 42 (using the terrain, own improvement). Hills gave the attacker high ground and forest gave the defender shelter, but forest did nothing for an attacker – foot soldiers had no reason to wait in the woods next to a road or open field.
+- `AMBUSH` in `rules.js` (`types` warrior/spearman, `from` forest, `open` plains, `atkBonus` 0.2). In `game.js`: `ambushBonus(state, attacker, defender)` – adjacent defender on plains and not in a city; added to the attack sum in `previewAttack` (returned as `ambush`) and listed in `combatBreakdown` ("ambush +20 %"), so the real attack, the AI's targeting, the strike planner and the advisor count it automatically. Not on the counterattack. `mapKeyText` explains it for forest.
+- UI: attack label "· 🌳 ambush from the woods +20 %", tile panel line for forest, help text. No state structure change (`state.version` stays 50).
+- Balance (20 AI-vs-AI games, Normal, 300 half-turns max): wins 7 : 13, no stalemates, average 51 half-turns (without ambush 7 : 13, 54).
+- Tests adjusted (not weakened): the map key test's exact forest texts (normal and the forest faction) now include the ambush part.
+- Tests: +1 logic (bonus only from forest onto plains, warriors and spearmen only, not against forest/hills/city, not for the counter, breakdown multiplies to the preview, stacks with flanking, map key text, the real attack deals the previewed damage).
+- Status: `npm run check` green (227 logic tests + smoke).
+
 ## 2026-12-20 – Ghost range (v0.107.0)
 - **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.107.0) is ahead of `main` (v0.37.0) – please merge it.
 - Starting state green (224 logic tests + smoke).

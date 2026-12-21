@@ -233,5 +233,8 @@ Check off `[x]` when done. Add new ideas to the end of the relevant phase or to 
 - [x] Enemy headings (➹): a trail that brought an enemy unit at least 2 tiles (and half its seen steps) closer to an own city, ending within 8 tiles of it, counts as closing in on that city – the start-of-turn bar warns in a neutral tone ("➹ 2 enemy units are closing in on Oakford (nearest 2 tiles away), 1 on Ashby."), the unit's tooltip and its row in the 🔍 Enemy panel name the city; units wandering past or walking away give nothing
 - [x] Ghost range (🕰): hovering (or tapping) a last-seen enemy marker washes in violet every known tile it could be on by the end of the enemy's next turn – its full move for each enemy turn since it was seen plus the next one (one more when it was seen walking into the fog), terrain, roads, rivers and season counted, units and zones of control not; own cities it could reach get a red dashed ring, the tooltip and tile panel say so, its row in the 🔍 Enemy panel ends with "🕰 could reach Oakford" (own improvement)
 
+## Phase 42 – using the terrain (own improvements)
+- [x] Ambush (🌳): a warrior or spearman standing in forest that strikes an adjacent enemy in the open (plains, not a city) gets +20 % attack – stacks with flanking, not on the counterattack; attack preview label, combat breakdown, tile panel, map key and help name it; the AI's attack choices count it through the combat preview
+
 ## Ideas (unordered)
 - Diplomacy with multiple AIs

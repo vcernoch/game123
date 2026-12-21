@@ -2,7 +2,7 @@
 import { key, neighbors, distance, DIRS } from './hex.js';
 import { generateMap, hasRiverEdge } from './map.js';
 import {
-  TERRAIN, UNIT_TYPES, PLAYERS, ECONOMY, VISION, DIFFICULTY, BUILDINGS, BUILDING_EFFECTS, RANKS, XP, ROAD_COST, RIVER, FLANK, HIGH_GROUND, CHARGE, SKIRMISH, PURSUIT, INSPIRE,
+  TERRAIN, UNIT_TYPES, PLAYERS, ECONOMY, VISION, DIFFICULTY, BUILDINGS, BUILDING_EFFECTS, RANKS, XP, ROAD_COST, RIVER, FLANK, HIGH_GROUND, AMBUSH, CHARGE, SKIRMISH, PURSUIT, INSPIRE,
   FACTIONS, NO_FACTION, MAP_SIZES, HAPPENINGS, FORTIFY, TERRITORY, RESOURCES,
   UPGRADES, UPGRADE, DISBAND, SIGHTINGS, RUINS, EXPLORE, PATROL, FOLLOW, HEAL_TRIP, PILLAGE, SACK, BOUNTY, REPAIR, ROADWORK, TIMBER, PLANTING, FARMS, SENTRY, VOLLEY, FORCED_MARCH, ANIM_SPEEDS, HEROES, MILESTONES, ADVISOR, COMBAT, GROWTH, TRADE, UNREST, FOCUS, LEVY, PERKS, SEASONS, LEDGER, OUTLOOK, EXPOSURE, HEAL_FORECAST, REST_SPOT, SIEGE, BREACH, STOCKADE, BEACON, OVERWATCH, COVER, SCREEN, STRIKES, SAVE_SLOTS, TURN_HISTORY, PINS, CITY_LIST, INTEL, HEADING, MAP_KEY, SCORE, RECORDS, MEDALS, CAREER, DAILY, SHARE, CHALLENGE, RIVAL,
 } from './rules.js';
@@ -755,6 +755,7 @@ export function mapKeyText(state, viewer, id) {
     if (COVER.terrain.includes(id)) parts.push(`+${keyPct(COVER.defBonus)} more against archers and catapults`);
     if (CHARGE.blockedBy.includes(id)) parts.push('no cavalry charge into it');
     if (HIGH_GROUND.terrain.includes(id)) parts.push(`+${keyPct(HIGH_GROUND.atkBonus)} attack on units below`);
+    if (AMBUSH.from.includes(id)) parts.push(`warriors and spearmen ambush from it: +${keyPct(AMBUSH.atkBonus)} attack on units in the open`);
     return parts.join(' · ');
   }
   switch (id) {
@@ -2024,6 +2025,15 @@ export function flankBonus(state, attacker, defender) {
 export function highGroundBonus(state, attacker, defender) {
   const high = (u) => { const t = tileAt(state, u.q, u.r); return !!t && HIGH_GROUND.terrain.includes(t.terrain); };
   return high(attacker) && !high(defender) ? HIGH_GROUND.atkBonus : 0;
+}
+
+// Ambush: attack bonus for a foot soldier in forest striking an adjacent unit in the open, outside a city (0 otherwise).
+export function ambushBonus(state, attacker, defender) {
+  if (!AMBUSH.types.includes(attacker.type) || distance(attacker, defender) !== 1) return 0;
+  const from = tileAt(state, attacker.q, attacker.r);
+  const to = tileAt(state, defender.q, defender.r);
+  if (!from || !to || !AMBUSH.from.includes(from.terrain) || !AMBUSH.open.includes(to.terrain)) return 0;
+  return cityAt(state, defender.q, defender.r) ? 0 : AMBUSH.atkBonus;
 }
 
 // Movement points the unit has spent so far this turn.
@@ -3467,7 +3477,8 @@ export function previewAttack(state, attacker, defender) {
   const high = highGroundBonus(state, attacker, defender);
   const charge = chargeBonus(state, attacker, defender);
   const sortie = sortieBonus(state, attacker, defender);
-  const atk = attackPower(state, attacker, defender) * hpFactor(attacker) * (1 + flank + high + charge + sortie);
+  const ambush = ambushBonus(state, attacker, defender);
+  const atk = attackPower(state, attacker, defender) * hpFactor(attacker) * (1 + flank + high + charge + sortie + ambush);
   const def = defenseValue(state, defender, attacker) * (1 + riverDefense(state, attacker, defender));
   const damage = Math.max(1, Math.round((COMBAT.damage * atk) / def));
   const defenderHp = Math.max(0, defender.hp - damage);
@@ -3495,7 +3506,7 @@ export function previewAttack(state, attacker, defender) {
   const screen = screenBonus(state, defender, attacker);
   const counterScreen = counter ? screenBonus(state, attacker, defender) : 0;
   // atk/def (and the counter's) are the raw strengths behind the damages, for combatBreakdown and its test
-  return { damage, counter, kills, dies, flank, high, charge, sortie, inspired, bounty, bountyLost, breach, stockade, cover, counterCover, screen, counterScreen, atk, def, counterAtk: cAtk, counterDef: cDef };
+  return { damage, counter, kills, dies, flank, high, charge, sortie, ambush, inspired, bounty, bountyLost, breach, stockade, cover, counterCover, screen, counterScreen, atk, def, counterAtk: cAtk, counterDef: cDef };
 }
 
 // ---------- combat breakdown ----------
@@ -3573,6 +3584,7 @@ export function combatBreakdown(state, attacker, defender) {
     ['high ground', highGroundBonus(state, attacker, defender)],
     ['charge', chargeBonus(state, attacker, defender)],
     ['sortie', sortieBonus(state, attacker, defender)],
+    ['ambush', ambushBonus(state, attacker, defender)],
   ]);
   const defense = defenseSide(state, defender, attacker, riverDefense(state, attacker, defender));
   // the damages come from previewAttack itself, so a rounding edge can't make the two disagree

@@ -179,6 +179,11 @@ export const FLANK = { perUnit: 0.1, max: 3 };
 // terrain) gets +atkBonus attack. Like flanking it adds to the attack only, not to the counterattack.
 export const HIGH_GROUND = { atkBonus: 0.2, terrain: ['hills'] };
 
+// Ambush from the woods: a foot soldier of one of `types` standing on one of `from` that attacks an adjacent
+// defender standing in the open (one of `open`, not in a city) gets +atkBonus attack – infantry bursting out
+// of the trees. Like flanking it adds to the attack only, not to the counterattack.
+export const AMBUSH = { types: ['warrior', 'spearman'], from: ['forest'], open: ['plains'], atkBonus: 0.2 };
+
 // Cavalry charge: a unit of one of `types` that has spent at least `minMoves` movement points this turn
 // gets +atkBonus attack – unless the defender stands on one of `blockedBy` (no charging into woods).
 // Like flanking it adds to the attack only, not to the counterattack.

@@ -29,7 +29,7 @@ import { SHORTCUTS, keyAction, recruitKey } from './keys.js';
 import { render, renderMinimap, canvasSize, pickHex, tileCenter, drawKeySample } from './render.js';
 import { key, neighbors, distance } from './hex.js';
 import {
-  UNIT_TYPES, TERRAIN, PLAYERS, DIFFICULTY, BUILDINGS, RANKS, FACTIONS, MAP_SIZES, MINIMAP, RIVER, HAPPENINGS, FORTIFY, FORCED_MARCH, TERRITORY, ECONOMY, RESOURCES, HIGH_GROUND, CHARGE, INSPIRE, RUINS, PILLAGE, REPAIR, ROADWORK, TIMBER, PLANTING, FARMS, STOCKADE, BEACON, SENTRY, FOCUS, LEVY, PERKS, SEASONS, LEDGER, OUTLOOK, BREACH, OVERWATCH, COVER, SCREEN, SAVE_SLOTS, PINS,
+  UNIT_TYPES, TERRAIN, PLAYERS, DIFFICULTY, BUILDINGS, RANKS, FACTIONS, MAP_SIZES, MINIMAP, RIVER, HAPPENINGS, FORTIFY, FORCED_MARCH, TERRITORY, ECONOMY, RESOURCES, HIGH_GROUND, AMBUSH, CHARGE, INSPIRE, RUINS, PILLAGE, REPAIR, ROADWORK, TIMBER, PLANTING, FARMS, STOCKADE, BEACON, SENTRY, FOCUS, LEVY, PERKS, SEASONS, LEDGER, OUTLOOK, BREACH, OVERWATCH, COVER, SCREEN, SAVE_SLOTS, PINS,
 } from './rules.js';
 
 const SAVE_KEY = 'game123-save';
@@ -208,6 +208,7 @@ function attackLabel(attacker, target, preview) {
   if (preview.high) label += ` · high ground +${Math.round(preview.high * 100)} %`;
   if (preview.charge) label += ` · charge +${Math.round(preview.charge * 100)} %`;
   if (preview.sortie) label += ` · sortie +${Math.round(preview.sortie * 100)} %`;
+  if (preview.ambush) label += ` · 🌳 ambush from the woods +${Math.round(preview.ambush * 100)} %`;
   if (preview.breach) label += ` · 🧱 breaches the walls for ${BREACH.turns} turns`;
   if (preview.stockade) label += ` · target behind a stockade (defense +${Math.round(preview.stockade * 100)} %)`;
   if (preview.cover) label += ` · 🌲 target in cover (defense +${Math.round(preview.cover * 100)} % against shots)`;
@@ -811,6 +812,7 @@ function updateHud() {
         : ` · river (crossing +${riverCrossCost(state)} move${riverCrossCost(state) > RIVER.crossCost ? ' – swollen by the thaw' : ''}, defender +${Math.round(RIVER.defBonus * 100)} %)`;
     const high = HIGH_GROUND.terrain.includes(tile.terrain) ? ` · high ground (attack +${Math.round(HIGH_GROUND.atkBonus * 100)} % against units below)` : '';
     const noCharge = CHARGE.blockedBy.includes(tile.terrain) ? ' · no cavalry charge' : '';
+    const ambush = AMBUSH.from.includes(tile.terrain) ? ` · ambush (warriors and spearmen here attack units in the open +${Math.round(AMBUSH.atkBonus * 100)} %)` : '';
     const cover = givesCover(tile) ? ` · cover (+${Math.round(COVER.defBonus * 100)} % defense against archers and catapults)` : '';
     const felled = tile.sapling !== undefined
       ? ` · saplings (a forest in ${saplingRoundsLeft(state, tile)} round${saplingRoundsLeft(state, tile) === 1 ? '' : 's'})`
@@ -820,7 +822,7 @@ function updateHud() {
     const alarm = tile.beacon ? beaconAlarms(state, 0).find((a) => a.q === tile.q && a.r === tile.r) : null;
     const beacon = !tile.beacon ? ''
       : ` · beacon (the land's owner sees ${beaconSight(tile)} tiles around)${alarm ? ` – 🏮 alarm: ${alarm.enemies.length === 1 ? 'an enemy' : `${alarm.enemies.length} enemies`} in sight` : ''}`;
-    html = `<p>${t.name}${felled}${farm}${stockade}${beacon}${t.passable ? ` · move ${t.cost} · defense +${Math.round(t.defBonus * 100)} %` : ' · impassable'}${high}${noCharge}${cover}${road}${river}</p>`;
+    html = `<p>${t.name}${felled}${farm}${stockade}${beacon}${t.passable ? ` · move ${t.cost} · defense +${Math.round(t.defBonus * 100)} %` : ' · impassable'}${high}${noCharge}${ambush}${cover}${road}${river}</p>`;
     if (tile.terrain && t.passable && zocTiles(state, 0).has(key(hover.q, hover.r))) {
       html += '<p class="hint">Enemy zone of control – a unit that steps here must stop</p>';
     }
