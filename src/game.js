@@ -2,7 +2,7 @@
 import { key, neighbors, distance, DIRS } from './hex.js';
 import { generateMap, hasRiverEdge } from './map.js';
 import {
-  TERRAIN, UNIT_TYPES, PLAYERS, ECONOMY, VISION, DIFFICULTY, BUILDINGS, BUILDING_EFFECTS, RANKS, XP, ROAD_COST, RIVER, FLANK, HIGH_GROUND, AMBUSH, CHARGE, SKIRMISH, PURSUIT, INSPIRE,
+  TERRAIN, UNIT_TYPES, PLAYERS, ECONOMY, VISION, DIFFICULTY, BUILDINGS, BUILDING_EFFECTS, RANKS, XP, ROAD_COST, RIVER, FLANK, HIGH_GROUND, AMBUSH, TANGLE, CHARGE, SKIRMISH, PURSUIT, INSPIRE,
   FACTIONS, NO_FACTION, MAP_SIZES, HAPPENINGS, FORTIFY, TERRITORY, RESOURCES,
   UPGRADES, UPGRADE, DISBAND, SIGHTINGS, RUINS, EXPLORE, PATROL, FOLLOW, HEAL_TRIP, PILLAGE, SACK, BOUNTY, REPAIR, ROADWORK, TIMBER, PLANTING, FARMS, SENTRY, VOLLEY, FORCED_MARCH, ANIM_SPEEDS, HEROES, MILESTONES, ADVISOR, COMBAT, GROWTH, TRADE, UNREST, FOCUS, LEVY, PERKS, SEASONS, LEDGER, OUTLOOK, EXPOSURE, HEAL_FORECAST, REST_SPOT, SIEGE, BREACH, STOCKADE, BEACON, OVERWATCH, COVER, SCREEN, STRIKES, SAVE_SLOTS, TURN_HISTORY, PINS, CITY_LIST, INTEL, HEADING, MAP_KEY, SCORE, RECORDS, MEDALS, CAREER, DAILY, SHARE, CHALLENGE, RIVAL,
 } from './rules.js';
@@ -756,6 +756,7 @@ export function mapKeyText(state, viewer, id) {
     if (CHARGE.blockedBy.includes(id)) parts.push('no cavalry charge into it');
     if (HIGH_GROUND.terrain.includes(id)) parts.push(`+${keyPct(HIGH_GROUND.atkBonus)} attack on units below`);
     if (AMBUSH.from.includes(id)) parts.push(`warriors and spearmen ambush from it: +${keyPct(AMBUSH.atkBonus)} attack on units in the open`);
+    if (TANGLE.terrain.includes(id)) parts.push('horsemen get no defense from it outside a city');
     return parts.join(' · ');
   }
   switch (id) {
@@ -1310,6 +1311,7 @@ export function buildingCost(state, player, building) {
 
 // Terrain defense bonus for a unit (Forest Folk get extra in forest).
 export function terrainDefense(state, unit, tile) {
+  if (tangledIn(state, unit, tile)) return 0;
   const f = factionOf(state, unit.owner);
   return TERRAIN[tile.terrain].defBonus + (tile.terrain === 'forest' ? f.forestDefense || 0 : 0);
 }
@@ -2025,6 +2027,14 @@ export function flankBonus(state, attacker, defender) {
 export function highGroundBonus(state, attacker, defender) {
   const high = (u) => { const t = tileAt(state, u.q, u.r); return !!t && HIGH_GROUND.terrain.includes(t.terrain); };
   return high(attacker) && !high(defender) ? HIGH_GROUND.atkBonus : 0;
+}
+
+// Tangled: is the unit (by type) on a tile whose terrain gives it no defense – a horseman in forest, not in a city?
+// `tile` defaults to where the unit stands; a unit-like { type, owner } works for asking about another tile.
+export function tangledIn(state, unit, tile) {
+  if (unit && tile === undefined) tile = tileAt(state, unit.q, unit.r);
+  if (!unit || !unit.type || !tile || !TANGLE.types.includes(unit.type) || !TANGLE.terrain.includes(tile.terrain)) return false;
+  return !cityAt(state, tile.q, tile.r);
 }
 
 // Ambush: attack bonus for a foot soldier in forest striking an adjacent unit in the open, outside a city (0 otherwise).
@@ -3340,6 +3350,7 @@ export function unitSummary(state, unit) {
   const tile = tileAt(state, unit.q, unit.r);
   const terr = terrainDefense(state, unit, tile);
   if (terr) notes.push(`${TERRAIN[tile.terrain].name.toLowerCase()} +${Math.round(terr * 100)} %`);
+  if (tangledIn(state, unit, tile)) notes.push(`tangled in the ${TERRAIN[tile.terrain].name.toLowerCase()} (no terrain defense)`);
   const city = cityAt(state, unit.q, unit.r);
   if (city && city.owner === unit.owner) notes.push(wallsStand(city) ? 'city with walls' : hasBuilding(city, 'walls') ? 'city with breached walls' : 'city');
   if (unit.fortified) notes.push('fortified');
@@ -3478,6 +3489,7 @@ export function previewAttack(state, attacker, defender) {
   const charge = chargeBonus(state, attacker, defender);
   const sortie = sortieBonus(state, attacker, defender);
   const ambush = ambushBonus(state, attacker, defender);
+  const tangled = tangledIn(state, defender); // the target gets no terrain defense
   const atk = attackPower(state, attacker, defender) * hpFactor(attacker) * (1 + flank + high + charge + sortie + ambush);
   const def = defenseValue(state, defender, attacker) * (1 + riverDefense(state, attacker, defender));
   const damage = Math.max(1, Math.round((COMBAT.damage * atk) / def));
@@ -3506,7 +3518,7 @@ export function previewAttack(state, attacker, defender) {
   const screen = screenBonus(state, defender, attacker);
   const counterScreen = counter ? screenBonus(state, attacker, defender) : 0;
   // atk/def (and the counter's) are the raw strengths behind the damages, for combatBreakdown and its test
-  return { damage, counter, kills, dies, flank, high, charge, sortie, ambush, inspired, bounty, bountyLost, breach, stockade, cover, counterCover, screen, counterScreen, atk, def, counterAtk: cAtk, counterDef: cDef };
+  return { damage, counter, kills, dies, flank, high, charge, sortie, ambush, tangled, inspired, bounty, bountyLost, breach, stockade, cover, counterCover, screen, counterScreen, atk, def, counterAtk: cAtk, counterDef: cDef };
 }
 
 // ---------- combat breakdown ----------
@@ -3547,6 +3559,7 @@ function defenseSide(state, unit, attacker, river = 0) {
   const add = (text, mult) => { if (mult !== 1) factors.push({ text: `${text} ${pctText(mult)}`, mult }); };
   add(RANKS[rankOf(unit)].name, rankMult(unit));
   add(TERRAIN[tile.terrain].name.toLowerCase(), 1 + terrainDefense(state, unit, tile));
+  if (tangledIn(state, unit, tile)) factors.push({ text: `${TERRAIN[tile.terrain].name.toLowerCase()}: no shelter for riders`, mult: 1 });
   add(`vs ${UNIT_TYPES[attacker.type].name}`, vsMult(unit, attacker));
   if (unit.fortified) add('fortified', 1 + FORTIFY.defBonus);
   const sum = sumFactor([

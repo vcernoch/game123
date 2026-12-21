@@ -2,6 +2,18 @@
 
 Newest entry on top. Format: date – what was done – test status – questions for Vladimír.
 
+## 2026-12-21 – Tangled riders (v0.109.0)
+- **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.109.0) is ahead of `main` (v0.37.0) – please merge it.
+- Starting state green (227 logic tests + smoke).
+- Phase 42 (using the terrain), second own improvement. Forest sheltered every unit alike, so a horseman parked in the woods was as hard to dislodge as infantry – although cavalry can't charge into forest, it could hide there.
+- `TANGLE` in `rules.js` (`types` horseman, `terrain` forest). In `game.js`: `tangledIn(state, unit, tile?)` – the unit's type on such terrain, not in a city; `terrainDefense` returns 0 then (no faction forest extra either), so `defenseValue`, previews, counters, the strike planner, exposure hints and the advisor follow automatically. Cover from arrows stays. `previewAttack` returns `tangled`; `combatBreakdown` adds a ×1 line "forest: no shelter for riders"; `unitSummary` notes it; `mapKeyText` explains it for forest.
+- AI: a small `shelter()` helper in `ai.js` replaces the raw terrain bonus where a unit's tile is weighed (attack spots, retreat score, exposure, position evaluation), so riders stop counting on forest.
+- UI: attack label "· 🐎 rider tangled in the trees (no forest defense)", tile panel "tangle" line, help text. No state structure change (`state.version` stays 50).
+- Balance (20 AI-vs-AI games, Normal, 300 half-turns max): wins 7 : 13, no stalemates, average 51 half-turns (before 7 : 13, 51).
+- Tests adjusted (not weakened): the map key test's exact forest texts (normal and the forest faction) now include the tangle part.
+- Tests: +1 logic (no defense in forest = same damage as in the open, warriors keep it, hills and a forest city keep it, unit-like and missing input, arrow cover stays, breakdown multiplies to the preview, tooltip note, the rider's counter out of forest, map key, the real attack deals the previewed damage).
+- Status: `npm run check` green (228 logic tests + smoke).
+
 ## 2026-12-21 – Ambush (v0.108.0)
 - **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.108.0) is ahead of `main` (v0.37.0) – please merge it.
 - Starting state green (226 logic tests + smoke).

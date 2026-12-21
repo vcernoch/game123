@@ -10342,7 +10342,7 @@ test('map key: every kind of sign on known land, its meaning by the rules in for
   assert.equal(byId.pillaged, undefined);
   // exact meanings from the rules
   assert.equal(byId.plains.text, 'costs 1 move to enter');
-  assert.equal(mapKeyText(s, 0, 'forest'), 'costs 2 moves to enter · defense +25 % · +25 % more against archers and catapults · no cavalry charge into it · warriors and spearmen ambush from it: +20 % attack on units in the open');
+  assert.equal(mapKeyText(s, 0, 'forest'), 'costs 2 moves to enter · defense +25 % · +25 % more against archers and catapults · no cavalry charge into it · warriors and spearmen ambush from it: +20 % attack on units in the open · horsemen get no defense from it outside a city');
   assert.equal(mapKeyText(s, 0, 'hills'), 'costs 2 moves to enter · defense +50 % · +20 % attack on units below');
   assert.equal(mapKeyText(s, 0, 'mountain'), 'impassable');
   assert.equal(mapKeyText(s, 0, 'river'), 'crossing costs +1 move · defense +25 % against melee across it · frozen in winter');
@@ -10355,7 +10355,7 @@ test('map key: every kind of sign on known land, its meaning by the rules in for
   s.turn = 10;
   assert.equal(mapKeyText(s, 0, 'river'), 'frozen now (winter): free to cross and no defense bonus');
   const folk = createGame({ seed: 31, faction: 'forest' });
-  assert.equal(mapKeyText(folk, 0, 'forest'), 'costs 1 move to enter · defense +50 % · +25 % more against archers and catapults · no cavalry charge into it · warriors and spearmen ambush from it: +20 % attack on units in the open');
+  assert.equal(mapKeyText(folk, 0, 'forest'), 'costs 1 move to enter · defense +50 % · +25 % more against archers and catapults · no cavalry charge into it · warriors and spearmen ambush from it: +20 % attack on units in the open · horsemen get no defense from it outside a city');
   // a pillaged resource shows while it burns; a ruin only while the viewer believes in it
   const open = createGame({ seed: 31, fog: false });
   const res = Object.values(open.tiles).find((t) => t.resource);
@@ -12115,4 +12115,72 @@ test('ambush: a warrior or spearman in forest striking a unit in the open gets +
   const expected = previewAttack(s, me, foe).damage;
   assert.ok(attack(s, me.id, foe.id));
   assert.equal(getUnit(s, foe.id) ? getUnit(s, foe.id).hp : 0, Math.max(0, UNIT_TYPES.warrior.hp - expected));
+});
+
+import { tangledIn, terrainDefense, unitSummary as tangleSummary } from '../src/game.js';
+import { TANGLE } from '../src/rules.js';
+
+test('tangled: a horseman in forest outside a city gets no terrain defense; others and cities keep it; preview, breakdown, attack, texts', () => {
+  const s = createGame({ seed: 1, fog: false });
+  for (const t of Object.values(s.tiles)) { t.terrain = 'plains'; delete t.rivers; delete t.road; delete t.stockade; }
+  s.cities = s.cities.filter((c) => distance(c, { q: 5, r: 4 }) > 3);
+  const center = tileAt(s, 5, 4);
+  const around = neighbors(center.q, center.r);
+  const mk = (id, owner, p, type = 'warrior') => ({ id, type, owner, q: p.q, r: p.r, hp: UNIT_TYPES[type].hp, movesLeft: UNIT_TYPES[type].move, hasAttacked: false, xp: 0 });
+  const rider = mk(901, 1, center, 'horseman');
+  const me = mk(900, 0, around[0]);
+  s.units = [me, rider];
+  const open = previewAttack(s, me, rider);
+  assert.equal(open.tangled, false);
+  assert.equal(tangledIn(s, rider), false, 'on plains a rider is not tangled');
+  center.terrain = 'forest';
+  assert.ok(TANGLE.types.includes('horseman') && TANGLE.terrain.includes('forest'));
+  assert.equal(tangledIn(s, rider), true);
+  assert.equal(terrainDefense(s, rider, center), 0, 'no forest defense for the rider');
+  const woods = previewAttack(s, me, rider);
+  assert.equal(woods.tangled, true);
+  assert.equal(woods.damage, open.damage, 'the forest gives a rider nothing – the same blow as in the open');
+  // a warrior in the same forest keeps its +25 %
+  const foot = { ...rider, id: 902, type: 'warrior', hp: UNIT_TYPES.warrior.hp };
+  assert.equal(tangledIn(s, foot), false);
+  const footShelter = terrainDefense(s, foot, center);
+  assert.ok(footShelter >= TERRAIN.forest.defBonus, `foot ${footShelter}`);
+  // hills still shelter a rider; a city in the forest shelters it too
+  center.terrain = 'hills';
+  assert.equal(tangledIn(s, rider), false);
+  assert.equal(terrainDefense(s, rider, center), TERRAIN.hills.defBonus);
+  center.terrain = 'forest';
+  s.cities.push({ id: 99, name: 'Testford', q: center.q, r: center.r, owner: 1, capital: false, buildings: [], size: 1, growth: 0 });
+  assert.equal(tangledIn(s, rider), false, 'a town gives the horses room');
+  assert.equal(terrainDefense(s, rider, center), footShelter);
+  s.cities.pop();
+  // asking about another tile with a unit-like object; nothing for missing input
+  assert.equal(tangledIn(s, { type: 'horseman', owner: 0 }, center), true);
+  assert.equal(tangledIn(s, null, center), false);
+  assert.equal(tangledIn(s, { owner: 0 }, center), false, 'no type (cityInfo asks with an owner only)');
+  // the forest still gives cover from arrows
+  const archer = mk(903, 0, around[3], 'archer');
+  s.units.push(archer);
+  assert.ok(previewAttack(s, archer, rider).cover > 0, 'cover from shots stays');
+  s.units.pop();
+  // the breakdown says why and still multiplies to the preview
+  const bd = combatBreakdown(s, me, rider);
+  assert.ok(bd.defense.factors.some((f) => f.text === 'forest: no shelter for riders' && f.mult === 1), JSON.stringify(bd.defense.factors));
+  assert.ok(!bd.defense.factors.some((f) => f.text.startsWith('forest +')));
+  assert.ok(Math.abs(bd.defense.value - previewAttack(s, me, rider).def) < 1e-9);
+  // the tooltip summary names it
+  assert.ok(tangleSummary(s, rider).notes.some((n) => n.includes('tangled in the forest')), JSON.stringify(tangleSummary(s, rider).notes));
+  // a rider striking out of the forest takes the blow back as if in the open
+  const fromWoods = previewAttack(s, rider, me);
+  center.terrain = 'plains';
+  assert.equal(fromWoods.counter, previewAttack(s, rider, me).counter);
+  center.terrain = 'forest';
+  // the map key mentions it
+  assert.match(mapKeyText(s, 0, 'forest'), /horsemen get no defense from it outside a city/);
+  assert.doesNotMatch(mapKeyText(s, 0, 'hills'), /horsemen get no defense/);
+  // the real attack deals the previewed damage
+  s.current = 0;
+  const expected = previewAttack(s, me, rider).damage;
+  assert.ok(attack(s, me.id, rider.id));
+  assert.equal(getUnit(s, rider.id) ? getUnit(s, rider.id).hp : 0, Math.max(0, UNIT_TYPES.horseman.hp - expected));
 });

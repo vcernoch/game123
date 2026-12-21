@@ -235,6 +235,7 @@ Check off `[x]` when done. Add new ideas to the end of the relevant phase or to 
 
 ## Phase 42 – using the terrain (own improvements)
 - [x] Ambush (🌳): a warrior or spearman standing in forest that strikes an adjacent enemy in the open (plains, not a city) gets +20 % attack – stacks with flanking, not on the counterattack; attack preview label, combat breakdown, tile panel, map key and help name it; the AI's attack choices count it through the combat preview
+- [x] Tangled riders (🐎): a horseman standing in forest outside a city gets no terrain defense (nor a faction's forest extra) – the trees still shield it from arrows; attack preview label, combat breakdown, unit tooltip, tile panel, map key and help say so; the AI weighs tiles for its riders with it (attack spots, retreats, exposure, positions)
 
 ## Ideas (unordered)
 - Diplomacy with multiple AIs

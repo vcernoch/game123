@@ -6,10 +6,16 @@ import {
   threatTiles, cityAt, upgradeOptions, upgradeUnit, ruinBelieved, canPillage, pillage, isPillaged, repair, pillageTurnsLeft, territoryOwner,
   swapPartners, swapUnits, canBuildRoad, buildRoad, roadLinks, canFell, fellForest, canPlant, plantForest, canFarm, buildFarm, farmCities, growthRate, citySize, tradeTargets, cutsAt, cityUnrest,
   focusOf, setFocus, citySieged, gateSpots, encirclers, cityEncircled, isPassable, canLevy, levy, marchReach, forceMarch, canWithdraw, pursuitTile, perkOptions, learnPerk, frostBound, campSaves, bountyFor, restHp, wallsStand, canStockade, buildStockade, canBeacon, lightBeacon, beaconReveals,
-  canAim, takeAim, focusTarget, carryOutStrikes, gangUpRisk, moveExposure, wallRepairCost, repairWalls, escortSpot, screenable,
+  canAim, takeAim, tangledIn, focusTarget, carryOutStrikes, gangUpRisk, moveExposure, wallRepairCost, repairWalls, escortSpot, screenable,
 } from './game.js';
 export { gateSpots }; // the siege planner shares it with the player's view
 import { UNIT_TYPES, TERRAIN, ROADWORK, TIMBER, PLANTING, FARMS, GROWTH, FOCUS, LEVY, FORCED_MARCH, PURSUIT, PERKS, SEASONS, SIEGE, BREACH, STOCKADE, BEACON, TERRITORY, OVERWATCH, AI_FOCUS, AI_ESCORT } from './rules.js';
+
+// The terrain defense a unit would get on a tile, as the AI weighs it (none for a horseman in forest).
+function shelter(state, unit, q, r) {
+  const tile = tileAt(state, q, r);
+  return tangledIn(state, unit, tile) ? 0 : TERRAIN[tile.terrain].defBonus;
+}
 
 // What the AI knows about the map. On hard it sees everything, otherwise only what it has explored and sees.
 export function aiKnowledge(state, me) {
@@ -385,7 +391,7 @@ export function planStrike(state, unit, know = aiKnowledge(state, unit.owner), d
     for (const t of near) {
       const hp = t.hp;
       t.hp -= pending.get(t.id) || 0; // tentatively – restored right away
-      const s = scoreAttack(state, unit, t) + TERRAIN[tileAt(state, q, r).terrain].defBonus
+      const s = scoreAttack(state, unit, t) + shelter(state, unit, q, r)
         - DANGER.strike * dangerPenalty(state, unit, q, r, danger.get(k) || 0);
       t.hp = hp;
       if (s > 0 && (!best || s > best.s)) best = { s, q, r, t };
@@ -569,7 +575,7 @@ function retreat(state, unit, know, danger = new Map()) {
 export function retreatScore(state, unit, q, r, enemies, danger = new Map()) {
   const city = state.cities.find((c) => c.q === q && c.r === r);
   const minDist = Math.min(...enemies.map((e) => distance(e, { q, r })), 9);
-  let s = minDist + TERRAIN[tileAt(state, q, r).terrain].defBonus * 2;
+  let s = minDist + shelter(state, unit, q, r) * 2;
   if (city) s += 10; // an own city heals and protects
   s += (restHp(state, unit, q, r, HEAL_RETREAT.turns) - unit.hp) * HEAL_RETREAT.weight; // heal there, not freeze
   s -= (danger.get(key(q, r)) || 0) * 1.5;
@@ -597,7 +603,7 @@ function exposure(state, unit, q, r, danger) {
   const city = cityAt(state, q, r);
   if (city && city.owner === unit.owner) return -1;
   const hurt = 1 + (1 - unit.hp / UNIT_TYPES[unit.type].hp);
-  return (danger.get(key(q, r)) || 0) * hurt - TERRAIN[tileAt(state, q, r).terrain].defBonus;
+  return (danger.get(key(q, r)) || 0) * hurt - shelter(state, unit, q, r);
 }
 
 // Hit and run: a skirmisher that attacked and kept some moves pulls back to the least exposed tile it can
@@ -940,8 +946,7 @@ function evalPos(state, unit, q, r, goals, range, know) {
     const s = -Math.abs(d - wantDist) * g.w + (d === wantDist && g.bonus ? g.bonus : 0);
     if (s > score) score = s;
   }
-  const t = tileAt(state, q, r);
-  score += TERRAIN[t.terrain].defBonus * 0.5;
+  score += shelter(state, unit, q, r) * 0.5;
   // archers dislike being adjacent to (visible) enemies
   if (range > 1) {
     for (const u of state.units) {

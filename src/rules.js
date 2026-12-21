@@ -184,6 +184,10 @@ export const HIGH_GROUND = { atkBonus: 0.2, terrain: ['hills'] };
 // of the trees. Like flanking it adds to the attack only, not to the counterattack.
 export const AMBUSH = { types: ['warrior', 'spearman'], from: ['forest'], open: ['plains'], atkBonus: 0.2 };
 
+// Tangled in the woods: a unit of one of `types` standing on one of `terrain` (outside a city) gets none of that
+// terrain's defense bonus (nor a faction's extra for it) – a rider can't turn among the trees. Cover from arrows stays.
+export const TANGLE = { types: ['horseman'], terrain: ['forest'] };
+
 // Cavalry charge: a unit of one of `types` that has spent at least `minMoves` movement points this turn
 // gets +atkBonus attack – unless the defender stands on one of `blockedBy` (no charging into woods).
 // Like flanking it adds to the attack only, not to the counterattack.
