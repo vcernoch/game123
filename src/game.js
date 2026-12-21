@@ -3,7 +3,7 @@ import { key, neighbors, distance, DIRS } from './hex.js';
 import { generateMap, hasRiverEdge } from './map.js';
 import {
   TERRAIN, UNIT_TYPES, PLAYERS, ECONOMY, VISION, DIFFICULTY, BUILDINGS, BUILDING_EFFECTS, RANKS, XP, ROAD_COST, RIVER, FLANK, HIGH_GROUND, AMBUSH, TANGLE, VANTAGE, CHARGE, SKIRMISH, PURSUIT, INSPIRE,
-  FACTIONS, NO_FACTION, MAP_SIZES, HAPPENINGS, FORTIFY, TERRITORY, RESOURCES,
+  COVER_SPOT, FACTIONS, NO_FACTION, MAP_SIZES, HAPPENINGS, FORTIFY, TERRITORY, RESOURCES,
   UPGRADES, UPGRADE, DISBAND, SIGHTINGS, RUINS, EXPLORE, PATROL, FOLLOW, HEAL_TRIP, PILLAGE, SACK, BOUNTY, REPAIR, ROADWORK, TIMBER, PLANTING, FARMS, SENTRY, VOLLEY, FORCED_MARCH, ANIM_SPEEDS, HEROES, MILESTONES, ADVISOR, COMBAT, GROWTH, TRADE, UNREST, FOCUS, LEVY, PERKS, SEASONS, LEDGER, OUTLOOK, EXPOSURE, HEAL_FORECAST, REST_SPOT, SIEGE, BREACH, STOCKADE, BEACON, OVERWATCH, COVER, SCREEN, STRIKES, SAVE_SLOTS, TURN_HISTORY, PINS, CITY_LIST, INTEL, HEADING, MAP_KEY, SCORE, RECORDS, MEDALS, CAREER, DAILY, SHARE, CHALLENGE, RIVAL,
 } from './rules.js';
 import { createRng } from './rng.js';
@@ -3790,6 +3790,93 @@ export function exposureText(exp) {
   return `${EXPOSURE.kinds[exp.kind].icon} ${who} can strike here next turn (up to −${exp.damage} HP${exp.fatal ? ', could be destroyed' : ''})`;
 }
 
+// ---------- take cover ----------
+// The best wood or hill (COVER_SPOT.terrain, not a city) the unit can still reach this turn for an own unit that
+// visible enemy units could strike next turn where it stands: the tile where the blows that could come
+// (moveExposure) are lightest – at least COVER_SPOT.minGain HP lighter than here and not deadly; nearer first on a
+// tie. Nothing in an own city, without moves, out of its owner's turn or after the game. `visible` / `explored` are
+// the owner's view (null = sees all). Returns { q, r, terrain, damage, attackers, here, hereFatal, gain } or null.
+// Changes nothing. A quick estimate ranks the tiles first and only the best few (COVER_SPOT.checks) are checked
+// exactly, since leaving the tile can open a way for an enemy.
+export function coverSpot(state, unit, visible = null, explored = null, foes = null) {
+  const rough = coverRough(state, unit, foes || coverFoes(state, unit.owner, visible));
+  if (!rough) return null;
+  const here = moveExposure(state, unit, unit.q, unit.r, visible, explored);
+  let best = null;
+  for (const c of rough.tiles.slice(0, COVER_SPOT.checks)) {
+    const exp = moveExposure(state, unit, c.q, c.r, visible, explored);
+    if (exp.fatal || here.damage - exp.damage < COVER_SPOT.minGain) continue;
+    if (best && (exp.damage > best.damage || (exp.damage === best.damage && c.cost >= best.cost))) continue;
+    best = { q: c.q, r: c.r, terrain: c.terrain, damage: exp.damage, attackers: exp.attackers.length, cost: c.cost };
+  }
+  if (!best) return null;
+  const { cost, ...spot } = best;
+  return { ...spot, here: here.damage, hereFatal: here.fatal, gain: here.damage - best.damage };
+}
+
+// The enemies of `player` it sees, each with the tiles it could strike next turn: [{ e, reach: Set }].
+function coverFoes(state, player, visible) {
+  const sees = (x, y) => !visible || visible.has(key(x, y));
+  return state.units.filter((e) => e.owner !== player && sees(e.q, e.r))
+    .map((e) => ({ e, reach: strikeReach(state, e, { sees, knows: () => true }) }));
+}
+
+// The quick estimate behind coverSpot, with every enemy's reach as it is now: { here, tiles: [{ q, r, terrain,
+// cost, damage }] } (tiles lightest first, nearer first) or null when the unit can't move, is home, or no enemy
+// unit can strike it where it stands. City volleys are left out here (moveExposure counts them).
+function coverRough(state, unit, foes) {
+  if (!unit || state.winner !== null || unit.owner !== state.current || unit.movesLeft <= 0) return null;
+  const home = cityAt(state, unit.q, unit.r);
+  if (home && home.owner === unit.owner) return null;
+  const hit = (view, e, target) => previewAttack(view, { ...e, movesLeft: unitMove(view, e), hasAttacked: false }, target).damage;
+  const at = key(unit.q, unit.r);
+  const near = foes.filter((f) => f.reach.has(at));
+  if (!near.length) return null;
+  const here = near.reduce((n, f) => n + hit(state, f.e, unit), 0);
+  const tiles = [];
+  for (const [k, cost] of reachable(state, unit)) {
+    const [q, r] = k.split(',').map(Number);
+    if (q === unit.q && r === unit.r) continue;
+    const tile = tileAt(state, q, r);
+    if (!tile || !COVER_SPOT.terrain.includes(tile.terrain) || cityAt(state, q, r)) continue;
+    const ghost = { ...unit, q, r, fortified: false };
+    const view = { ...state, units: state.units.map((u) => (u.id === unit.id ? ghost : u)) };
+    let damage = 0;
+    for (const f of foes) if (f.reach.has(k)) damage += hit(view, f.e, ghost);
+    if (here - damage >= COVER_SPOT.minGain) tiles.push({ q, r, terrain: tile.terrain, cost, damage });
+  }
+  tiles.sort((x, y) => x.damage - y.damage || x.cost - y.cost || x.q - y.q || x.r - y.r);
+  return tiles.length ? { here, tiles } : null;
+}
+
+// The unit among `units` (own units of one player) whose cover spot cuts the most damage, skipping the ids in
+// `skip`; lowest id first on a tie. The units are ranked by the quick estimate and only the best few
+// (COVER_SPOT.checks) get the exact check. Returns { unit, spot } or null.
+export function coverTip(state, units, visible = null, explored = null, skip = new Set()) {
+  if (!units.length) return null;
+  const foes = coverFoes(state, units[0].owner, visible);
+  const ranked = units.filter((u) => !skip.has(u.id))
+    .map((u) => ({ u, rough: coverRough(state, u, foes) }))
+    .filter((x) => x.rough)
+    .sort((a, b) => (b.rough.here - b.rough.tiles[0].damage) - (a.rough.here - a.rough.tiles[0].damage) || a.u.id - b.u.id);
+  let best = null;
+  for (const { u } of ranked.slice(0, COVER_SPOT.checks)) {
+    const spot = coverSpot(state, u, visible, explored, foes);
+    if (spot && (!best || spot.gain > best.spot.gain || (spot.gain === best.spot.gain && u.id < best.unit.id))) best = { unit: u, spot };
+  }
+  return best;
+}
+
+// "🌲 Take cover in the forest: up to −2 HP next turn instead of −6 here" – a cover spot as one line ('' without one).
+export function coverText(spot) {
+  if (!spot) return '';
+  const where = spot.terrain === 'forest' ? 'in the forest' : 'on the hills';
+  const risk = spot.hereFatal ? ', enough to destroy it' : '';
+  const gain = spot.damage ? `up to −${spot.damage} HP next turn instead of −${spot.here} here${spot.hereFatal ? ' (enough to destroy it)' : ''}`
+    : `out of reach of visible enemies next turn (up to −${spot.here} HP here${risk})`;
+  return `${COVER_SPOT.icons[spot.terrain]} Take cover ${where}: ${gain}`;
+}
+
 // ---------- enemy reach ----------
 // What a visible foreign unit could do next turn, as `viewer` sees it: the tiles it could move to with
 // full movement (`moves`), the tiles it could strike from any of them (`strikes`, as the threat overlay
@@ -5882,6 +5969,18 @@ export function adviseTurn(state, player) {
   // gang-up: an own unit several visible enemies could destroy together next turn where it stands
   const gang = gangUpRisk(state, player, visible, explored, new Set([hurt, champ].filter(Boolean).map((u) => u.id)));
   if (gang) add('gangup', gangUpText(state, gang), gang.unit, { unitId: gang.unit.id });
+
+  // take cover: an exposed unit (not one flagged above) that a wood or hill in reach would shield best
+  const shelter = enemies.length ? coverTip(state, mine, visible, explored, new Set([hurt, champ, gang?.unit].filter(Boolean).map((u) => u.id))) : null;
+  if (shelter) {
+    const { unit: u, spot } = shelter;
+    const where = spot.terrain === 'forest' ? 'in the forest' : 'on the hills';
+    const risk = spot.hereFatal ? ', enough to destroy it' : '';
+    const gain = spot.damage ? `: up to −${spot.damage} HP next turn instead of −${spot.here} where it stands${spot.hereFatal ? ' (enough to destroy it)' : ''}`
+      : ` out of reach of visible enemies (up to −${spot.here} HP next turn where it stands${risk})`;
+    add('cover', `${unitTitle(u)} can take cover ${where}${gain} – select it to see the marked tile.`,
+      u, { unitId: u.id, icon: COVER_SPOT.icons[spot.terrain], spot: { q: spot.q, r: spot.r } });
+  }
 
   // winter (or winter next round): the most wounded unit out in the cold that can still move heads home
   const winter = winterNear(state);

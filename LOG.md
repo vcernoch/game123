@@ -2,6 +2,18 @@
 
 Newest entry on top. Format: date – what was done – test status – questions for Vladimír.
 
+## 2026-12-21 – Take cover (v0.111.0)
+- **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.111.0) is ahead of `main` (v0.37.0) – please merge it.
+- Starting state green (230 logic tests + smoke).
+- Phase 42 (using the terrain), fifth own improvement. Vantage points showed where terrain helps an attack; nothing showed where it helps a unit that is about to be hit. The move tooltip gave the exposure tile by tile, so finding the safest wood or hill meant hovering every one.
+- `COVER_SPOT` in `rules.js` (`terrain` forest/hills, `minGain` 2, `checks` 4, icons, colour). In `game.js`: `coverSpot(state, unit, visible, explored)` – for an own unit on its turn, with moves, not in an own city, that a visible enemy unit could strike next turn where it stands: the reachable forest/hill tile (not a city) where `moveExposure` is lightest, at least 2 HP lighter and not deadly; nearer first on a tie. Returns `{ q, r, terrain, damage, attackers, here, hereFatal, gain }`. `coverTip` (advisor: biggest gain, skipping units already flagged as wounded / champion / gang-up), `coverText`.
+- Speed: a straight version (exact `moveExposure` per tile per unit) cost up to ~200 ms per advisor call in big AI-vs-AI games on the large map. Now each enemy's strike reach is computed once and shared, a quick estimate ranks tiles and units, and only the best 4 get the exact check. In those games it now takes ~10 ms median, ~40–60 ms at the 95th percentile (the whole advisor was already ~50–90 ms median there; normal games against the player are much smaller).
+- Advisor: new `cover` kind (order 2.05, after wounded): "Archer can take cover in the forest: up to −6 HP next turn instead of −8 where it stands (enough to destroy it) – select it to see the marked tile." The icon is 🌲 or ⛰ depending on the tile, and the hint carries `unitId` and `spot`.
+- UI: a blue dashed outline just inside the tile with a small drawn shield at the top centre, plus the unit panel line "🌲 Take cover in the forest: … (marked tile)". Help text updated. No state structure change (`state.version` stays 50), no AI change.
+- Test adjusted (not weakened): the advisor's real-game icon check now also accepts the `COVER_SPOT` icons for the `cover` kind, the same way it does for vantage.
+- Tests: +1 logic (open land gives nothing, exact spot/fields/texts/hint, no side effects, skip set, hills shield better with their own icon, an out-of-reach wood beats a lighter-hit one, a still-deadly tile is no cover, safe here / no moves / fog / out of turn / game over / own city, and after the real move the exposure matches the promise). Smoke test: an archer facing a warrior gets the advisor row, the click selects it, the panel shows the line (`artifacts/screenshot-cover.png`).
+- Status: `npm run check` green (231 logic tests + smoke).
+
 ## 2026-12-21 – Vantage advisor (v0.110.0, same run)
 - Phase 42, fourth own improvement, in the same run as vantage points (version bumped once per run).
 - First I tried making the AI lie in wait in forest next to enemies in the open (a small position bonus for warriors and spearmen). Over 20 AI-vs-AI games it barely changed how often the AI ambushed (28 → 29–44 ambush strikes out of ~2 800 attacks), and one setting caused a stalemate. So I left it out: the AI already picks ambush spots when it strikes, because it scores attack tiles with the combat preview.

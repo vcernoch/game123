@@ -198,6 +198,18 @@ export const VANTAGE = {
   },
 };
 
+// Take cover: an own unit that visible enemies could strike next turn where it stands is pointed at a wood or hill
+// (`terrain`, not a city) it can still reach this turn where the blows that could come would be at least `minGain`
+// HP lighter and not deadly. `icons` per terrain for the map badge, the unit panel and the advisor.
+export const COVER_SPOT = {
+  terrain: ['forest', 'hills'],
+  minGain: 2,
+  // how many of the most promising tiles (by a quick estimate) are checked exactly
+  checks: 4,
+  icons: { forest: '🌲', hills: '⛰' },
+  color: '#4a90c2',
+};
+
 // Cavalry charge: a unit of one of `types` that has spent at least `minMoves` movement points this turn
 // gets +atkBonus attack – unless the defender stands on one of `blockedBy` (no charging into woods).
 // Like flanking it adds to the attack only, not to the counterattack.
@@ -628,6 +640,7 @@ export const ADVISOR = {
     finish:     { icon: '⚔', order: 1 },
     together:   { icon: '⚔', order: 1.1 },
     vantage:    { icon: '🌳', order: 1.2 },
+    cover:      { icon: '🌲', order: 2.05 },
     wounded:    { icon: '✚', order: 2 },
     gangup:     { icon: '☠', order: 2.1 },
     champion:   { icon: '🎖', order: 2.2 },

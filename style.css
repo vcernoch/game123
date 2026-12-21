@@ -204,6 +204,7 @@ fieldset small.challenge-current:empty { display: none; }
 .perks { color: #cfe3ff; }
 .frost { color: #bfe4ff; }
 .heal { color: #a8e6b0; }
+.cover { color: #9cc8ea; }
 .harvest { color: #f0c27a; }
 .season { white-space: nowrap; cursor: help; }
 .season[data-season="winter"] { color: #cfeaff; }

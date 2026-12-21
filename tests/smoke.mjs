@@ -3378,6 +3378,57 @@ try {
   await page.screenshot({ path: 'artifacts/screenshot-vantage.png', clip: { x: Math.max(0, van.post.x - 110), y: Math.max(0, van.post.y - 90), width: 220, height: 180 } });
   await page.evaluate(() => { document.getElementById('tooltip').style.visibility = ''; });
 
+  // take cover: an archer an enemy warrior could destroy in the open is pointed at the wood in reach; the advisor
+  // row selects it, the unit panel names the saving and the tile gets the blue outline
+  const cov = await page.evaluate(async () => {
+    const g = await import('./src/game.js');
+    window.__game.newGame(32, { fog: false, happenings: false, seasons: false });
+    const st = window.__game.getState();
+    st.units = [];
+    const hexDist = (a, b) => Math.max(Math.abs(a.q - b.q), Math.abs(a.r - b.r), Math.abs(a.q + a.r - b.q - b.r));
+    const tiles = Object.values(st.tiles);
+    const open = (x) => g.isFree(st, x.q, x.r) && !st.cities.some((c) => hexDist(c, x) <= 2) && g.isPassable(st, x.q, x.r) && !x.rivers?.length;
+    for (const home of tiles.filter((x) => open(x) && x.col >= 2 && x.row >= 2)) {
+      const foeAt = tiles.find((x) => hexDist(x, home) === 3 && open(x));
+      const wood = foeAt && tiles.find((x) => hexDist(x, home) === 1 && hexDist(x, foeAt) === 3 && open(x));
+      if (!wood) continue;
+      for (const x of tiles.filter((y) => hexDist(y, home) <= 5 && y.terrain !== 'water' && y.terrain !== 'mountain')) { x.terrain = 'plains'; delete x.road; }
+      wood.terrain = 'forest';
+      const u = Object.assign(g.spawnUnit(st, 'archer', 0, home.q, home.r), { movesLeft: 2, hasAttacked: false });
+      g.spawnUnit(st, 'warrior', 1, foeAt.q, foeAt.r);
+      g.drainEvents(st);
+      const spot = g.coverSpot(st, u);
+      if (!spot || spot.q !== wood.q || spot.r !== wood.r) { st.units = []; continue; }
+      window.__game.refresh();
+      return { id: u.id, q: wood.q, r: wood.r, expect: g.coverText(spot) };
+    }
+    return null;
+  });
+  if (!cov) throw new Error('take cover: no setup found');
+  const covRow = await page.evaluate(() => {
+    const panel = document.getElementById('advisor-panel');
+    if (!panel.open) panel.open = true;
+    window.__game.refresh();
+    return document.querySelector('#advisor .tip-row.cover')?.textContent || '';
+  });
+  if (!covRow.includes('can take cover in the forest')) throw new Error(`take cover advisor: ${covRow}`);
+  await page.click('#advisor .tip-row.cover');
+  const covSel = await page.evaluate(() => window.__game.selectedId());
+  if (covSel !== cov.id) throw new Error(`take cover advisor: the hint selected ${covSel}`);
+  const covInfo = await page.textContent('#info');
+  if (!cov.expect.startsWith('🌲 Take cover in the forest: ') || !covInfo.includes(cov.expect)) {
+    throw new Error(`take cover: expected ${cov.expect}, panel says ${covInfo}`);
+  }
+  await page.evaluate(() => window.scrollTo(0, 0));
+  const covAt = await page.evaluate(async ({ q, r }) => {
+    const rnd = await import('./src/render.js');
+    const rect = document.getElementById('board').getBoundingClientRect();
+    const k = rect.width / rnd.canvasSize(window.__game.getState()).w;
+    const c = rnd.tileCenter(q, r);
+    return { x: rect.left + c.x * k, y: rect.top + c.y * k };
+  }, cov);
+  await page.screenshot({ path: 'artifacts/screenshot-cover.png', clip: { x: Math.max(0, covAt.x - 110), y: Math.max(0, covAt.y - 90), width: 220, height: 180 } });
+
   if (errors.length) throw new Error(errors.join('\n'));
   console.log(`SMOKE OK – turn ${turn}, screenshots in artifacts/`);
 } catch (e) {

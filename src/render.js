@@ -1,6 +1,6 @@
 // Canvas rendering. No game logic, only drawing the state.
 import { hexToPixel, hexCorners, pixelToHex, key, neighbors, DIRS } from './hex.js';
-import { TERRAIN, UNIT_TYPES, PLAYERS, NEUTRAL_COLOR, RANKS, GROWTH, OUTLOOK, EXPOSURE, VANTAGE, MINIMAP, PINS } from './rules.js';
+import { TERRAIN, UNIT_TYPES, PLAYERS, NEUTRAL_COLOR, RANKS, GROWTH, OUTLOOK, EXPOSURE, VANTAGE, COVER_SPOT, MINIMAP, PINS } from './rules.js';
 import { territoryMap, ruinBelieved, isPillaged, citySize, cityUnrest, focusOf, seasonAt, cityEncircled, cityViews } from './game.js';
 
 export const HEX_SIZE = 32;
@@ -107,6 +107,7 @@ function hexPath(ctx, cx, cy, size) {
 //          siegeSpots: [{ q, r }] the best gate tiles to encircle a selected enemy city (steel outline + chain link),
 //          vantage: [{ q, r, kind }] reachable tiles with an ambush or high-ground strike (badge bottom-left, see VANTAGE),
 //          restSpot: { q, r } the best tile in reach for a wounded selected unit to heal (green outline + cross),
+//          coverSpot: { q, r } the wood or hill in reach where an exposed selected unit takes the lightest blows (blue outline + shield),
 //          outlook: Map(unitId -> 'kill'|'win'|'even'|'lose'|'die') expected result of attacking that target,
 //          flankers: Set(unitId) of own units flanking the hovered target (marked with a small ⚔ badge),
 //          visible/explored: Set of keys for fog of war (missing = everything visible), viewer: player at the screen }
@@ -189,6 +190,7 @@ export function render(ctx, state, view = {}) {
   for (const v of view.vantage || []) drawVantageBadge(ctx, v);
   if (view.exposure) drawExposureBadge(ctx, view.exposure);
   if (view.restSpot) drawRestSpot(ctx, view.restSpot);
+  if (view.coverSpot) drawCoverSpot(ctx, view.coverSpot);
   for (const t of view.siegeSpots || []) drawGateSpot(ctx, t);
 
   // rally points of own cities: a dashed line to the selected city's flag (or the tile being picked)
@@ -1168,6 +1170,41 @@ function drawRestSpot(ctx, spot) {
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(bx - w / 2, by - d, w, d * 2);
   ctx.fillRect(bx - d, by - w / 2, d * 2, w);
+  ctx.restore();
+}
+
+// Cover spot of an exposed selected unit: a blue dashed outline just inside the tile and a small blue shield at
+// its top centre (clear of the rest spot's cross at the top-left and the outlook badge at the top-right).
+function drawCoverSpot(ctx, spot) {
+  const c = tileCenter(spot.q, spot.r);
+  ctx.save();
+  hexPath(ctx, c.x, c.y, HEX_SIZE - 6);
+  ctx.strokeStyle = COVER_SPOT.color;
+  ctx.lineWidth = 2.5;
+  ctx.setLineDash([4, 3]);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  const s = HEX_SIZE * 0.2;
+  const x = c.x;
+  const y = c.y - HEX_SIZE * 0.62;
+  ctx.beginPath();
+  ctx.moveTo(x - s, y - s);
+  ctx.lineTo(x + s, y - s);
+  ctx.lineTo(x + s, y);
+  ctx.quadraticCurveTo(x + s, y + s * 0.9, x, y + s * 1.3);
+  ctx.quadraticCurveTo(x - s, y + s * 0.9, x - s, y);
+  ctx.closePath();
+  ctx.fillStyle = COVER_SPOT.color;
+  ctx.fill();
+  ctx.strokeStyle = '#1a1a1a';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  ctx.beginPath(); // a white bar down the middle
+  ctx.moveTo(x, y - s * 0.7);
+  ctx.lineTo(x, y + s * 0.9);
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
   ctx.restore();
 }
 

@@ -4201,7 +4201,8 @@ test('advisor: limit, other turn, game over, no side effects and real games', ()
       for (const t of adviseTurn(g, p)) {
         hints++;
         // a vantage hint shows its spot's icon (🌳 ambush or ⛰ high ground), every other kind the advisor's own
-        const icons = t.kind === 'vantage' ? Object.values(VANTAGE.kinds).map((v) => v.icon) : [ADVISOR.kinds[t.kind]?.icon];
+        const icons = t.kind === 'vantage' ? Object.values(VANTAGE.kinds).map((v) => v.icon)
+          : t.kind === 'cover' ? Object.values(COVER_SPOT.icons) : [ADVISOR.kinds[t.kind]?.icon];
         assert.ok(ADVISOR.kinds[t.kind] && icons.includes(t.icon) && t.text.length > 10, JSON.stringify(t));
         assert.ok(tileAt(g, t.q, t.r));
         if (t.unitId) assert.equal(getUnit(g, t.unitId).owner, p);
@@ -12327,4 +12328,81 @@ test('vantage advisor: a unit that strikes harder from a wood or hill in reach i
   assert.equal(vantageTip(s, [me], new Set()), null);
   s.current = 1;
   assert.deepEqual(adviseTurn(s, 0), []);
+});
+
+import { coverSpot, coverTip, coverText, moveExposure as exposureOf } from '../src/game.js';
+import { COVER_SPOT } from '../src/rules.js';
+test('take cover: an exposed unit is pointed at the wood or hill in reach where the blows next turn are lightest', () => {
+  const s = createGame({ seed: 1, fog: false, happenings: false, seasons: false });
+  for (const t of Object.values(s.tiles)) { t.terrain = 'plains'; delete t.rivers; delete t.road; }
+  s.cities = s.cities.filter((c) => distance(c, { q: 5, r: 4 }) > 5);
+  s.current = 0;
+  s.gold = [0, 0];
+  const mk = (id, owner, p, type) => ({ id, type, owner, q: p.q, r: p.r, hp: UNIT_TYPES[type].hp, movesLeft: UNIT_TYPES[type].move, hasAttacked: false, xp: 0 });
+  const me = mk(900, 0, { q: 5, r: 4 }, 'archer');
+  const foe = mk(901, 1, { q: 8, r: 4 }, 'warrior');
+  s.units = [me, foe];
+  const here = exposureOf(s, me, me.q, me.r);
+  assert.ok(here.fatal, 'the archer could be destroyed where it stands');
+  assert.equal(coverSpot(s, me), null, 'open land: no cover');
+  assert.ok(!adviseTurn(s, 0).some((t) => t.kind === 'cover'));
+  const near = neighbors(me.q, me.r).find((n) => distance(n, foe) === 3);
+  const far = neighbors(me.q, me.r).find((n) => distance(n, foe) === 4);
+  tileAt(s, near.q, near.r).terrain = 'forest';
+  const before = JSON.stringify(s);
+  const spot = coverSpot(s, me);
+  assert.equal(JSON.stringify(s), before, 'changes nothing');
+  const there = exposureOf(s, me, near.q, near.r);
+  assert.deepEqual(spot, { q: near.q, r: near.r, terrain: 'forest', damage: there.damage, attackers: 1, here: here.damage, hereFatal: true, gain: here.damage - there.damage });
+  assert.ok(spot.gain >= COVER_SPOT.minGain && !there.fatal);
+  assert.equal(coverText(spot), `🌲 Take cover in the forest: up to −${there.damage} HP next turn instead of −${here.damage} here (enough to destroy it)`);
+  assert.equal(coverText(null), '');
+  const hint = adviseTurn(s, 0).find((t) => t.kind === 'cover');
+  assert.ok(hint, JSON.stringify(adviseTurn(s, 0)));
+  assert.equal(hint.text, `Archer can take cover in the forest: up to −${there.damage} HP next turn instead of −${here.damage} where it stands (enough to destroy it) – select it to see the marked tile.`);
+  assert.equal(hint.icon, '🌲');
+  assert.equal(hint.unitId, me.id);
+  assert.deepEqual(hint.spot, { q: near.q, r: near.r });
+  assert.deepEqual(coverTip(s, [me]), { unit: me, spot });
+  assert.equal(coverTip(s, [me], null, null, new Set([me.id])), null, 'skipped');
+  // hills shield better, with their own icon
+  tileAt(s, near.q, near.r).terrain = 'hills';
+  const hill = coverSpot(s, me);
+  assert.equal(hill.terrain, 'hills');
+  assert.ok(hill.damage < there.damage);
+  assert.equal(adviseTurn(s, 0).find((t) => t.kind === 'cover').icon, '⛰');
+  assert.match(coverText(hill), /^⛰ Take cover on the hills: /);
+  // a wood out of the enemy's reach wins over a closer, lighter-hit one
+  tileAt(s, near.q, near.r).terrain = 'forest';
+  tileAt(s, far.q, far.r).terrain = 'forest';
+  const safe = coverSpot(s, me);
+  assert.deepEqual({ q: safe.q, r: safe.r, damage: safe.damage, attackers: safe.attackers }, { q: far.q, r: far.r, damage: 0, attackers: 0 });
+  assert.equal(coverText(safe), `🌲 Take cover in the forest: out of reach of visible enemies next turn (up to −${here.damage} HP here, enough to destroy it)`);
+  assert.match(adviseTurn(s, 0).find((t) => t.kind === 'cover').text, /^Archer can take cover in the forest out of reach of visible enemies \(up to −\d+ HP next turn where it stands, enough to destroy it\)/);
+  tileAt(s, far.q, far.r).terrain = 'plains';
+  // a tile where the blows would still destroy it is no cover
+  me.hp = there.damage;
+  assert.equal(coverSpot(s, me), null);
+  me.hp = UNIT_TYPES.archer.hp;
+  // a foe that can't reach it: nothing; without moves, out of turn, in fog or after the game: nothing
+  foe.q = 11;
+  assert.equal(coverSpot(s, me), null, 'safe where it stands');
+  foe.q = 8;
+  assert.equal(coverSpot(s, { ...me, movesLeft: 0 }), null);
+  assert.equal(coverSpot(s, me, new Set()), null, 'an enemy out of sight counts for nothing');
+  s.current = 1;
+  assert.equal(coverSpot(s, me), null);
+  s.current = 0;
+  s.winner = 1;
+  assert.equal(coverSpot(s, me), null);
+  s.winner = null;
+  // in an own city it stays put
+  const town = { ...s.cities[0], q: me.q, r: me.r, owner: 0 };
+  s.cities.push(town);
+  assert.equal(coverSpot(s, me), null);
+  s.cities.pop();
+  assert.ok(coverSpot(s, me));
+  // the advice holds: after the move the exposure is what was promised
+  moveUnit(s, me.id, near.q, near.r);
+  assert.equal(exposureOf(s, getUnit(s, me.id), near.q, near.r).damage, spot.damage);
 });

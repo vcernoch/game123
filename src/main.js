@@ -9,7 +9,7 @@ import {
   canExplore, setExplore, setPatrol, onPatrol, goHeal, healTrip, healTripOf, healTripText, setFollow, followingId, followersOf, moveFollowers, canPillage, pillageKind, pillage, isPillaged, pillageTurnsLeft, canRepair, repair,
   rallyPath, setRally, clearRally, swapPartners, swapUnits, canBuildRoad, buildRoad, canFell, fellForest, canPlant, plantForest, saplingRoundsLeft, canFarm, buildFarm, farmCities, canStockade, buildStockade, canBeacon, lightBeacon, beaconReveals, beaconSight, beaconAlarms, alarmText, timelineFor, adviseTurn, suggestRecruit, growthText, tradeText, tradeRoute, unrestText, breachText, wallRepairCost, wallRepairProblem, repairWalls, siegeText, siegePlan, siegePlanText, focusOf, focusText, setFocus, levy, levyProblem, setRecruitOrder, clearRecruitOrder, recruitOrderText, enemyTurnReplay,
   perkAttackMult, perkOptions, perkChoices, perkText, learnPerk, seasonInfo, seasonStarted, riverCrossCost, frostBound, frostLoss, harvestGold, winterCamp, campSaves, incomeLedger, lostText, sackRisk,
-  attackOutlook, attackOutlooks, outlookText, moveExposure, exposureText, vantagePoints, vantageAt, vantageText, healForecast, healText, healAt, restSpot, restText,
+  attackOutlook, attackOutlooks, outlookText, moveExposure, exposureText, vantagePoints, vantageAt, vantageText, healForecast, healText, healAt, restSpot, restText, coverSpot, coverText,
   canAim, aimProblem, takeAim, aimTiles, aimWarning, minimapInfo, minimapText, minimapTarget, mapKey, mapKeySummary, cityList, cityRowText, cityListText,
   placePin, pinsOf, pinAt, clearPins, carryPins, pinText, pinTipText, pinLabel,
   gameScore, scoreLines, recordEntry, cleanRecords, addRecord, recordText, recordBannerText, gameKey,
@@ -514,6 +514,7 @@ function drawBoard() {
     enemyReach: reachView(u),
     strikers: strikeView(u),
     restSpot: mine ? restView(u) : null,
+    coverSpot: mine ? coverView(u) : null,
     aimZones: busy() ? null : aimView(u, mine),
     siegeSpots: siegeView(),
     pins: pinsOf(shown, 0),
@@ -571,6 +572,18 @@ function restLine(u) {
   return text ? `<p class="heal">${text}</p>` : '';
 }
 
+// The wood or hill in reach where an exposed own unit would take the lightest blows next turn (null = none).
+function coverView(u) {
+  if (u.owner !== 0 || u.owner !== state.current || busy()) return null;
+  return coverSpot(state, u, visibleTiles(state, 0), exploredTiles(state, 0));
+}
+
+// Unit panel line: the cover spot of an exposed own unit.
+function coverLine(u) {
+  const text = coverText(coverView(u));
+  return text ? `<p class="cover">${text} (marked tile)</p>` : '';
+}
+
 // Move tooltip / touch confirmation line for a wounded unit: healing (an own city) or frost on the target tile.
 function healMoveText(u, q, r) {
   const h = healAt(state, u, q, r);
@@ -603,7 +616,7 @@ function updateHud() {
     html += `<h3>${u.name ? `<span class="hero">${esc(u.name)}</span> ` : ''}${t.name} <span class="tag" style="background:${PLAYERS[u.owner].color}">${PLAYERS[u.owner].name}</span></h3>
       <p>HP ${u.hp}/${t.hp} · Attack ${fmt(t.atk * rankMult(u) * perkAttackMult(u))} · Defense ${fmt(t.def * rankMult(u))} · Range ${t.range}</p>
       <p>Move ${fmt(u.movesLeft)}/${unitMove(state, u)}${u.fortified ? '' : u.hasAttacked ? (u.movesLeft > 0 ? ' · already attacked' : ' · done for this turn') : ''}${chargeReady(state, u) ? ` · <span class="charge">charge ready (+${Math.round(CHARGE.atkBonus * 100)} %)</span>` : ''}</p>
-      <p>${rankLine(u)}</p>${perkText(u) ? `<p class="perks">Perks: ${perkText(u)}</p>` : ''}${inspireLine(u)}${screenLine(u)}${bountyLine(u)}${outlookLine(u)}${reachLine(u)}${strikeLine(u)}${healLine(u)}${restLine(u)}${frostLine(u)}${t.desc ? `<p class="hint">${t.desc}</p>` : ''}`;
+      <p>${rankLine(u)}</p>${perkText(u) ? `<p class="perks">Perks: ${perkText(u)}</p>` : ''}${inspireLine(u)}${screenLine(u)}${bountyLine(u)}${outlookLine(u)}${reachLine(u)}${strikeLine(u)}${healLine(u)}${restLine(u)}${coverLine(u)}${frostLine(u)}${t.desc ? `<p class="hint">${t.desc}</p>` : ''}`;
     if (u.owner === 0 && !busy() && state.current === 0 && perkChoices(u)) html += perkPanel(u);
     if (onPatrol(u) && u.owner === 0) {
       html += '<p class="order">🔁 On patrol – walks between its two posts each turn until an enemy shows up</p>';
