@@ -1,6 +1,6 @@
 // Canvas rendering. No game logic, only drawing the state.
 import { hexToPixel, hexCorners, pixelToHex, key, neighbors, DIRS } from './hex.js';
-import { TERRAIN, UNIT_TYPES, PLAYERS, NEUTRAL_COLOR, RANKS, GROWTH, OUTLOOK, EXPOSURE, MINIMAP, PINS } from './rules.js';
+import { TERRAIN, UNIT_TYPES, PLAYERS, NEUTRAL_COLOR, RANKS, GROWTH, OUTLOOK, EXPOSURE, VANTAGE, MINIMAP, PINS } from './rules.js';
 import { territoryMap, ruinBelieved, isPillaged, citySize, cityUnrest, focusOf, seasonAt, cityEncircled, cityViews } from './game.js';
 
 export const HEX_SIZE = 32;
@@ -105,6 +105,7 @@ function hexPath(ctx, cx, cy, size) {
 //          exposure: { q, r, kind, count } badge at the end of a move (see EXPOSURE),
 //          alarms: [{ q, r }] own beacons that see an enemy (red dashed outline and a "!" by the fire),
 //          siegeSpots: [{ q, r }] the best gate tiles to encircle a selected enemy city (steel outline + chain link),
+//          vantage: [{ q, r, kind }] reachable tiles with an ambush or high-ground strike (badge bottom-left, see VANTAGE),
 //          restSpot: { q, r } the best tile in reach for a wounded selected unit to heal (green outline + cross),
 //          outlook: Map(unitId -> 'kill'|'win'|'even'|'lose'|'die') expected result of attacking that target,
 //          flankers: Set(unitId) of own units flanking the hovered target (marked with a small ⚔ badge),
@@ -185,6 +186,7 @@ export function render(ctx, state, view = {}) {
 
   if (view.orders) drawOrders(ctx, view.orders);
   if (view.path && view.path.length > 1) drawPath(ctx, view.path, view.pathTurns, view.pathFaint);
+  for (const v of view.vantage || []) drawVantageBadge(ctx, v);
   if (view.exposure) drawExposureBadge(ctx, view.exposure);
   if (view.restSpot) drawRestSpot(ctx, view.restSpot);
   for (const t of view.siegeSpots || []) drawGateSpot(ctx, t);
@@ -1098,6 +1100,44 @@ function drawGhostRange(ctx, range) {
     ctx.lineWidth = 2.5;
     ctx.stroke();
     ctx.setLineDash([]);
+  }
+  ctx.restore();
+}
+
+// Vantage point: a small disc at the bottom-left of the tile in the kind's colour with a drawn glyph – a fir tree
+// for an ambush from the woods, two hill tops for high ground (shapes only, no font needed).
+function drawVantageBadge(ctx, { q, r, kind }) {
+  const info = VANTAGE.kinds[kind];
+  if (!info) return;
+  const c = tileCenter(q, r);
+  const bx = c.x - HEX_SIZE * 0.48;
+  const by = c.y + HEX_SIZE * 0.42;
+  const rad = HEX_SIZE * 0.2;
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(bx, by, rad, 0, Math.PI * 2);
+  ctx.fillStyle = info.color;
+  ctx.fill();
+  ctx.strokeStyle = '#1a1a1a';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  if (kind === 'ambush') {
+    ctx.moveTo(bx, by - rad * 0.7);
+    ctx.lineTo(bx + rad * 0.5, by + rad * 0.35);
+    ctx.lineTo(bx - rad * 0.5, by + rad * 0.35);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillRect(bx - rad * 0.1, by + rad * 0.3, rad * 0.2, rad * 0.35);
+  } else {
+    ctx.moveTo(bx - rad * 0.7, by + rad * 0.45);
+    ctx.lineTo(bx - rad * 0.25, by - rad * 0.45);
+    ctx.lineTo(bx + rad * 0.05, by + rad * 0.05);
+    ctx.lineTo(bx + rad * 0.3, by - rad * 0.25);
+    ctx.lineTo(bx + rad * 0.7, by + rad * 0.45);
+    ctx.closePath();
+    ctx.fill();
   }
   ctx.restore();
 }

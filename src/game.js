@@ -2,7 +2,7 @@
 import { key, neighbors, distance, DIRS } from './hex.js';
 import { generateMap, hasRiverEdge } from './map.js';
 import {
-  TERRAIN, UNIT_TYPES, PLAYERS, ECONOMY, VISION, DIFFICULTY, BUILDINGS, BUILDING_EFFECTS, RANKS, XP, ROAD_COST, RIVER, FLANK, HIGH_GROUND, AMBUSH, TANGLE, CHARGE, SKIRMISH, PURSUIT, INSPIRE,
+  TERRAIN, UNIT_TYPES, PLAYERS, ECONOMY, VISION, DIFFICULTY, BUILDINGS, BUILDING_EFFECTS, RANKS, XP, ROAD_COST, RIVER, FLANK, HIGH_GROUND, AMBUSH, TANGLE, VANTAGE, CHARGE, SKIRMISH, PURSUIT, INSPIRE,
   FACTIONS, NO_FACTION, MAP_SIZES, HAPPENINGS, FORTIFY, TERRITORY, RESOURCES,
   UPGRADES, UPGRADE, DISBAND, SIGHTINGS, RUINS, EXPLORE, PATROL, FOLLOW, HEAL_TRIP, PILLAGE, SACK, BOUNTY, REPAIR, ROADWORK, TIMBER, PLANTING, FARMS, SENTRY, VOLLEY, FORCED_MARCH, ANIM_SPEEDS, HEROES, MILESTONES, ADVISOR, COMBAT, GROWTH, TRADE, UNREST, FOCUS, LEVY, PERKS, SEASONS, LEDGER, OUTLOOK, EXPOSURE, HEAL_FORECAST, REST_SPOT, SIEGE, BREACH, STOCKADE, BEACON, OVERWATCH, COVER, SCREEN, STRIKES, SAVE_SLOTS, TURN_HISTORY, PINS, CITY_LIST, INTEL, HEADING, MAP_KEY, SCORE, RECORDS, MEDALS, CAREER, DAILY, SHARE, CHALLENGE, RIVAL,
 } from './rules.js';
@@ -2044,6 +2044,62 @@ export function ambushBonus(state, attacker, defender) {
   const to = tileAt(state, defender.q, defender.r);
   if (!from || !to || !AMBUSH.from.includes(from.terrain) || !AMBUSH.open.includes(to.terrain)) return 0;
   return cityAt(state, defender.q, defender.r) ? 0 : AMBUSH.atkBonus;
+}
+
+// ---------- vantage points ----------
+// Tiles the unit can reach this turn (not where it stands) from which it could strike a visible enemy with a
+// terrain attack bonus: an ambush (from forest) or high ground (from hills). `visible` is a Set of tile keys the
+// owner sees (null = sees all). Returns [{ q, r, kind: 'ambush' | 'high', bonus, targets: [{ id, damage }] }]
+// with the targets hardest hit first, as the attack preview from that tile counts them (flanks included).
+// Nothing for a unit that can't attack any more or after the game. Changes nothing.
+export function vantagePoints(state, unit, visible = null) {
+  if (!unit || unit.hasAttacked || unit.marched || state.winner !== null) return [];
+  const range = UNIT_TYPES[unit.type].range;
+  const enemies = state.units.filter((e) => e.owner !== unit.owner && (!visible || visible.has(key(e.q, e.r))));
+  if (!enemies.length) return [];
+  const spots = [];
+  for (const k of reachable(state, unit).keys()) {
+    const [q, r] = k.split(',').map(Number);
+    if (q === unit.q && r === unit.r) continue;
+    const near = enemies.filter((e) => distance(e, { q, r }) <= range);
+    if (!near.length) continue;
+    const ghost = { ...unit, q, r, fortified: false };
+    const view = { ...state, units: state.units.map((u) => (u.id === unit.id ? ghost : u)) };
+    let kind = null;
+    let bonus = 0;
+    const targets = [];
+    for (const e of near) {
+      const ambush = ambushBonus(view, ghost, e);
+      const high = highGroundBonus(view, ghost, e);
+      if (!ambush && !high) continue;
+      kind = ambush ? 'ambush' : 'high';
+      bonus = Math.max(bonus, ambush + high);
+      targets.push({ id: e.id, damage: previewAttack(view, ghost, e).damage });
+    }
+    if (!targets.length) continue;
+    targets.sort((a, b) => b.damage - a.damage || a.id - b.id);
+    spots.push({ q, r, kind, bonus, targets });
+  }
+  return spots;
+}
+
+// The vantage point of the unit on a tile (from vantagePoints), or null.
+export function vantageAt(spots, q, r) {
+  return (spots || []).find((s) => s.q === q && s.r === r) || null;
+}
+
+// "🌳 Ambush from the woods: +20 % attack on the Horseman (−6 HP)" – a vantage point as one line
+// ('' without one). Two or more targets: "… on 2 enemies (Horseman −6, Archer −4)".
+export function vantageText(state, spot) {
+  if (!spot) return '';
+  const info = VANTAGE.kinds[spot.kind];
+  const pct = `+${Math.round(spot.bonus * 100)} %`;
+  const name = (t) => { const u = state.units.find((o) => o.id === t.id); return u ? unitTitle(u) : 'enemy'; };
+  const [first] = spot.targets;
+  const what = spot.targets.length === 1
+    ? `${/\(/.test(name(first)) ? '' : 'the '}${name(first)} (−${first.damage} HP)`
+    : `${spot.targets.length} enemies (${spot.targets.map((t) => `${name(t)} −${t.damage}`).join(', ')})`;
+  return `${info.icon} ${info.name}: ${pct} attack on ${what}`;
 }
 
 // Movement points the unit has spent so far this turn.

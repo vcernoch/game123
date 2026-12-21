@@ -188,6 +188,16 @@ export const AMBUSH = { types: ['warrior', 'spearman'], from: ['forest'], open: 
 // terrain's defense bonus (nor a faction's extra for it) – a rider can't turn among the trees. Cover from arrows stays.
 export const TANGLE = { types: ['horseman'], terrain: ['forest'] };
 
+// Vantage points: with an own unit selected, the tiles it can reach this turn from which it could strike a
+// visible enemy with a terrain attack bonus – an ambush from forest or high ground from hills – get a badge.
+// (A tile is never both: ambush needs forest, high ground needs hills.)
+export const VANTAGE = {
+  kinds: {
+    ambush: { icon: '🌳', name: 'Ambush from the woods', color: '#2e7d32' },
+    high:   { icon: '⛰', name: 'High ground', color: '#b07d24' },
+  },
+};
+
 // Cavalry charge: a unit of one of `types` that has spent at least `minMoves` movement points this turn
 // gets +atkBonus attack – unless the defender stands on one of `blockedBy` (no charging into woods).
 // Like flanking it adds to the attack only, not to the counterattack.

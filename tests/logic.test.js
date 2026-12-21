@@ -12184,3 +12184,89 @@ test('tangled: a horseman in forest outside a city gets no terrain defense; othe
   assert.ok(attack(s, me.id, rider.id));
   assert.equal(getUnit(s, rider.id) ? getUnit(s, rider.id).hp : 0, Math.max(0, UNIT_TYPES.horseman.hp - expected));
 });
+
+import { vantagePoints, vantageAt, vantageText } from '../src/game.js';
+import { VANTAGE } from '../src/rules.js';
+
+test('vantage points: reachable forest tiles for an ambush and hills for high ground, with targets, damage and texts', () => {
+  const s = createGame({ seed: 1, fog: false });
+  for (const t of Object.values(s.tiles)) { t.terrain = 'plains'; delete t.rivers; delete t.road; }
+  s.cities = s.cities.filter((c) => distance(c, { q: 5, r: 4 }) > 4);
+  s.current = 0;
+  const center = tileAt(s, 5, 4);
+  const around = neighbors(center.q, center.r);
+  const post = tileAt(s, around[0].q, around[0].r);
+  const start = neighbors(post.q, post.r).find((n) => distance(n, center) === 2);
+  const mk = (id, owner, p, type = 'warrior') => ({ id, type, owner, q: p.q, r: p.r, hp: UNIT_TYPES[type].hp, movesLeft: UNIT_TYPES[type].move, hasAttacked: false, xp: 0 });
+  const foe = mk(901, 1, center);
+  const me = mk(900, 0, start);
+  s.units = [me, foe];
+  assert.deepEqual(vantagePoints(s, me), [], 'open land everywhere: no vantage');
+  // a wood next to the enemy: an ambush spot with the preview damage from there
+  post.terrain = 'forest';
+  const before = JSON.stringify(s);
+  const spots = vantagePoints(s, me);
+  assert.equal(JSON.stringify(s), before, 'changes nothing');
+  assert.equal(spots.length, 1, JSON.stringify(spots));
+  const [spot] = spots;
+  assert.deepEqual({ q: spot.q, r: spot.r, kind: spot.kind }, { q: post.q, r: post.r, kind: 'ambush' });
+  assert.ok(Math.abs(spot.bonus - AMBUSH.atkBonus) < 1e-9);
+  assert.equal(spot.targets.length, 1);
+  assert.equal(spot.targets[0].id, foe.id);
+  assert.equal(vantageAt(spots, post.q, post.r), spot);
+  assert.equal(vantageAt(spots, start.q, start.r), null);
+  assert.equal(vantageAt(null, post.q, post.r), null);
+  assert.equal(vantageText(s, spot), `🌳 Ambush from the woods: +20 % attack on the Warrior (−${spot.targets[0].damage} HP)`);
+  assert.equal(vantageText(s, null), '');
+  // standing on the spot already is no vantage to walk to
+  assert.deepEqual(vantagePoints(s, { ...me, q: post.q, r: post.r }).filter((v) => v.q === post.q && v.r === post.r), []);
+  // the enemy hidden from view, an attack already made, a forced march or the game over: nothing
+  assert.deepEqual(vantagePoints(s, me, new Set()), []);
+  assert.equal(vantagePoints(s, me, new Set([key(foe.q, foe.r)])).length, 1);
+  assert.deepEqual(vantagePoints(s, { ...me, hasAttacked: true }), []);
+  assert.deepEqual(vantagePoints(s, { ...me, marched: true }), []);
+  assert.deepEqual(vantagePoints(s, null), []);
+  s.winner = 0;
+  assert.deepEqual(vantagePoints(s, me), []);
+  s.winner = null;
+  // no ambush on an enemy in the woods or in a town, nor for an archer or a horseman
+  center.terrain = 'forest';
+  assert.deepEqual(vantagePoints(s, me), []);
+  center.terrain = 'plains';
+  s.cities.push({ id: 99, name: 'Testford', q: center.q, r: center.r, owner: 1, capital: false, buildings: [], size: 1, growth: 0 });
+  assert.deepEqual(vantagePoints(s, me), [], 'a town is no open field');
+  s.cities.pop();
+  for (const type of ['archer', 'horseman']) assert.deepEqual(vantagePoints(s, { ...me, type }), [], type);
+  // a hero target is named, two targets are listed hardest hit first
+  foe.name = 'Ivo';
+  assert.match(vantageText(s, vantagePoints(s, me)[0]), /attack on Ivo \(Warrior\) \(−\d+ HP\)$/);
+  delete foe.name;
+  const other = neighbors(post.q, post.r).find((n) => distance(n, center) === 1 && distance(n, start) === 2); // next to both, not on the way
+  const foe2 = mk(902, 1, other, 'archer');
+  s.units.push(foe2);
+  const two = vantageAt(vantagePoints(s, me), post.q, post.r);
+  assert.equal(two.targets.length, 2);
+  assert.ok(two.targets[0].damage >= two.targets[1].damage);
+  assert.match(vantageText(s, two), /^🌳 Ambush from the woods: \+20 % attack on 2 enemies \((Warrior|Archer) −\d+, (Warrior|Archer) −\d+\)$/);
+  s.units.pop();
+  // hills instead: high ground for anyone, also for an archer shooting from two tiles away
+  post.terrain = 'hills';
+  const high = vantageAt(vantagePoints(s, me), post.q, post.r);
+  assert.equal(high.kind, 'high');
+  assert.ok(Math.abs(high.bonus - HIGH_GROUND.atkBonus) < 1e-9);
+  assert.match(vantageText(s, high), /^⛰ High ground: \+20 % attack on the Warrior/);
+  const archer = mk(903, 0, start, 'archer');
+  s.units = [archer, foe];
+  assert.equal(vantageAt(vantagePoints(s, archer), post.q, post.r).kind, 'high');
+  center.terrain = 'hills';
+  assert.equal(vantageAt(vantagePoints(s, archer), post.q, post.r), null, 'no high ground on a unit up there too');
+  center.terrain = 'plains';
+  // the real move and attack deal what the spot promised
+  s.units = [me, foe];
+  post.terrain = 'forest';
+  const promised = vantageAt(vantagePoints(s, me), post.q, post.r).targets[0].damage;
+  assert.ok(moveUnit(s, me.id, post.q, post.r));
+  assert.ok(attack(s, me.id, foe.id));
+  assert.equal(getUnit(s, foe.id) ? getUnit(s, foe.id).hp : 0, Math.max(0, UNIT_TYPES.warrior.hp - promised));
+  assert.ok(VANTAGE.kinds.ambush && VANTAGE.kinds.high);
+});

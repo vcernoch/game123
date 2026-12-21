@@ -9,7 +9,7 @@ import {
   canExplore, setExplore, setPatrol, onPatrol, goHeal, healTrip, healTripOf, healTripText, setFollow, followingId, followersOf, moveFollowers, canPillage, pillageKind, pillage, isPillaged, pillageTurnsLeft, canRepair, repair,
   rallyPath, setRally, clearRally, swapPartners, swapUnits, canBuildRoad, buildRoad, canFell, fellForest, canPlant, plantForest, saplingRoundsLeft, canFarm, buildFarm, farmCities, canStockade, buildStockade, canBeacon, lightBeacon, beaconReveals, beaconSight, beaconAlarms, alarmText, timelineFor, adviseTurn, suggestRecruit, growthText, tradeText, tradeRoute, unrestText, breachText, wallRepairCost, wallRepairProblem, repairWalls, siegeText, siegePlan, siegePlanText, focusOf, focusText, setFocus, levy, levyProblem, setRecruitOrder, clearRecruitOrder, recruitOrderText, enemyTurnReplay,
   perkAttackMult, perkOptions, perkChoices, perkText, learnPerk, seasonInfo, seasonStarted, riverCrossCost, frostBound, frostLoss, harvestGold, winterCamp, campSaves, incomeLedger, lostText, sackRisk,
-  attackOutlook, attackOutlooks, outlookText, moveExposure, exposureText, healForecast, healText, healAt, restSpot, restText,
+  attackOutlook, attackOutlooks, outlookText, moveExposure, exposureText, vantagePoints, vantageAt, vantageText, healForecast, healText, healAt, restSpot, restText,
   canAim, aimProblem, takeAim, aimTiles, aimWarning, minimapInfo, minimapText, minimapTarget, mapKey, mapKeySummary, cityList, cityRowText, cityListText,
   placePin, pinsOf, pinAt, clearPins, carryPins, pinText, pinTipText, pinLabel,
   gameScore, scoreLines, recordEntry, cleanRecords, addRecord, recordText, recordBannerText, gameKey,
@@ -316,6 +316,16 @@ function exposureAt(u, q, r) {
   return moveExposure(state, u, q, r, visibleTiles(state, 0), exploredTiles(state, 0));
 }
 
+// Vantage points of the selected unit as the player sees it (visible enemies only).
+function vantageView(u) {
+  return vantagePoints(state, u, visibleTiles(state, 0));
+}
+
+// "🌳 Ambush from the woods: …" for a move target of the selected unit ('' when the tile is no vantage point).
+function vantageMoveText(u, q, r) {
+  return vantageText(state, vantageAt(vantageView(u), q, r));
+}
+
 // The exposure badge at the end of a move this turn: { q, r, kind, count } or null.
 function exposureView(u, view) {
   if (!view.path || view.pathTurns || view.pathFaint || !hover) return null;
@@ -500,6 +510,7 @@ function drawBoard() {
     ghostRange: busy() ? null : ghostRangeView(),
     ...paths,
     exposure: mine ? exposureView(u, paths) : null,
+    vantage: mine ? vantageView(u) : null,
     enemyReach: reachView(u),
     strikers: strikeView(u),
     restSpot: mine ? restView(u) : null,
@@ -859,7 +870,7 @@ function updateHud() {
       const far = !reachable(state, u).has(key(pending.q, pending.r)) && planRoute(state, u, pending.q, pending.r);
       html += far
         ? `<p class="confirm">Tap the target again to send the unit there (${far.turns} turns).</p>`
-        : `<p class="confirm">${aimMoveText(u, pending.q, pending.r) ? `${aimMoveText(u, pending.q, pending.r)}.<br>` : ''}${exposureText(exposureAt(u, pending.q, pending.r))}.${healMoveText(u, pending.q, pending.r) ? `<br>${healMoveText(u, pending.q, pending.r)}.` : ''}<br>Tap the target again to confirm the move.</p>`;
+        : `<p class="confirm">${aimMoveText(u, pending.q, pending.r) ? `${aimMoveText(u, pending.q, pending.r)}.<br>` : ''}${vantageMoveText(u, pending.q, pending.r) ? `${vantageMoveText(u, pending.q, pending.r)}.<br>` : ''}${exposureText(exposureAt(u, pending.q, pending.r))}.${healMoveText(u, pending.q, pending.r) ? `<br>${healMoveText(u, pending.q, pending.r)}.` : ''}<br>Tap the target again to confirm the move.</p>`;
     }
   }
   if (!html) {
@@ -1646,6 +1657,8 @@ function showTooltip(ev, hex) {
     if (zocTiles(state, sel.owner).has(key(hex.q, hex.r))) lines.push('Enemy zone of control – the move ends here');
     const aim = aimMoveText(sel, hex.q, hex.r);
     if (aim) lines.push(aim);
+    const vantage = vantageMoveText(sel, hex.q, hex.r);
+    if (vantage) lines.push(vantage);
     lines.push(exposureText(exposureAt(sel, hex.q, hex.r)));
     const heal = healMoveText(sel, hex.q, hex.r);
     if (heal) lines.push(heal);

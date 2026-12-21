@@ -2,6 +2,15 @@
 
 Newest entry on top. Format: date – what was done – test status – questions for Vladimír.
 
+## 2026-12-21 – Vantage points (v0.110.0)
+- **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.110.0) is ahead of `main` (v0.37.0) – please merge it.
+- Starting state green (228 logic tests + smoke).
+- Phase 42 (using the terrain), third own improvement. Ambush and high ground only showed up once a unit already stood on the right tile and hovered an enemy, so a player had to work out by hand which wood or hill in reach would give the bonus.
+- `VANTAGE` in `rules.js` (kinds `ambush` / `high` with icon, name, colour). In `game.js`: `vantagePoints(state, unit, visible)` – every tile in `reachable` (not the unit's own) from which a visible enemy within range would get `ambushBonus` or `highGroundBonus`; each spot lists its targets with the preview damage from there (a ghost of the unit on that tile, so flanks count), hardest hit first. Nothing after an attack, a forced march or the game. `vantageAt`, `vantageText` ("🌳 Ambush from the woods: +20 % attack on the Horseman (−6 HP)", heroes by name, several targets listed).
+- UI: a small badge at the bottom-left of each spot (green disc with a drawn fir, ochre disc with two hill tops – shapes, no font), clear of the stop sign and the exposure badge; the move tooltip and the touch move confirmation add the line. Help text updated. No state structure change (`state.version` stays 50), no AI change (the AI already picks attack tiles by the preview).
+- Tests: +1 logic (open land gives nothing, forest spot with exact text and damage, no side effects, own tile excluded, hidden enemy / attacked / forced march / game over, enemy in forest or a town, archers and riders don't ambush, hero name, two targets, hills for a warrior and for an archer from two tiles, nothing when the target is on hills too, the real move + attack deals the promised damage). Smoke test: hovering the wood next to a horseman shows the ambush line (`artifacts/screenshot-vantage.png`).
+- Status: `npm run check` green (229 logic tests + smoke).
+
 ## 2026-12-21 – Tangled riders (v0.109.0)
 - **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.109.0) is ahead of `main` (v0.37.0) – please merge it.
 - Starting state green (227 logic tests + smoke).

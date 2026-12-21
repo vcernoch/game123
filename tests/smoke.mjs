@@ -3318,6 +3318,48 @@ try {
   if (gangSel !== gang.id) throw new Error(`gang-up warning: the hint did not select the unit (${gangSel})`);
   await page.screenshot({ path: 'artifacts/screenshot-gangup.png' });
 
+  // vantage points: a selected warrior two tiles from an enemy in the open sees a badge on the wood next to it,
+  // hovering that tile names the ambush and the damage
+  const van = await page.evaluate(async () => {
+    const g = await import('./src/game.js');
+    const rnd = await import('./src/render.js');
+    window.__game.newGame(31, { fog: false, happenings: false, seasons: false });
+    const st = window.__game.getState();
+    st.units = [];
+    const hexDist = (a, b) => Math.max(Math.abs(a.q - b.q), Math.abs(a.r - b.r), Math.abs(a.q + a.r - b.q - b.r));
+    const tiles = Object.values(st.tiles);
+    const open = (x) => g.isFree(st, x.q, x.r) && !st.cities.some((c) => hexDist(c, x) <= 1) && g.isPassable(st, x.q, x.r) && !x.rivers?.length;
+    for (const foeAt of tiles.filter(open)) {
+      const post = tiles.find((x) => hexDist(x, foeAt) === 1 && open(x));
+      const home = post && tiles.find((x) => hexDist(x, post) === 1 && hexDist(x, foeAt) === 2 && open(x));
+      if (!home) continue;
+      for (const x of tiles.filter((y) => hexDist(y, foeAt) <= 3 && y.terrain !== 'water' && y.terrain !== 'mountain')) x.terrain = 'plains';
+      post.terrain = 'forest';
+      const u = Object.assign(g.spawnUnit(st, 'warrior', 0, home.q, home.r), { movesLeft: 2, hasAttacked: false });
+      g.spawnUnit(st, 'horseman', 1, foeAt.q, foeAt.r);
+      g.drainEvents(st);
+      const spots = g.vantagePoints(st, u);
+      const spot = g.vantageAt(spots, post.q, post.r);
+      if (!spot) { st.units = []; continue; }
+      window.__game.refresh();
+      const rect = document.getElementById('board').getBoundingClientRect();
+      const k = rect.width / rnd.canvasSize(st).w;
+      const at = (t) => { const c = rnd.tileCenter(t.q, t.r); return { x: rect.left + c.x * k, y: rect.top + c.y * k }; };
+      return { unit: at(home), post: at(post), expect: g.vantageText(st, spot), count: spots.length };
+    }
+    return null;
+  });
+  if (!van) throw new Error('vantage: no setup found');
+  await page.mouse.click(van.unit.x, van.unit.y);
+  await page.mouse.move(van.post.x, van.post.y);
+  const vanTip = await page.textContent('#tooltip');
+  if (!van.expect.startsWith('🌳 Ambush from the woods: +20 % attack on the Horseman') || !vanTip.includes(van.expect)) {
+    throw new Error(`vantage: expected ${van.expect}, tooltip says ${vanTip}`);
+  }
+  await page.evaluate(() => { document.getElementById('tooltip').style.visibility = 'hidden'; });
+  await page.screenshot({ path: 'artifacts/screenshot-vantage.png', clip: { x: Math.max(0, van.post.x - 110), y: Math.max(0, van.post.y - 90), width: 220, height: 180 } });
+  await page.evaluate(() => { document.getElementById('tooltip').style.visibility = ''; });
+
   if (errors.length) throw new Error(errors.join('\n'));
   console.log(`SMOKE OK – turn ${turn}, screenshots in artifacts/`);
 } catch (e) {
