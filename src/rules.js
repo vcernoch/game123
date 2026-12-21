@@ -627,6 +627,7 @@ export const ADVISOR = {
     masons:     { icon: '🔨', order: 0.6 },
     finish:     { icon: '⚔', order: 1 },
     together:   { icon: '⚔', order: 1.1 },
+    vantage:    { icon: '🌳', order: 1.2 },
     wounded:    { icon: '✚', order: 2 },
     gangup:     { icon: '☠', order: 2.1 },
     champion:   { icon: '🎖', order: 2.2 },

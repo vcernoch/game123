@@ -2074,13 +2074,34 @@ export function vantagePoints(state, unit, visible = null) {
       if (!ambush && !high) continue;
       kind = ambush ? 'ambush' : 'high';
       bonus = Math.max(bonus, ambush + high);
-      targets.push({ id: e.id, damage: previewAttack(view, ghost, e).damage });
+      const p = previewAttack(view, ghost, e);
+      targets.push({ id: e.id, damage: p.damage, kills: p.kills, dies: p.dies });
     }
     if (!targets.length) continue;
     targets.sort((a, b) => b.damage - a.damage || a.id - b.id);
     spots.push({ q, r, kind, bonus, targets });
   }
   return spots;
+}
+
+// The best vantage point for the advisor among `units` (own units, lowest id first on a tie): a spot whose strike
+// on a target doesn't kill the striker and deals more than the unit could deal that target from where it stands
+// (`here`, 0 when it can't strike it from there). Returns { unit, spot, target, here, gain } or null.
+export function vantageTip(state, units, visible = null) {
+  let best = null;
+  for (const u of units) {
+    if (u.movesLeft <= 0 || u.hasAttacked) continue;
+    for (const spot of vantagePoints(state, u, visible)) {
+      for (const t of spot.targets) {
+        if (t.dies) continue;
+        const e = getUnit(state, t.id);
+        const here = attackTargets(state, u).includes(e) ? previewAttack(state, u, e).damage : 0;
+        const gain = t.damage - here;
+        if (gain > 0 && (!best || gain > best.gain)) best = { unit: u, spot, target: t, here, gain };
+      }
+    }
+  }
+  return best;
 }
 
 // The vantage point of the unit on a tile (from vantagePoints), or null.
@@ -5819,6 +5840,17 @@ export function adviseTurn(state, player) {
     const moving = focus.needed.some((s) => s.moved) ? ' (move first, then strike)' : '';
     add('together', `Strike together: ${who} can destroy the enemy ${what} (${t.hp} HP) this turn${moving}${prize} – select it to see the plan.`,
       t, { targetId: t.id });
+  }
+
+  // a vantage point: a unit that can walk onto a wood or hill and strike a visible enemy from there harder than it
+  // can from where it stands (or at all), without dying to the blow back – the biggest gain first
+  const lookout = vantageTip(state, mine, visible);
+  if (lookout) {
+    const t = getUnit(state, lookout.target.id);
+    const how = lookout.spot.kind === 'ambush' ? 'from the woods in an ambush' : 'from the high ground';
+    const was = lookout.here ? ` instead of −${lookout.here}` : '';
+    add('vantage', `${unitTitle(lookout.unit)} can strike the enemy ${UNIT_TYPES[t.type].name} ${how} (+${Math.round(lookout.spot.bonus * 100)} %, −${lookout.target.damage} HP${was}${lookout.target.kills ? ', destroys it' : ''}) – select it to see the marked tile.`,
+      lookout.unit, { unitId: lookout.unit.id, icon: VANTAGE.kinds[lookout.spot.kind].icon, spot: { q: lookout.spot.q, r: lookout.spot.r } });
   }
 
   // a badly wounded unit that enemies can reach next turn (in an own city it heals anyway)

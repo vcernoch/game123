@@ -2,6 +2,14 @@
 
 Newest entry on top. Format: date – what was done – test status – questions for Vladimír.
 
+## 2026-12-21 – Vantage advisor (v0.110.0, same run)
+- Phase 42, fourth own improvement, in the same run as vantage points (version bumped once per run).
+- First I tried making the AI lie in wait in forest next to enemies in the open (a small position bonus for warriors and spearmen). Over 20 AI-vs-AI games it barely changed how often the AI ambushed (28 → 29–44 ambush strikes out of ~2 800 attacks), and one setting caused a stalemate. So I left it out: the AI already picks ambush spots when it strikes, because it scores attack tiles with the combat preview.
+- Instead, the advisor now points the player at a vantage point. `vantageTip(state, units, visible)` in `game.js` picks the spot and target with the biggest damage gain over a strike from where the unit stands (0 when it can't strike that target from there). Spots where the blow back would kill the striker are skipped. `vantagePoints` targets now also carry `kills` / `dies`. New advisor kind `vantage` (order 1.2, after focus fire): "Warrior can strike the enemy Spearman from the woods in an ambush (+20 %, −5 HP instead of −4) – select it to see the marked tile." The hint's icon is the spot's (🌳 or ⛰), it carries `unitId` and `spot`. Help text updated.
+- Test adjusted (not weakened): the advisor's real-game check required every hint icon to equal its kind's icon; a vantage hint now shows 🌳 or ⛰ depending on its spot, so for that kind the check accepts the `VANTAGE` icons.
+- Tests: +1 logic (no wood no hint, exact text and fields, a gain over a strike from the open tile, no hint when the striker would die, after attacking or without moves, high ground with its icon, hidden enemy, the AI's turn). Smoke test: the advisor row appears in the vantage scenario and its click selects the warrior.
+- Status: `npm run check` green (230 logic tests + smoke).
+
 ## 2026-12-21 – Vantage points (v0.110.0)
 - **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.110.0) is ahead of `main` (v0.37.0) – please merge it.
 - Starting state green (228 logic tests + smoke).

@@ -3345,12 +3345,30 @@ try {
       const rect = document.getElementById('board').getBoundingClientRect();
       const k = rect.width / rnd.canvasSize(st).w;
       const at = (t) => { const c = rnd.tileCenter(t.q, t.r); return { x: rect.left + c.x * k, y: rect.top + c.y * k }; };
-      return { unit: at(home), post: at(post), expect: g.vantageText(st, spot), count: spots.length };
+      return { unit: at(home), post: at(post), postQ: post.q, postR: post.r, expect: g.vantageText(st, spot), count: spots.length };
     }
     return null;
   });
   if (!van) throw new Error('vantage: no setup found');
-  await page.mouse.click(van.unit.x, van.unit.y);
+  // the advisor points at the ambush and a click selects the warrior
+  const vanTipRow = await page.evaluate(() => {
+    const panel = document.getElementById('advisor-panel');
+    if (!panel.open) panel.open = true;
+    window.__game.refresh();
+    return document.querySelector('#advisor .tip-row.vantage')?.textContent || '';
+  });
+  if (!vanTipRow.includes('from the woods in an ambush')) throw new Error(`vantage advisor: ${vanTipRow}`);
+  await page.click('#advisor .tip-row.vantage');
+  const vanSel = await page.evaluate(() => window.__game.selectedId());
+  if (!vanSel) throw new Error('vantage advisor: the hint selected nothing');
+  await page.evaluate(() => window.scrollTo(0, 0));
+  van.post = await page.evaluate(async ({ q, r }) => {
+    const rnd = await import('./src/render.js');
+    const rect = document.getElementById('board').getBoundingClientRect();
+    const k = rect.width / rnd.canvasSize(window.__game.getState()).w;
+    const c = rnd.tileCenter(q, r);
+    return { x: rect.left + c.x * k, y: rect.top + c.y * k };
+  }, { q: van.postQ, r: van.postR });
   await page.mouse.move(van.post.x, van.post.y);
   const vanTip = await page.textContent('#tooltip');
   if (!van.expect.startsWith('🌳 Ambush from the woods: +20 % attack on the Horseman') || !vanTip.includes(van.expect)) {

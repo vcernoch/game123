@@ -4200,7 +4200,9 @@ test('advisor: limit, other turn, game over, no side effects and real games', ()
       const vis = visibleTiles(g, p);
       for (const t of adviseTurn(g, p)) {
         hints++;
-        assert.ok(ADVISOR.kinds[t.kind] && t.icon === ADVISOR.kinds[t.kind].icon && t.text.length > 10);
+        // a vantage hint shows its spot's icon (🌳 ambush or ⛰ high ground), every other kind the advisor's own
+        const icons = t.kind === 'vantage' ? Object.values(VANTAGE.kinds).map((v) => v.icon) : [ADVISOR.kinds[t.kind]?.icon];
+        assert.ok(ADVISOR.kinds[t.kind] && icons.includes(t.icon) && t.text.length > 10, JSON.stringify(t));
         assert.ok(tileAt(g, t.q, t.r));
         if (t.unitId) assert.equal(getUnit(g, t.unitId).owner, p);
         if (t.cityId) assert.ok(g.cities.some((c) => c.id === t.cityId));
@@ -12269,4 +12271,60 @@ test('vantage points: reachable forest tiles for an ambush and hills for high gr
   assert.ok(attack(s, me.id, foe.id));
   assert.equal(getUnit(s, foe.id) ? getUnit(s, foe.id).hp : 0, Math.max(0, UNIT_TYPES.warrior.hp - promised));
   assert.ok(VANTAGE.kinds.ambush && VANTAGE.kinds.high);
+});
+
+import { vantageTip } from '../src/game.js';
+
+test('vantage advisor: a unit that strikes harder from a wood or hill in reach is pointed there, not when it would die or gain nothing', () => {
+  const s = createGame({ seed: 1, fog: false, happenings: false, seasons: false });
+  for (const t of Object.values(s.tiles)) { t.terrain = 'plains'; delete t.rivers; delete t.road; }
+  s.cities = s.cities.filter((c) => distance(c, { q: 5, r: 4 }) > 4);
+  s.current = 0;
+  s.gold = [0, 0];
+  const center = tileAt(s, 5, 4);
+  const post = tileAt(s, neighbors(center.q, center.r)[0].q, neighbors(center.q, center.r)[0].r);
+  const start = neighbors(post.q, post.r).find((n) => distance(n, center) === 2);
+  const mk = (id, owner, p, type = 'warrior') => ({ id, type, owner, q: p.q, r: p.r, hp: UNIT_TYPES[type].hp, movesLeft: UNIT_TYPES[type].move, hasAttacked: false, xp: 0 });
+  const foe = mk(901, 1, center, 'spearman');
+  const me = mk(900, 0, start);
+  s.units = [me, foe];
+  assert.equal(vantageTip(s, [me]), null, 'no wood: no hint');
+  assert.ok(!adviseTurn(s, 0).some((t) => t.kind === 'vantage'));
+  post.terrain = 'forest';
+  const tip = vantageTip(s, [me]);
+  assert.equal(tip.unit, me);
+  assert.deepEqual({ q: tip.spot.q, r: tip.spot.r }, { q: post.q, r: post.r });
+  assert.equal(tip.target.id, foe.id);
+  assert.equal(tip.here, 0, 'out of reach from where it stands');
+  assert.equal(tip.gain, tip.target.damage);
+  const hint = adviseTurn(s, 0).find((t) => t.kind === 'vantage');
+  assert.ok(hint, JSON.stringify(adviseTurn(s, 0)));
+  assert.equal(hint.text, `Warrior can strike the enemy Spearman from the woods in an ambush (+20 %, −${tip.target.damage} HP) – select it to see the marked tile.`);
+  assert.equal(hint.icon, '🌳');
+  assert.equal(hint.unitId, me.id);
+  assert.deepEqual(hint.spot, { q: post.q, r: post.r });
+  // standing next to the target already in the open: the ambush still adds damage, the hint says by how much
+  const side = neighbors(center.q, center.r).find((n) => distance(n, post) === 1);
+  assert.ok(side, 'a tile next to the target and the wood');
+  me.q = side.q; me.r = side.r;
+  const near = vantageTip(s, [me]);
+  assert.ok(near.here > 0 && near.target.damage > near.here, JSON.stringify(near));
+  assert.match(adviseTurn(s, 0).find((x) => x.kind === 'vantage').text, new RegExp(`−${near.target.damage} HP instead of −${near.here}\\)`));
+  me.q = start.q; me.r = start.r;
+  // the striker would die to the blow back: no hint
+  me.hp = 1;
+  assert.equal(vantageTip(s, [me]), null);
+  me.hp = UNIT_TYPES.warrior.hp;
+  // already attacked or no moves left: no hint
+  assert.equal(vantageTip(s, [{ ...me, hasAttacked: true }]), null);
+  assert.equal(vantageTip(s, [{ ...me, movesLeft: 0 }]), null);
+  // hills: high ground, with its own icon
+  post.terrain = 'hills';
+  const hill = adviseTurn(s, 0).find((t) => t.kind === 'vantage');
+  assert.match(hill.text, /from the high ground \(\+20 %/);
+  assert.equal(hill.icon, '⛰');
+  // with fog, an enemy out of sight gives nothing; the AI's turn gives nothing
+  assert.equal(vantageTip(s, [me], new Set()), null);
+  s.current = 1;
+  assert.deepEqual(adviseTurn(s, 0), []);
 });
