@@ -2,7 +2,7 @@
 import { key, neighbors, distance, DIRS } from './hex.js';
 import { generateMap, hasRiverEdge } from './map.js';
 import {
-  TERRAIN, UNIT_TYPES, PLAYERS, ECONOMY, VISION, DIFFICULTY, BUILDINGS, BUILDING_EFFECTS, RANKS, XP, ROAD_COST, RIVER, FLANK, HIGH_GROUND, AMBUSH, TANGLE, VANTAGE, CHARGE, SKIRMISH, PURSUIT, INSPIRE,
+  TERRAIN, UNIT_TYPES, PLAYERS, ECONOMY, VISION, DIFFICULTY, BUILDINGS, BUILDING_EFFECTS, RANKS, XP, ROAD_COST, RIVER, FLANK, HIGH_GROUND, HILLTOP, AMBUSH, TANGLE, VANTAGE, CHARGE, SKIRMISH, PURSUIT, INSPIRE,
   COVER_SPOT, FACTIONS, NO_FACTION, MAP_SIZES, HAPPENINGS, FORTIFY, TERRITORY, RESOURCES,
   UPGRADES, UPGRADE, DISBAND, SIGHTINGS, RUINS, EXPLORE, PATROL, FOLLOW, HEAL_TRIP, PILLAGE, SACK, BOUNTY, REPAIR, ROADWORK, TIMBER, PLANTING, FARMS, SENTRY, VOLLEY, FORCED_MARCH, ANIM_SPEEDS, HEROES, MILESTONES, ADVISOR, COMBAT, GROWTH, TRADE, UNREST, FOCUS, LEVY, PERKS, SEASONS, LEDGER, OUTLOOK, EXPOSURE, HEAL_FORECAST, REST_SPOT, SIEGE, BREACH, STOCKADE, BEACON, OVERWATCH, COVER, SCREEN, STRIKES, SAVE_SLOTS, TURN_HISTORY, PINS, CITY_LIST, INTEL, HEADING, MAP_KEY, SCORE, RECORDS, MEDALS, CAREER, DAILY, SHARE, CHALLENGE, RIVAL,
 } from './rules.js';
@@ -755,6 +755,7 @@ export function mapKeyText(state, viewer, id) {
     if (COVER.terrain.includes(id)) parts.push(`+${keyPct(COVER.defBonus)} more against archers and catapults`);
     if (CHARGE.blockedBy.includes(id)) parts.push('no cavalry charge into it');
     if (HIGH_GROUND.terrain.includes(id)) parts.push(`+${keyPct(HIGH_GROUND.atkBonus)} attack on units below`);
+    if (HILLTOP.terrain.includes(id)) parts.push(`archers and catapults here shoot ${plural(HILLTOP.bonus, 'tile')} farther`);
     if (AMBUSH.from.includes(id)) parts.push(`warriors and spearmen ambush from it: +${keyPct(AMBUSH.atkBonus)} attack on units in the open`);
     if (TANGLE.terrain.includes(id)) parts.push('horsemen get no defense from it outside a city');
     return parts.join(' · ');
@@ -2029,6 +2030,20 @@ export function highGroundBonus(state, attacker, defender) {
   return high(attacker) && !high(defender) ? HIGH_GROUND.atkBonus : 0;
 }
 
+// Attack range of `unit` standing at `at` (default: where it stands): its type's range, +HILLTOP.bonus for a
+// shooter (base range >= HILLTOP.minRange) on hills. `unit` may be unit-like ({ type }).
+export function rangeAt(state, unit, at = unit) {
+  const base = UNIT_TYPES[unit.type].range;
+  return base + (hilltopAt(state, unit, at) ? HILLTOP.bonus : 0);
+}
+
+// Does `unit` (by type) shoot farther from `at` (default: where it stands) thanks to the hilltop?
+export function hilltopAt(state, unit, at = unit) {
+  if (!unit || !UNIT_TYPES[unit.type] || UNIT_TYPES[unit.type].range < HILLTOP.minRange || !at) return false;
+  const t = tileAt(state, at.q, at.r);
+  return !!t && HILLTOP.terrain.includes(t.terrain);
+}
+
 // Tangled: is the unit (by type) on a tile whose terrain gives it no defense – a horseman in forest, not in a city?
 // `tile` defaults to where the unit stands; a unit-like { type, owner } works for asking about another tile.
 export function tangledIn(state, unit, tile) {
@@ -2054,13 +2069,13 @@ export function ambushBonus(state, attacker, defender) {
 // Nothing for a unit that can't attack any more or after the game. Changes nothing.
 export function vantagePoints(state, unit, visible = null) {
   if (!unit || unit.hasAttacked || unit.marched || state.winner !== null) return [];
-  const range = UNIT_TYPES[unit.type].range;
   const enemies = state.units.filter((e) => e.owner !== unit.owner && (!visible || visible.has(key(e.q, e.r))));
   if (!enemies.length) return [];
   const spots = [];
   for (const k of reachable(state, unit).keys()) {
     const [q, r] = k.split(',').map(Number);
     if (q === unit.q && r === unit.r) continue;
+    const range = rangeAt(state, unit, { q, r });
     const near = enemies.filter((e) => distance(e, { q, r }) <= range);
     if (!near.length) continue;
     const ghost = { ...unit, q, r, fortified: false };
@@ -2202,10 +2217,10 @@ export function zocTiles(state, player) {
 function strikeReach(state, e, know) {
   const ghost = { ...e, movesLeft: unitMove(state, e) };
   const spots = [key(e.q, e.r), ...searchMoves(state, ghost).result.keys()];
-  const range = UNIT_TYPES[e.type].range;
   const hit = new Set();
   for (const k of spots) {
     const [q, r] = k.split(',').map(Number);
+    const range = rangeAt(state, e, { q, r });
     for (let dq = -range; dq <= range; dq++) {
       for (let dr = Math.max(-range, -dq - range); dr <= Math.min(range, -dq + range); dr++) {
         if (know.knows(q + dq, r + dr) && isPassable(state, q + dq, r + dr)) hit.add(key(q + dq, r + dr));
@@ -3062,7 +3077,7 @@ export function fortify(state, unitId) {
 
 export function attackTargets(state, unit) {
   if (unit.hasAttacked || unit.marched) return [];
-  const range = UNIT_TYPES[unit.type].range;
+  const range = rangeAt(state, unit);
   return state.units.filter((u) => u.owner !== unit.owner && distance(unit, u) <= range);
 }
 
@@ -3447,7 +3462,8 @@ export function unitSummary(state, unit) {
     attack: Math.round(t.atk * rankMult(unit) * perkAttackMult(unit) * 10) / 10,
     defense: Math.round(def * 10) / 10,
     baseDefense: t.def,
-    range: t.range,
+    range: rangeAt(state, unit),
+    hilltop: hilltopAt(state, unit),
     move: unitMove(state, unit),
     rank: RANKS[rankOf(unit)].name,
     xp: unit.xp || 0,
@@ -3575,7 +3591,7 @@ export function previewAttack(state, attacker, defender) {
   let cAtk = 0;
   let cDef = 0;
   const dist = distance(attacker, defender);
-  if (defenderHp > 0 && UNIT_TYPES[defender.type].range >= dist) {
+  if (defenderHp > 0 && rangeAt(state, defender) >= dist) {
     cAtk = attackPower(state, defender, attacker) * (defenderHp / UNIT_TYPES[defender.type].hp);
     cDef = defenseValue(state, attacker, defender);
     counter = Math.max(1, Math.round((COMBAT.counter * cAtk) / cDef));
@@ -3595,7 +3611,10 @@ export function previewAttack(state, attacker, defender) {
   const screen = screenBonus(state, defender, attacker);
   const counterScreen = counter ? screenBonus(state, attacker, defender) : 0;
   // atk/def (and the counter's) are the raw strengths behind the damages, for combatBreakdown and its test
-  return { damage, counter, kills, dies, flank, high, charge, sortie, ambush, tangled, inspired, bounty, bountyLost, breach, stockade, cover, counterCover, screen, counterScreen, atk, def, counterAtk: cAtk, counterDef: cDef };
+  // hilltop = the shot only reaches thanks to the attacker's hilltop; counterHilltop = the same for the shot back
+  const hilltop = dist > UNIT_TYPES[attacker.type].range && hilltopAt(state, attacker);
+  const counterHilltop = !!counter && dist > UNIT_TYPES[defender.type].range;
+  return { damage, counter, kills, dies, flank, high, hilltop, counterHilltop, charge, sortie, ambush, tangled, inspired, bounty, bountyLost, breach, stockade, cover, counterCover, screen, counterScreen, atk, def, counterAtk: cAtk, counterDef: cDef };
 }
 
 // ---------- combat breakdown ----------
@@ -3947,13 +3966,12 @@ export function strikePlan(state, target, player, visible = null, exclude = null
   const options = [];
   for (const u of state.units) {
     if (u.owner !== player || u.hp <= 0 || u.hasAttacked || u.marched || (exclude && exclude.has(u.id))) continue;
-    const range = UNIT_TYPES[u.type].range;
     const spots = [[key(u.q, u.r), 0], ...searchMoves(state, u).result];
     const list = [];
     for (const [k, cost] of spots) {
       const [q, r] = k.split(',').map(Number);
       const dist = distance({ q, r }, target);
-      if (dist < 1 || dist > range) continue;
+      if (dist < 1 || dist > rangeAt(state, u, { q, r })) continue;
       const moved = q !== u.q || r !== u.r;
       const city = moved && cityAt(state, q, r);
       if (city && city.owner !== player) continue; // walking in would take the city, not strike
@@ -4704,7 +4722,7 @@ export function takeAim(state, unitId) {
 export function aimTiles(state, archer) {
   const out = new Set();
   if (!archer || !archer.overwatch) return out;
-  const range = UNIT_TYPES[archer.type].range;
+  const range = rangeAt(state, archer);
   for (const t of Object.values(state.tiles)) {
     const d = distance(t, archer);
     if (d > 0 && d <= range && TERRAIN[t.terrain].passable) out.add(key(t.q, t.r));
@@ -4728,7 +4746,7 @@ export function aimShots(state, unit, path, visible = null) {
   let hp = unit.hp;
   for (const step of path.slice(1)) {
     for (const a of archers) {
-      if (fired.has(a.id) || distance(a, step) > UNIT_TYPES[a.type].range) continue;
+      if (fired.has(a.id) || distance(a, step) > rangeAt(state, a)) continue;
       if (hp <= OVERWATCH.minHp) return shots;
       const target = { ...unit, q: step.q, r: step.r, hp };
       delete target.fortified;
@@ -6046,7 +6064,7 @@ export function adviseTurn(state, player) {
   const aimer = aimPost(state, mine.filter((u) => u !== hurt && u !== champ), enemies);
   if (aimer) {
     const n = aimer.foes.length;
-    const range = UNIT_TYPES[aimer.unit.type].range;
+    const range = rangeAt(state, aimer.unit);
     add('aim', `${unitTitle(aimer.unit)} has nothing to shoot, but ${n === 1 ? `an enemy ${UNIT_TYPES[aimer.foes[0].type].name}` : `${n} enemies`}`
       + ` could walk within ${range} tiles of it next turn – take aim, and the first to come takes a shot without striking back.`,
     aimer.unit, { unitId: aimer.unit.id });
@@ -6280,7 +6298,7 @@ export function focusTarget(state, player, enemies, visible = null, skip = new S
   for (const e of enemies) {
     if (skip.has(e.id)) continue;
     // a road step costs ROAD_COST, so no unit gets farther than movesLeft / ROAD_COST tiles
-    const near = ready.filter((u) => distance(u, e) <= Math.ceil(u.movesLeft / ROAD_COST) + UNIT_TYPES[u.type].range);
+    const near = ready.filter((u) => distance(u, e) <= Math.ceil(u.movesLeft / ROAD_COST) + UNIT_TYPES[u.type].range + HILLTOP.bonus);
     if (near.length < 2) continue;
     const plan = strikePlan(state, e, player, visible, exclude);
     if (!plan || !plan.enough) continue;
@@ -6310,7 +6328,7 @@ export function aimPost(state, units, enemies) {
   };
   for (const u of units) {
     if (!canAim(state, u) || u.goto || u.explore) continue;
-    const range = UNIT_TYPES[u.type].range;
+    const range = rangeAt(state, u);
     const near = enemies.filter((e) => distance(e, u) <= ADVISOR.aimRadius);
     if (!near.length || near.some((e) => distance(e, u) <= range)) continue;
     const foes = near.filter((e) => movesOf(e).some(([q, r]) => distance({ q, r }, u) <= range)).sort((a, b) => a.id - b.id);

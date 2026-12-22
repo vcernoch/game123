@@ -179,6 +179,10 @@ export const FLANK = { perUnit: 0.1, max: 3 };
 // terrain) gets +atkBonus attack. Like flanking it adds to the attack only, not to the counterattack.
 export const HIGH_GROUND = { atkBonus: 0.2, terrain: ['hills'] };
 
+// Hilltop range: a unit whose base range is at least `minRange` (archers, catapults) standing on one of `terrain`
+// shoots `bonus` tile(s) farther – when it attacks, strikes back, takes aim and in every threat count.
+export const HILLTOP = { terrain: ['hills'], bonus: 1, minRange: 2 };
+
 // Ambush from the woods: a foot soldier of one of `types` standing on one of `from` that attacks an adjacent
 // defender standing in the open (one of `open`, not in a city) gets +atkBonus attack – infantry bursting out
 // of the trees. Like flanking it adds to the attack only, not to the counterattack.

@@ -6439,8 +6439,9 @@ test('planting: who can\'t, and the AI replants only with gold to spare and no e
   let grown = 0;
   // (seed 10 ran into a long stalemate before farms – the AI mostly plants in long wars; 16 was such a game
   // until the AI's healing retreat changed its course, now 13 is; seed 12 grew a forest until the AI's stockade
-  // raids changed its course, then 22 did until the AI's beacons changed its course, now 20 does)
-  for (const seed of [7, 13, 20]) {
+  // raids changed its course, then 22 did until the AI's beacons changed its course, then 20 did until hilltop range
+  // changed its course, now 18 does)
+  for (const seed of [7, 13, 18]) {
     const g = createGame({ seed });
     for (let i = 0; i < 120 && g.winner === null; i++) {
       runAITurn(g);
@@ -9492,7 +9493,7 @@ test('strike planner: own units that can still attack a visible enemy this turn,
         for (const st of plan.strikes) {
           const u = getUnit(game, st.id);
           assert.ok(u.owner === 0 && !u.hasAttacked && !u.marched);
-          assert.ok(distance(st, e) <= UNIT_TYPES[u.type].range);
+          assert.ok(distance(st, e) <= rangeAt(game, u, st));
           if (st.moved) assert.ok(reachable(game, u).has(key(st.q, st.r)), 'reachable');
           assert.ok(!tiles.has(key(st.q, st.r)), 'distinct tiles');
           tiles.add(key(st.q, st.r));
@@ -10346,7 +10347,7 @@ test('map key: every kind of sign on known land, its meaning by the rules in for
   // exact meanings from the rules
   assert.equal(byId.plains.text, 'costs 1 move to enter');
   assert.equal(mapKeyText(s, 0, 'forest'), 'costs 2 moves to enter · defense +25 % · +25 % more against archers and catapults · no cavalry charge into it · warriors and spearmen ambush from it: +20 % attack on units in the open · horsemen get no defense from it outside a city');
-  assert.equal(mapKeyText(s, 0, 'hills'), 'costs 2 moves to enter · defense +50 % · +20 % attack on units below');
+  assert.equal(mapKeyText(s, 0, 'hills'), 'costs 2 moves to enter · defense +50 % · +20 % attack on units below · archers and catapults here shoot 1 tile farther');
   assert.equal(mapKeyText(s, 0, 'mountain'), 'impassable');
   assert.equal(mapKeyText(s, 0, 'river'), 'crossing costs +1 move · defense +25 % against melee across it · frozen in winter');
   assert.equal(mapKeyText(s, 0, 'stockade'), 'units of whoever holds the land defend +25 % and are safe from charges');
@@ -12405,4 +12406,106 @@ test('take cover: an exposed unit is pointed at the wood or hill in reach where 
   // the advice holds: after the move the exposure is what was promised
   moveUnit(s, me.id, near.q, near.r);
   assert.equal(exposureOf(s, getUnit(s, me.id), near.q, near.r).damage, spot.damage);
+});
+
+import {
+  rangeAt, hilltopAt, attackTargets as hillTargets, threatTiles as hillThreats, aimTiles as hillAimTiles,
+  strikePlan as hillPlan, unitSummary as hillSummary, previewAttack as hillPreview, attack as hillAttack,
+} from '../src/game.js';
+import { planStrike as hillPlanStrike } from '../src/ai.js';
+import { HILLTOP } from '../src/rules.js';
+
+test('hilltop range: archers and catapults on hills shoot 1 tile farther – attack, counter, aim, threat, planner, AI, texts', () => {
+  const s = createGame({ seed: 1, fog: false });
+  for (const t of Object.values(s.tiles)) { t.terrain = 'plains'; delete t.rivers; delete t.road; delete t.stockade; }
+  s.cities = s.cities.filter((c) => distance(c, { q: 5, r: 4 }) > 4);
+  const mk = (id, owner, q, r, type) => ({ id, type, owner, q, r, hp: UNIT_TYPES[type].hp, movesLeft: UNIT_TYPES[type].move, hasAttacked: false, xp: 0 });
+  const archer = mk(900, 0, 5, 4, 'archer');
+  const foe = mk(901, 1, 8, 4, 'warrior'); // 3 tiles east
+  s.units = [archer, foe];
+  s.current = 0;
+  assert.equal(distance(archer, foe), 3);
+  assert.equal(rangeAt(s, archer), UNIT_TYPES.archer.range);
+  assert.equal(hilltopAt(s, archer), false);
+  assert.deepEqual(hillTargets(s, archer), [], 'out of range on the plain');
+  tileAt(s, 5, 4).terrain = 'hills';
+  assert.equal(rangeAt(s, archer), UNIT_TYPES.archer.range + HILLTOP.bonus);
+  assert.equal(hilltopAt(s, archer), true);
+  assert.deepEqual(hillTargets(s, archer).map((u) => u.id), [foe.id], 'reaches 3 tiles from the hill');
+  // melee units and scouts never get it; a catapult does; a unit-like at another tile can be asked
+  for (const type of ['warrior', 'spearman', 'horseman', 'scout']) assert.equal(rangeAt(s, { type, q: 5, r: 4 }), UNIT_TYPES[type].range, type);
+  assert.equal(rangeAt(s, { type: 'catapult', q: 5, r: 4 }), UNIT_TYPES.catapult.range + 1);
+  assert.equal(rangeAt(s, archer, { q: 6, r: 4 }), UNIT_TYPES.archer.range, 'asked about a plain tile');
+  // preview flags the hilltop shot; no counter from a warrior 3 tiles away
+  const p = hillPreview(s, archer, foe);
+  assert.equal(p.hilltop, true);
+  assert.equal(p.counter, 0);
+  assert.equal(p.counterHilltop, false);
+  assert.equal(hillPreview(s, archer, { ...foe, q: 7, r: 4 }).hilltop, false, 'within the base range it is a normal shot');
+  // an enemy archer on a hill strikes back at 3 tiles, on a plain it doesn't
+  const enemyArcher = mk(902, 1, 8, 4, 'archer');
+  s.units = [archer, enemyArcher];
+  tileAt(s, 8, 4).terrain = 'hills';
+  const back = hillPreview(s, archer, enemyArcher);
+  assert.ok(back.counter > 0 && back.counterHilltop, JSON.stringify(back));
+  tileAt(s, 8, 4).terrain = 'plains';
+  assert.equal(hillPreview(s, archer, enemyArcher).counter, 0);
+  // the real attack hits as previewed
+  s.units = [archer, foe];
+  const expected = hillPreview(s, archer, foe).damage;
+  assert.ok(hillAttack(s, archer.id, foe.id));
+  assert.equal(getUnit(s, foe.id).hp, UNIT_TYPES.warrior.hp - expected);
+  // aiming covers 3 tiles from the hill
+  const s2 = cloneState(s);
+  const a2 = getUnit(s2, archer.id);
+  a2.overwatch = true;
+  assert.ok([...hillAimTiles(s2, a2)].every((k) => { const [q, r] = k.split(',').map(Number); return distance({ q, r }, a2) <= 3; }));
+  assert.ok([...hillAimTiles(s2, a2)].some((k) => { const [q, r] = k.split(',').map(Number); return distance({ q, r }, a2) === 3; }));
+  // unit summary
+  assert.equal(hillSummary(s, archer).range, 3);
+  assert.equal(hillSummary(s, archer).hilltop, true);
+  assert.equal(hillSummary(s, foe).hilltop, false);
+  assert.match(mapKeyText(s, 0, 'hills'), /archers and catapults here shoot 1 tile farther/);
+
+  // threat: an enemy archer next to a hill can threaten a tile 3 tiles beyond it
+  const s3 = createGame({ seed: 1, fog: false });
+  for (const t of Object.values(s3.tiles)) { t.terrain = 'plains'; delete t.rivers; delete t.road; delete t.stockade; }
+  s3.cities = s3.cities.filter((c) => distance(c, { q: 5, r: 4 }) > 6);
+  // (an archer stuck on its tile by water all around, so only its range counts)
+  const shooter = mk(910, 1, 9, 4, 'archer');
+  for (const n of neighbors(9, 4)) tileAt(s3, n.q, n.r).terrain = 'water';
+  s3.units = [shooter];
+  const far = key(6, 4); // 3 tiles away
+  const before = hillThreats(s3, 0);
+  assert.ok(!before.has(far) && before.has(key(7, 4)));
+  tileAt(s3, 9, 4).terrain = 'hills';
+  const after = hillThreats(s3, 0);
+  assert.ok(after.has(far) && after.has(key(7, 4)));
+  assert.ok(![...after.keys()].some((k) => { const [q, r] = k.split(',').map(Number); return distance({ q, r }, shooter) > 3; }));
+
+  // strike planner: an own archer that can step onto a hill shoots from it at 3 tiles
+  const s4 = createGame({ seed: 1, fog: false });
+  for (const t of Object.values(s4.tiles)) { t.terrain = 'plains'; delete t.rivers; delete t.road; delete t.stockade; }
+  s4.cities = s4.cities.filter((c) => distance(c, { q: 5, r: 4 }) > 6);
+  // the archer at 4,4 can only step to 5,4 (water all around both), 3 tiles from the target
+  const me = mk(920, 0, 4, 4, 'archer');
+  const target = mk(921, 1, 8, 4, 'warrior');
+  for (const n of [...neighbors(4, 4), ...neighbors(5, 4)]) {
+    if (!(n.q === 4 && n.r === 4) && !(n.q === 5 && n.r === 4)) tileAt(s4, n.q, n.r).terrain = 'water';
+  }
+  s4.units = [me, target];
+  s4.current = 0;
+  const flatPlan = hillPlan(s4, target, 0);
+  assert.ok(!flatPlan || !flatPlan.strikes.length, 'from plains the archer cannot get within 2 tiles');
+  tileAt(s4, 5, 4).terrain = 'hills';
+  const plan = hillPlan(s4, target, 0);
+  assert.ok(plan && plan.strikes.some((st) => st.q === 5 && st.r === 4), JSON.stringify(plan));
+  // and the AI does the same with its own archer
+  const s5 = cloneState(s4);
+  s5.current = 1;
+  for (const u of s5.units) u.owner = 1 - u.owner;
+  const aiArcher = getUnit(s5, me.id);
+  assert.ok(hillPlanStrike(s5, aiArcher), 'the AI climbs the hill and shoots');
+  assert.equal(aiArcher.q, 5);
+  assert.ok(getUnit(s5, target.id).hp < UNIT_TYPES.warrior.hp);
 });

@@ -2,6 +2,18 @@
 
 Newest entry on top. Format: date – what was done – test status – questions for Vladimír.
 
+## 2026-12-22 – Hilltop range (v0.112.0)
+- **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.112.0) is ahead of `main` (v0.37.0) – please merge it.
+- Starting state green (231 logic tests + smoke).
+- Phase 42 was done, so I added a sixth own improvement to it. Hills gave shooters only the +20 % high ground bonus against units below and +1 sight; a hill gave an archer no way to make use of seeing farther.
+- `HILLTOP` in `rules.js` (`terrain` hills, `bonus` 1, `minRange` 2). In `game.js`: `rangeAt(state, unit, at?)` – the type's range, +1 for a shooter on hills (also for a unit-like asked about another tile) and `hilltopAt`. Every place that compared a distance with the type's range now asks `rangeAt` at the right tile: `attackTargets` (so the real attack, the UI highlight and the input follow), the counterattack in `previewAttack`, `strikeReach` per spot (threat overlay, move exposure, cover spots, enemy reach, AI danger map), `strikePlan` per spot, `vantagePoints` per spot, `aimTiles` / `aimShots`, the aim advisor and its text, `unitSummary` (`range`, `hilltop`). `previewAttack` returns `hilltop` / `counterHilltop`. `mapKeyText` names it for hills.
+- AI: `planStrike` checks the range per tile it could shoot from, `aimPenalty` uses the aiming archer's real range, `evalPos` keeps a shooter on a hill one tile farther from its target.
+- UI: unit panel "Range 3 (⛰ hilltop)", tooltip "Range 3 (hilltop)", attack label "· ⛰ hilltop shot (range +1)" / "· ⛰ it shoots back from its hilltop", tile panel "hilltop" part, aim texts with the real range, help text. No state structure change (`state.version` stays 50).
+- Balance (20 AI-vs-AI games, Normal, 300 half-turns max): wins 8 : 12, no stalemates, average 53 half-turns (before 7 : 13, 51).
+- Tests adjusted (not weakened): the map key test's exact hills text includes the new part; the strike planner test now checks the distance against `rangeAt` at the strike tile instead of the type's range; the planting test's AI-vs-AI seed 20 no longer grows a forest after this change of course, so seed 18 (which does) replaced it, as was done before.
+- Tests: +1 logic (range on plain/hill, melee and scouts never, catapult, other tile, preview flags, an enemy archer on a hill strikes back at 3, the real attack, aim tiles, summary, map key, threat tiles of a stuck archer, strike planner from a hill, the AI climbs the hill and shoots). Smoke test: an archer on a hill shows "Range 3 (⛰ hilltop)" and hovering a warrior 3 tiles away offers a hilltop shot (`artifacts/screenshot-hilltop.png`).
+- Status: `npm run check` green (232 logic tests + smoke).
+
 ## 2026-12-21 – Take cover (v0.111.0)
 - **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.111.0) is ahead of `main` (v0.37.0) – please merge it.
 - Starting state green (230 logic tests + smoke).

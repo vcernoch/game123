@@ -3429,6 +3429,48 @@ try {
   }, cov);
   await page.screenshot({ path: 'artifacts/screenshot-cover.png', clip: { x: Math.max(0, covAt.x - 110), y: Math.max(0, covAt.y - 90), width: 220, height: 180 } });
 
+
+  // hilltop range: an archer on a hill shows range 3, and hovering an enemy 3 tiles away offers a hilltop shot
+  const hill = await page.evaluate(async () => {
+    const g = await import('./src/game.js');
+    window.__game.newGame(32, { fog: false, happenings: false, seasons: false });
+    const st = window.__game.getState();
+    st.units = [];
+    const hexDist = (a, b) => Math.max(Math.abs(a.q - b.q), Math.abs(a.r - b.r), Math.abs(a.q + a.r - b.q - b.r));
+    const tiles = Object.values(st.tiles);
+    const open = (x) => g.isFree(st, x.q, x.r) && !st.cities.some((c) => hexDist(c, x) <= 2) && g.isPassable(st, x.q, x.r) && !x.rivers?.length;
+    for (const home of tiles.filter((x) => open(x) && x.col >= 2 && x.row >= 2)) {
+      const foeAt = tiles.find((x) => hexDist(x, home) === 3 && open(x));
+      if (!foeAt) continue;
+      for (const x of tiles.filter((y) => hexDist(y, home) <= 4 && y.terrain !== 'water' && y.terrain !== 'mountain')) { x.terrain = 'plains'; delete x.road; }
+      home.terrain = 'hills';
+      const u = Object.assign(g.spawnUnit(st, 'archer', 0, home.q, home.r), { movesLeft: 2, hasAttacked: false });
+      g.spawnUnit(st, 'warrior', 1, foeAt.q, foeAt.r);
+      g.drainEvents(st);
+      window.__game.refresh();
+      return { id: u.id, q: home.q, r: home.r, fq: foeAt.q, fr: foeAt.r };
+    }
+    return null;
+  });
+  if (!hill) throw new Error('hilltop: no setup found');
+  await page.evaluate(() => window.scrollTo(0, 0));
+  const hillPts = await page.evaluate(async (h) => {
+    const rnd = await import('./src/render.js');
+    const rect = document.getElementById('board').getBoundingClientRect();
+    const k = rect.width / rnd.canvasSize(window.__game.getState()).w;
+    const at = (q, r) => { const c = rnd.tileCenter(q, r); return { x: rect.left + c.x * k, y: rect.top + c.y * k }; };
+    return { me: at(h.q, h.r), foe: at(h.fq, h.fr) };
+  }, hill);
+  await page.mouse.click(hillPts.me.x, hillPts.me.y);
+  const hillSel = await page.evaluate(() => window.__game.selectedId());
+  if (hillSel !== hill.id) throw new Error(`hilltop: the click selected ${hillSel}`);
+  const hillInfo = await page.textContent('#info');
+  if (!hillInfo.includes('Range 3 (⛰ hilltop)')) throw new Error(`hilltop: panel says ${hillInfo}`);
+  await page.mouse.move(hillPts.foe.x, hillPts.foe.y);
+  const hillTip = await page.textContent('#tooltip');
+  if (!hillTip.includes('⛰ hilltop shot (range +1)')) throw new Error(`hilltop: tooltip says ${hillTip}`);
+  await page.screenshot({ path: 'artifacts/screenshot-hilltop.png', clip: { x: Math.max(0, Math.min(hillPts.me.x, hillPts.foe.x) - 90), y: Math.max(0, Math.min(hillPts.me.y, hillPts.foe.y) - 90), width: Math.abs(hillPts.me.x - hillPts.foe.x) + 180, height: Math.abs(hillPts.me.y - hillPts.foe.y) + 180 } });
+
   if (errors.length) throw new Error(errors.join('\n'));
   console.log(`SMOKE OK – turn ${turn}, screenshots in artifacts/`);
 } catch (e) {

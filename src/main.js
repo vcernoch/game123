@@ -17,7 +17,7 @@ import {
   dailyDay, dailyChallenge, dailyOf, dailyDate, dailyText, dailyResult, dailyResultText,
   dailyWeek, dailyWeekTip, dailyStreak, dailyStreakText, shareText,
   challengeOf, challengeCode, parseChallenge, challengeLink, challengeText, parseRival, rivalText, rivalOutcome, rivalLine,
-  enemyIntel, intelText, intelSummary, intelRowText,
+  enemyIntel, intelText, intelSummary, intelRowText, rangeAt, hilltopAt,
 } from './game.js';
 import { createAnimator } from './anim.js';
 import { decideTap } from './input.js';
@@ -29,7 +29,7 @@ import { SHORTCUTS, keyAction, recruitKey } from './keys.js';
 import { render, renderMinimap, canvasSize, pickHex, tileCenter, drawKeySample } from './render.js';
 import { key, neighbors, distance } from './hex.js';
 import {
-  UNIT_TYPES, TERRAIN, PLAYERS, DIFFICULTY, BUILDINGS, RANKS, FACTIONS, MAP_SIZES, MINIMAP, RIVER, HAPPENINGS, FORTIFY, FORCED_MARCH, TERRITORY, ECONOMY, RESOURCES, HIGH_GROUND, AMBUSH, TANGLE, CHARGE, INSPIRE, RUINS, PILLAGE, REPAIR, ROADWORK, TIMBER, PLANTING, FARMS, STOCKADE, BEACON, SENTRY, FOCUS, LEVY, PERKS, SEASONS, LEDGER, OUTLOOK, BREACH, OVERWATCH, COVER, SCREEN, SAVE_SLOTS, PINS,
+  UNIT_TYPES, TERRAIN, PLAYERS, DIFFICULTY, BUILDINGS, RANKS, FACTIONS, MAP_SIZES, MINIMAP, RIVER, HAPPENINGS, FORTIFY, FORCED_MARCH, TERRITORY, ECONOMY, RESOURCES, HIGH_GROUND, HILLTOP, AMBUSH, TANGLE, CHARGE, INSPIRE, RUINS, PILLAGE, REPAIR, ROADWORK, TIMBER, PLANTING, FARMS, STOCKADE, BEACON, SENTRY, FOCUS, LEVY, PERKS, SEASONS, LEDGER, OUTLOOK, BREACH, OVERWATCH, COVER, SCREEN, SAVE_SLOTS, PINS,
 } from './rules.js';
 
 const SAVE_KEY = 'game123-save';
@@ -206,6 +206,8 @@ function attackLabel(attacker, target, preview) {
   let label = riverDefense(state, attacker, target) ? 'Attack across a river' : 'Attack';
   if (preview.flank) label = `${label.replace('Attack', 'Flanking attack')} (+${Math.round(preview.flank * 100)} %)`;
   if (preview.high) label += ` · high ground +${Math.round(preview.high * 100)} %`;
+  if (preview.hilltop) label += ' · ⛰ hilltop shot (range +' + HILLTOP.bonus + ')';
+  if (preview.counterHilltop) label += ' · ⛰ it shoots back from its hilltop';
   if (preview.charge) label += ` · charge +${Math.round(preview.charge * 100)} %`;
   if (preview.sortie) label += ` · sortie +${Math.round(preview.sortie * 100)} %`;
   if (preview.ambush) label += ` · 🌳 ambush from the woods +${Math.round(preview.ambush * 100)} %`;
@@ -614,7 +616,7 @@ function updateHud() {
   if (u) {
     const t = UNIT_TYPES[u.type];
     html += `<h3>${u.name ? `<span class="hero">${esc(u.name)}</span> ` : ''}${t.name} <span class="tag" style="background:${PLAYERS[u.owner].color}">${PLAYERS[u.owner].name}</span></h3>
-      <p>HP ${u.hp}/${t.hp} · Attack ${fmt(t.atk * rankMult(u) * perkAttackMult(u))} · Defense ${fmt(t.def * rankMult(u))} · Range ${t.range}</p>
+      <p>HP ${u.hp}/${t.hp} · Attack ${fmt(t.atk * rankMult(u) * perkAttackMult(u))} · Defense ${fmt(t.def * rankMult(u))} · Range ${rangeAt(state, u)}${hilltopAt(state, u) ? ' (⛰ hilltop)' : ''}</p>
       <p>Move ${fmt(u.movesLeft)}/${unitMove(state, u)}${u.fortified ? '' : u.hasAttacked ? (u.movesLeft > 0 ? ' · already attacked' : ' · done for this turn') : ''}${chargeReady(state, u) ? ` · <span class="charge">charge ready (+${Math.round(CHARGE.atkBonus * 100)} %)</span>` : ''}</p>
       <p>${rankLine(u)}</p>${perkText(u) ? `<p class="perks">Perks: ${perkText(u)}</p>` : ''}${inspireLine(u)}${screenLine(u)}${bountyLine(u)}${outlookLine(u)}${reachLine(u)}${strikeLine(u)}${healLine(u)}${restLine(u)}${coverLine(u)}${frostLine(u)}${t.desc ? `<p class="hint">${t.desc}</p>` : ''}`;
     if (u.owner === 0 && !busy() && state.current === 0 && perkChoices(u)) html += perkPanel(u);
@@ -722,11 +724,11 @@ function updateHud() {
       html += `<button data-march class="secondary wide-btn" title="Push on: +${FORCED_MARCH.bonus} move this turn for ${FORCED_MARCH.hpCost} HP; the unit can't attack and won't heal this turn${extra > 0 ? ` (${extra} more tile${extra === 1 ? '' : 's'} in reach)` : ''} (M)">🥾 Forced march <small>+${FORCED_MARCH.bonus} move · −${FORCED_MARCH.hpCost} HP · no attack</small></button>`;
     }
     if (u.overwatch) {
-      html += `<p class="fortified">🎯 Taking aim: shoots the first ${u.owner === 0 ? 'enemy' : 'unit of yours'} that moves within ${UNIT_TYPES[u.type].range} tiles before ${u.owner === 0 ? 'your' : 'its'} next turn – no counterattack</p>`;
+      html += `<p class="fortified">🎯 Taking aim: shoots the first ${u.owner === 0 ? 'enemy' : 'unit of yours'} that moves within ${rangeAt(state, u)} tiles before ${u.owner === 0 ? 'your' : 'its'} next turn – no counterattack</p>`;
     }
     if (u.owner === 0 && !busy() && OVERWATCH.types.includes(u.type) && !u.overwatch && state.current === 0 && state.winner === null) {
       const why = aimProblem(state, u);
-      html += `<button data-aim class="secondary wide-btn" ${why ? `disabled title="Can't take aim: ${why}"` : `title="Give up this turn to aim: the first enemy that moves within ${UNIT_TYPES[u.type].range} tiles before your next turn takes a normal attack from here, without a counterattack (never below ${OVERWATCH.minHp} HP); ends the unit's turn (Y)"`}>🎯 Take aim</button>`;
+      html += `<button data-aim class="secondary wide-btn" ${why ? `disabled title="Can't take aim: ${why}"` : `title="Give up this turn to aim: the first enemy that moves within ${rangeAt(state, u)} tiles before your next turn takes a normal attack from here, without a counterattack (never below ${OVERWATCH.minHp} HP); ends the unit's turn (Y)"`}>🎯 Take aim</button>`;
     }
     if (u.fortified) html += `<p class="fortified">⛨ Fortified: +${Math.round(FORTIFY.defBonus * 100)} % defense until it moves or attacks</p>`;
     if (u.sentry && u.owner === 0) {
@@ -837,6 +839,7 @@ function updateHud() {
         : ` · river (crossing +${riverCrossCost(state)} move${riverCrossCost(state) > RIVER.crossCost ? ' – swollen by the thaw' : ''}, defender +${Math.round(RIVER.defBonus * 100)} %)`;
     const high = HIGH_GROUND.terrain.includes(tile.terrain) ? ` · high ground (attack +${Math.round(HIGH_GROUND.atkBonus * 100)} % against units below)` : '';
     const noCharge = CHARGE.blockedBy.includes(tile.terrain) ? ' · no cavalry charge' : '';
+    const hilltop = HILLTOP.terrain.includes(tile.terrain) ? ` · hilltop (archers and catapults here shoot ${HILLTOP.bonus} tile farther)` : '';
     const ambush = AMBUSH.from.includes(tile.terrain) ? ` · ambush (warriors and spearmen here attack units in the open +${Math.round(AMBUSH.atkBonus * 100)} %)` : '';
     const tangle = TANGLE.terrain.includes(tile.terrain) && !cityAt(state, tile.q, tile.r) ? ' · tangle (horsemen here get no terrain defense)' : '';
     const cover = givesCover(tile) ? ` · cover (+${Math.round(COVER.defBonus * 100)} % defense against archers and catapults)` : '';
@@ -848,7 +851,7 @@ function updateHud() {
     const alarm = tile.beacon ? beaconAlarms(state, 0).find((a) => a.q === tile.q && a.r === tile.r) : null;
     const beacon = !tile.beacon ? ''
       : ` · beacon (the land's owner sees ${beaconSight(tile)} tiles around)${alarm ? ` – 🏮 alarm: ${alarm.enemies.length === 1 ? 'an enemy' : `${alarm.enemies.length} enemies`} in sight` : ''}`;
-    html = `<p>${t.name}${felled}${farm}${stockade}${beacon}${t.passable ? ` · move ${t.cost} · defense +${Math.round(t.defBonus * 100)} %` : ' · impassable'}${high}${noCharge}${ambush}${tangle}${cover}${road}${river}</p>`;
+    html = `<p>${t.name}${felled}${farm}${stockade}${beacon}${t.passable ? ` · move ${t.cost} · defense +${Math.round(t.defBonus * 100)} %` : ' · impassable'}${high}${hilltop}${noCharge}${ambush}${tangle}${cover}${road}${river}</p>`;
     if (tile.terrain && t.passable && zocTiles(state, 0).has(key(hover.q, hover.r))) {
       html += '<p class="hint">Enemy zone of control – a unit that steps here must stop</p>';
     }
@@ -1704,7 +1707,7 @@ function unitTipText(u) {
   tags.push(...s.perks.map((p) => PERKS.kinds[p].name.toLowerCase()));
   if (s.bounty) tags.push(`bounty ${s.bounty} gold`);
   return `${PLAYERS[s.owner].name}: ${s.hero ? `${s.hero} the ${s.name}` : s.name}${tags.length ? ` (${tags.join(', ')})` : ''} · HP ${s.hp}/${s.maxHp}\n`
-    + `Attack ${fmt(s.attack)} · Defense ${fmt(s.defense)}${s.notes.length ? ` (${s.notes.join(', ')})` : ''} · Range ${s.range} · Move ${s.move}`
+    + `Attack ${fmt(s.attack)} · Defense ${fmt(s.defense)}${s.notes.length ? ` (${s.notes.join(', ')})` : ''} · Range ${s.range}${s.hilltop ? ' (hilltop)' : ''} · Move ${s.move}`
     + (u.owner !== 0 && state.winner === null && trackText(trackOf(u)) ? `\n${trackText(trackOf(u))}` : '')
     + (u.owner !== 0 && state.winner === null && headingOf(u.id) ? `\n${headingUnitText(headingOf(u.id))}` : '');
 }

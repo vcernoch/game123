@@ -1,7 +1,7 @@
 // Simple AI: attacks when it pays off, otherwise moves toward the nearest goal and recruits.
 import { distance, key, neighbors } from './hex.js';
 import {
-  reachable, attackTargets, previewAttack, moveUnit, attack, buyUnit,
+  reachable, attackTargets, previewAttack, rangeAt, moveUnit, attack, buyUnit,
   unitAt, getUnit, tileAt, fortify, difficultyOf, visibleTiles, exploredTiles, build, hasBuilding, unitCost, buildingCost, factionOf,
   threatTiles, cityAt, upgradeOptions, upgradeUnit, ruinBelieved, canPillage, pillage, isPillaged, repair, pillageTurnsLeft, territoryOwner,
   swapPartners, swapUnits, canBuildRoad, buildRoad, roadLinks, canFell, fellForest, canPlant, plantForest, canFarm, buildFarm, farmCities, growthRate, citySize, tradeTargets, cutsAt, cityUnrest,
@@ -373,7 +373,6 @@ function pendingDamage(plans) {
 // next to the target too and add their flank bonus. Targets are judged by the HP left after the lined-up hits.
 // A strike that kills on its own is made right away. Without lineUp it attacks at once and returns true/false.
 export function planStrike(state, unit, know = aiKnowledge(state, unit.owner), danger = new Map(), { lineUp = null } = {}) {
-  const range = UNIT_TYPES[unit.type].range;
   const pending = pendingDamage(lineUp || []);
   const targets = state.units.filter((u) => u.owner !== unit.owner && know.sees(u.q, u.r)
     && (pending.get(u.id) || 0) < u.hp); // already doomed by the lined-up strikes
@@ -384,6 +383,7 @@ export function planStrike(state, unit, know = aiKnowledge(state, unit.owner), d
   const homeMoves = unit.movesLeft;
   for (const [k, cost] of spots) {
     const [q, r] = k.split(',').map(Number);
+    const range = rangeAt(state, unit, { q, r });
     const near = targets.filter((t) => distance(t, { q, r }) <= range);
     if (!near.length) continue;
     // tentatively – restored right away; the spent moves count for a cavalry charge
@@ -490,7 +490,7 @@ export function takeAims(state, me, know = aiKnowledge(state, me)) {
 export function aimPenalty(state, unit, q, r, aimers) {
   let p = 0;
   for (const a of aimers) {
-    if (distance(a, { q, r }) > UNIT_TYPES[a.type].range) continue;
+    if (distance(a, { q, r }) > rangeAt(state, a)) continue;
     const dmg = previewAttack(state, a, { ...unit, q, r, fortified: false }).damage;
     p += AIM_FEAR * Math.min(dmg, unit.hp) / UNIT_TYPES[unit.type].hp;
   }
@@ -939,10 +939,11 @@ export function safeChoice(state, unit, ranked, danger, know = aiKnowledge(state
 }
 
 function evalPos(state, unit, q, r, goals, range, know) {
+  const reach = rangeAt(state, unit, { q, r }); // a shooter on a hilltop keeps one more tile away
   let score = -Infinity;
   for (const g of goals) {
     const d = distance({ q, r }, g);
-    const wantDist = g.enemy ? range : 0;
+    const wantDist = g.enemy ? reach : 0;
     const s = -Math.abs(d - wantDist) * g.w + (d === wantDist && g.bonus ? g.bonus : 0);
     if (s > score) score = s;
   }
