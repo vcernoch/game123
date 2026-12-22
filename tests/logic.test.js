@@ -12509,3 +12509,66 @@ test('hilltop range: archers and catapults on hills shoot 1 tile farther – att
   assert.equal(aiArcher.q, 5);
   assert.ok(getUnit(s5, target.id).hp < UNIT_TYPES.warrior.hp);
 });
+
+test('hilltop reach vantage: a hill in reach from which a shooter hits an enemy beyond its usual range gets a badge, text and advisor hint', () => {
+  const s = createGame({ seed: 1, fog: false, happenings: false, seasons: false });
+  for (const t of Object.values(s.tiles)) { t.terrain = 'plains'; delete t.rivers; delete t.road; }
+  s.cities = s.cities.filter((c) => distance(c, { q: 5, r: 4 }) > 6);
+  s.current = 0;
+  s.gold = [0, 0];
+  const center = tileAt(s, 5, 4);
+  const hill = Object.values(s.tiles).find((t) => distance(t, center) === 3
+    && neighbors(t.q, t.r).some((n) => tileAt(s, n.q, n.r) && distance(n, center) === 4));
+  const start = neighbors(hill.q, hill.r).find((n) => tileAt(s, n.q, n.r) && distance(n, center) === 4);
+  const mk = (id, owner, p, type) => ({ id, type, owner, q: p.q, r: p.r, hp: UNIT_TYPES[type].hp, movesLeft: UNIT_TYPES[type].move, hasAttacked: false, xp: 0 });
+  const me = mk(950, 0, start, 'archer');
+  const foe = mk(951, 1, center, 'warrior');
+  s.units = [me, foe];
+  assert.equal(vantageAt(vantagePoints(s, me), hill.q, hill.r), null, 'plains: no reach');
+  hill.terrain = 'hills';
+  const spot = vantageAt(vantagePoints(s, me), hill.q, hill.r);
+  assert.ok(spot, JSON.stringify(vantagePoints(s, me)));
+  assert.equal(spot.kind, 'reach');
+  assert.ok(Math.abs(spot.bonus - HIGH_GROUND.atkBonus) < 1e-9, 'shooting down from the hill: high ground too');
+  assert.equal(spot.targets.length, 1);
+  assert.equal(spot.targets[0].id, foe.id);
+  assert.equal(spot.targets[0].dist, HILLTOP.bonus + UNIT_TYPES.archer.range);
+  assert.equal(spot.targets[0].reach, true);
+  assert.equal(spot.targets[0].counter, 0, 'a warrior three tiles away cannot strike back');
+  assert.equal(vantageText(s, spot), `🏹 Hilltop reach: shoots the Warrior 3 tiles away (+20 %, −${spot.targets[0].damage} HP, no blow back)`);
+  assert.ok(VANTAGE.kinds.reach && VANTAGE.kinds.reach.icon === '🏹');
+  // only shooters reach farther; a warrior gets nothing from that hill (no target next to it)
+  assert.equal(vantageAt(vantagePoints(s, { ...me, type: 'warrior' }), hill.q, hill.r), null);
+  // advisor: out of range where it stands, so the whole blow is the gain
+  const tip = vantageTip(s, [me]);
+  assert.equal(tip.spot.kind, 'reach');
+  assert.equal(tip.here, 0);
+  const hint = adviseTurn(s, 0).find((t) => t.kind === 'vantage');
+  assert.equal(hint.text, `Archer can strike the enemy Warrior from the hilltop, 3 tiles away (+20 %, no blow back, −${spot.targets[0].damage} HP) – select it to see the marked tile.`);
+  assert.equal(hint.icon, '🏹');
+  // an enemy archer on a hill too shoots back that far: the text says how much
+  tileAt(s, center.q, center.r).terrain = 'hills';
+  s.units = [me, mk(952, 1, center, 'archer')];
+  const duel = vantageAt(vantagePoints(s, me), hill.q, hill.r);
+  assert.equal(duel.kind, 'reach', 'both up high: no high ground, still the reach');
+  assert.ok(duel.targets[0].counter > 0);
+  assert.match(vantageText(s, duel), new RegExp(`^🏹 Hilltop reach: shoots the Archer 3 tiles away \\(−${duel.targets[0].damage} HP, −${duel.targets[0].counter} back\\)$`));
+  tileAt(s, center.q, center.r).terrain = 'plains';
+  // a target in the usual range too: still the reach badge, listing both; only the near one: high ground
+  const below = neighbors(hill.q, hill.r).find((n) => tileAt(s, n.q, n.r) && distance(n, center) === 2);
+  const close = mk(953, 1, below, 'warrior');
+  s.units = [me, foe, close];
+  const mixed = vantageAt(vantagePoints(s, me), hill.q, hill.r);
+  assert.equal(mixed.kind, 'reach');
+  assert.equal(mixed.targets.length, 2);
+  assert.deepEqual(mixed.targets.map((t) => t.reach).sort(), [false, true]);
+  assert.match(vantageText(s, mixed), /^🏹 Hilltop reach: shoots 2 enemies \(Warrior −\d+, Warrior −\d+\)$/);
+  s.units = [me, close];
+  assert.equal(vantageAt(vantagePoints(s, me), hill.q, hill.r).kind, 'high');
+  // the real move and shot deal what the spot promised, with no blow back
+  s.units = [me, foe];
+  assert.ok(moveUnit(s, me.id, hill.q, hill.r));
+  assert.ok(attack(s, me.id, foe.id));
+  assert.equal(getUnit(s, foe.id).hp, UNIT_TYPES.warrior.hp - spot.targets[0].damage);
+  assert.equal(getUnit(s, me.id).hp, UNIT_TYPES.archer.hp);
+});

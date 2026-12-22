@@ -193,12 +193,15 @@ export const AMBUSH = { types: ['warrior', 'spearman'], from: ['forest'], open: 
 export const TANGLE = { types: ['horseman'], terrain: ['forest'] };
 
 // Vantage points: with an own unit selected, the tiles it can reach this turn from which it could strike a
-// visible enemy with a terrain attack bonus – an ambush from forest or high ground from hills – get a badge.
-// (A tile is never both: ambush needs forest, high ground needs hills.)
+// visible enemy with a terrain advantage – an ambush from forest, high ground from hills, or for a shooter a hill
+// from which it reaches an enemy beyond its usual range (hilltop reach) – get a badge.
+// (A tile is never both ambush and hill: ambush needs forest, high ground and reach need hills.)
 export const VANTAGE = {
   kinds: {
     ambush: { icon: '🌳', name: 'Ambush from the woods', color: '#2e7d32' },
     high:   { icon: '⛰', name: 'High ground', color: '#b07d24' },
+    // a hill from which a shooter reaches a visible enemy only thanks to the hilltop range (HILLTOP)
+    reach:  { icon: '🏹', name: 'Hilltop reach', color: '#5b6fb5' },
   },
 };
 

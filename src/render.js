@@ -105,7 +105,7 @@ function hexPath(ctx, cx, cy, size) {
 //          exposure: { q, r, kind, count } badge at the end of a move (see EXPOSURE),
 //          alarms: [{ q, r }] own beacons that see an enemy (red dashed outline and a "!" by the fire),
 //          siegeSpots: [{ q, r }] the best gate tiles to encircle a selected enemy city (steel outline + chain link),
-//          vantage: [{ q, r, kind }] reachable tiles with an ambush or high-ground strike (badge bottom-left, see VANTAGE),
+//          vantage: [{ q, r, kind }] reachable tiles with an ambush, high-ground or hilltop-reach strike (badge bottom-left, see VANTAGE),
 //          restSpot: { q, r } the best tile in reach for a wounded selected unit to heal (green outline + cross),
 //          coverSpot: { q, r } the wood or hill in reach where an exposed selected unit takes the lightest blows (blue outline + shield),
 //          outlook: Map(unitId -> 'kill'|'win'|'even'|'lose'|'die') expected result of attacking that target,
@@ -1107,7 +1107,8 @@ function drawGhostRange(ctx, range) {
 }
 
 // Vantage point: a small disc at the bottom-left of the tile in the kind's colour with a drawn glyph – a fir tree
-// for an ambush from the woods, two hill tops for high ground (shapes only, no font needed).
+// for an ambush from the woods, two hill tops for high ground, a hill with an arrow for hilltop reach (shapes only,
+// no font needed).
 function drawVantageBadge(ctx, { q, r, kind }) {
   const info = VANTAGE.kinds[kind];
   if (!info) return;
@@ -1132,6 +1133,25 @@ function drawVantageBadge(ctx, { q, r, kind }) {
     ctx.closePath();
     ctx.fill();
     ctx.fillRect(bx - rad * 0.1, by + rad * 0.3, rad * 0.2, rad * 0.35);
+  } else if (kind === 'reach') {
+    // one hill top on the left with an arrow flying off it to the right
+    ctx.moveTo(bx - rad * 0.75, by + rad * 0.5);
+    ctx.lineTo(bx - rad * 0.3, by - rad * 0.2);
+    ctx.lineTo(bx + rad * 0.15, by + rad * 0.5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(bx - rad * 0.3, by - rad * 0.35);
+    ctx.lineTo(bx + rad * 0.55, by - rad * 0.35);
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = Math.max(1.2, rad * 0.18);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(bx + rad * 0.8, by - rad * 0.35);
+    ctx.lineTo(bx + rad * 0.45, by - rad * 0.6);
+    ctx.lineTo(bx + rad * 0.45, by - rad * 0.1);
+    ctx.closePath();
+    ctx.fill();
   } else {
     ctx.moveTo(bx - rad * 0.7, by + rad * 0.45);
     ctx.lineTo(bx - rad * 0.25, by - rad * 0.45);

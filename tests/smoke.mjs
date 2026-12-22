@@ -3378,6 +3378,54 @@ try {
   await page.screenshot({ path: 'artifacts/screenshot-vantage.png', clip: { x: Math.max(0, van.post.x - 110), y: Math.max(0, van.post.y - 90), width: 220, height: 180 } });
   await page.evaluate(() => { document.getElementById('tooltip').style.visibility = ''; });
 
+  // hilltop reach: a selected archer next to a hill sees the blue reach badge there; hovering the hill names the
+  // shot three tiles away with no blow back
+  const hill3 = await page.evaluate(async () => {
+    const g = await import('./src/game.js');
+    window.__game.newGame(33, { fog: false, happenings: false, seasons: false });
+    const st = window.__game.getState();
+    st.units = [];
+    const hexDist = (a, b) => Math.max(Math.abs(a.q - b.q), Math.abs(a.q + a.r - b.q - b.r), Math.abs(a.r - b.r));
+    const tiles = Object.values(st.tiles);
+    const open = (x) => g.isFree(st, x.q, x.r) && !st.cities.some((c) => hexDist(c, x) <= 1) && g.isPassable(st, x.q, x.r) && !x.rivers?.length;
+    for (const foeAt of tiles.filter(open)) {
+      const hill = tiles.find((x) => hexDist(x, foeAt) === 3 && open(x));
+      const home = hill && tiles.find((x) => hexDist(x, hill) === 1 && hexDist(x, foeAt) === 4 && open(x));
+      if (!home) continue;
+      for (const x of tiles.filter((y) => hexDist(y, foeAt) <= 4 && y.terrain !== 'water' && y.terrain !== 'mountain')) x.terrain = 'plains';
+      hill.terrain = 'hills';
+      const u = Object.assign(g.spawnUnit(st, 'archer', 0, home.q, home.r), { movesLeft: 2, hasAttacked: false });
+      g.spawnUnit(st, 'warrior', 1, foeAt.q, foeAt.r);
+      g.drainEvents(st);
+      const spot = g.vantageAt(g.vantagePoints(st, u), hill.q, hill.r);
+      if (!spot || spot.kind !== 'reach') { st.units = []; continue; }
+      window.__game.refresh();
+      return { homeQ: home.q, homeR: home.r, hillQ: hill.q, hillR: hill.r, expect: g.vantageText(st, spot) };
+    }
+    return null;
+  });
+  if (!hill3) throw new Error('hilltop reach: no setup found');
+  await page.evaluate(() => window.scrollTo(0, 0));
+  const reachAt = (q, r) => page.evaluate(async ({ q, r }) => {
+    const rnd = await import('./src/render.js');
+    const rect = document.getElementById('board').getBoundingClientRect();
+    const k = rect.width / rnd.canvasSize(window.__game.getState()).w;
+    const c = rnd.tileCenter(q, r);
+    return { x: rect.left + c.x * k, y: rect.top + c.y * k };
+  }, { q, r });
+  const reachHome = await reachAt(hill3.homeQ, hill3.homeR);
+  await page.mouse.click(reachHome.x, reachHome.y);
+  if (!(await page.evaluate(() => window.__game.selectedId()))) throw new Error('hilltop reach: the archer was not selected');
+  const reachHill = await reachAt(hill3.hillQ, hill3.hillR);
+  await page.mouse.move(reachHill.x, reachHill.y);
+  const reachTip = await page.textContent('#tooltip');
+  if (!/^🏹 Hilltop reach: shoots the Warrior 3 tiles away \(\+20 %, −\d+ HP, no blow back\)$/.test(hill3.expect) || !reachTip.includes(hill3.expect)) {
+    throw new Error(`hilltop reach: expected ${hill3.expect}, tooltip says ${reachTip}`);
+  }
+  await page.evaluate(() => { document.getElementById('tooltip').style.visibility = 'hidden'; });
+  await page.screenshot({ path: 'artifacts/screenshot-reach.png', clip: { x: Math.max(0, reachHill.x - 110), y: Math.max(0, reachHill.y - 90), width: 220, height: 180 } });
+  await page.evaluate(() => { document.getElementById('tooltip').style.visibility = ''; });
+
   // take cover: an archer an enemy warrior could destroy in the open is pointed at the wood in reach; the advisor
   // row selects it, the unit panel names the saving and the tile gets the blue outline
   const cov = await page.evaluate(async () => {

@@ -2063,9 +2063,13 @@ export function ambushBonus(state, attacker, defender) {
 
 // ---------- vantage points ----------
 // Tiles the unit can reach this turn (not where it stands) from which it could strike a visible enemy with a
-// terrain attack bonus: an ambush (from forest) or high ground (from hills). `visible` is a Set of tile keys the
-// owner sees (null = sees all). Returns [{ q, r, kind: 'ambush' | 'high', bonus, targets: [{ id, damage }] }]
-// with the targets hardest hit first, as the attack preview from that tile counts them (flanks included).
+// terrain advantage: an ambush (from forest), high ground (from hills), or – for an archer or catapult – a hill
+// from which it reaches an enemy beyond its usual range (hilltop reach; often out of reach of the shot back).
+// `visible` is a Set of tile keys the owner sees (null = sees all). Returns
+// [{ q, r, kind: 'ambush' | 'reach' | 'high', bonus, targets: [{ id, damage, kills, dies, bonus, reach, dist, counter }] }]
+// with the targets hardest hit first, as the attack preview from that tile counts them (flanks included). The
+// spot's kind: ambush when any target is ambushed, else reach when a target is only in range thanks to the
+// hilltop (the news worth a badge: a shot from afar, often with no blow back), else high ground.
 // Nothing for a unit that can't attack any more or after the game. Changes nothing.
 export function vantagePoints(state, unit, visible = null) {
   if (!unit || unit.hasAttacked || unit.marched || state.winner !== null) return [];
@@ -2080,20 +2084,26 @@ export function vantagePoints(state, unit, visible = null) {
     if (!near.length) continue;
     const ghost = { ...unit, q, r, fortified: false };
     const view = { ...state, units: state.units.map((u) => (u.id === unit.id ? ghost : u)) };
-    let kind = null;
+    const up = hilltopAt(view, ghost);
+    const kinds = new Set();
     let bonus = 0;
     const targets = [];
     for (const e of near) {
       const ambush = ambushBonus(view, ghost, e);
       const high = highGroundBonus(view, ghost, e);
-      if (!ambush && !high) continue;
-      kind = ambush ? 'ambush' : 'high';
+      const dist = distance(e, ghost);
+      const reach = up && dist > UNIT_TYPES[unit.type].range;
+      if (!ambush && !high && !reach) continue;
+      if (ambush) kinds.add('ambush');
+      if (high) kinds.add('high');
+      if (reach) kinds.add('reach');
       bonus = Math.max(bonus, ambush + high);
       const p = previewAttack(view, ghost, e);
-      targets.push({ id: e.id, damage: p.damage, kills: p.kills, dies: p.dies });
+      targets.push({ id: e.id, damage: p.damage, kills: p.kills, dies: p.dies, bonus: ambush + high, reach, dist, counter: p.counter });
     }
     if (!targets.length) continue;
     targets.sort((a, b) => b.damage - a.damage || a.id - b.id);
+    const kind = ['ambush', 'reach', 'high'].find((x) => kinds.has(x));
     spots.push({ q, r, kind, bonus, targets });
   }
   return spots;
@@ -2125,15 +2135,25 @@ export function vantageAt(spots, q, r) {
 }
 
 // "🌳 Ambush from the woods: +20 % attack on the Horseman (−6 HP)" – a vantage point as one line
-// ('' without one). Two or more targets: "… on 2 enemies (Horseman −6, Archer −4)".
+// ('' without one). Two or more targets: "… on 2 enemies (Horseman −6, Archer −4)". A hilltop reach spot:
+// "🏹 Hilltop reach: shoots the Warrior 3 tiles away (+20 %, −3 HP, no blow back)" (the % only with high ground).
 export function vantageText(state, spot) {
   if (!spot) return '';
   const info = VANTAGE.kinds[spot.kind];
-  const pct = `+${Math.round(spot.bonus * 100)} %`;
   const name = (t) => { const u = state.units.find((o) => o.id === t.id); return u ? unitTitle(u) : 'enemy'; };
+  const the = (t) => `${/\(/.test(name(t)) ? '' : 'the '}${name(t)}`;
   const [first] = spot.targets;
+  if (spot.kind === 'reach') {
+    const back = (t) => (t.counter ? `−${t.counter} back` : 'no blow back');
+    const pct = (t) => (t.bonus ? `+${Math.round(t.bonus * 100)} %, ` : '');
+    const what = spot.targets.length === 1
+      ? `${the(first)} ${first.dist} tiles away (${pct(first)}−${first.damage} HP, ${back(first)})`
+      : `${spot.targets.length} enemies (${spot.targets.map((t) => `${name(t)} −${t.damage}`).join(', ')})`;
+    return `${info.icon} ${info.name}: shoots ${what}`;
+  }
+  const pct = `+${Math.round(spot.bonus * 100)} %`;
   const what = spot.targets.length === 1
-    ? `${/\(/.test(name(first)) ? '' : 'the '}${name(first)} (−${first.damage} HP)`
+    ? `${the(first)} (−${first.damage} HP)`
     : `${spot.targets.length} enemies (${spot.targets.map((t) => `${name(t)} −${t.damage}`).join(', ')})`;
   return `${info.icon} ${info.name}: ${pct} attack on ${what}`;
 }
@@ -5952,9 +5972,14 @@ export function adviseTurn(state, player) {
   const lookout = vantageTip(state, mine, visible);
   if (lookout) {
     const t = getUnit(state, lookout.target.id);
-    const how = lookout.spot.kind === 'ambush' ? 'from the woods in an ambush' : 'from the high ground';
+    const reach = lookout.spot.kind !== 'ambush' && lookout.target.reach;
+    const how = lookout.spot.kind === 'ambush' ? 'from the woods in an ambush'
+      : reach ? `from the hilltop, ${lookout.target.dist} tiles away` : 'from the high ground';
     const was = lookout.here ? ` instead of −${lookout.here}` : '';
-    add('vantage', `${unitTitle(lookout.unit)} can strike the enemy ${UNIT_TYPES[t.type].name} ${how} (+${Math.round(lookout.spot.bonus * 100)} %, −${lookout.target.damage} HP${was}${lookout.target.kills ? ', destroys it' : ''}) – select it to see the marked tile.`,
+    const pct = lookout.target.bonus ? `+${Math.round(lookout.target.bonus * 100)} %` : '';
+    const edge = reach ? [pct, lookout.target.counter ? `−${lookout.target.counter} back` : 'no blow back'].filter(Boolean).join(', ')
+      : `+${Math.round(lookout.spot.bonus * 100)} %`;
+    add('vantage', `${unitTitle(lookout.unit)} can strike the enemy ${UNIT_TYPES[t.type].name} ${how} (${edge}, −${lookout.target.damage} HP${was}${lookout.target.kills ? ', destroys it' : ''}) – select it to see the marked tile.`,
       lookout.unit, { unitId: lookout.unit.id, icon: VANTAGE.kinds[lookout.spot.kind].icon, spot: { q: lookout.spot.q, r: lookout.spot.r } });
   }
 

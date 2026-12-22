@@ -2,6 +2,15 @@
 
 Newest entry on top. Format: date – what was done – test status – questions for Vladimír.
 
+## 2026-12-22 – Hilltop reach (v0.113.0)
+- **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.113.0) is ahead of `main` (v0.37.0) – please merge it.
+- Starting state green (232 logic tests + smoke).
+- Phase 42 (using the terrain), seventh own improvement. Hilltop range (v0.112.0) let shooters on hills hit 3 tiles away, but the vantage badges only spoke of ambush and high ground, so a hill from which an archer could shoot safely – out of the target's reach – looked the same as any other high ground spot, and a target on a hill too gave no badge at all.
+- `VANTAGE.kinds.reach` in `rules.js` (🏹, blue). `vantagePoints` in `game.js` now also counts a target that is only in range thanks to the hilltop; every target carries `bonus`, `reach`, `dist` and `counter`. A spot's kind is ambush, else reach (any target reached only from the hilltop), else high ground – before this the kind was whichever target came last. `vantageText` for reach: "🏹 Hilltop reach: shoots the Warrior 3 tiles away (+20 %, −3 HP, no blow back)" (the % only with high ground, "−N back" when an archer on a hill can answer). The vantage advisor hint says "from the hilltop, 3 tiles away (+20 %, no blow back, …)" with the 🏹 icon.
+- UI: `drawVantageBadge` draws a hill with an arrow on the blue disc. Help text updated. No state structure change (`state.version` unchanged), the AI is unchanged (it already uses hilltop range in its own choices).
+- Tests: +1 logic (plains vs hill, kind/bonus/targets/dist/counter, exact text, warriors get nothing, advisor tip and exact hint, an enemy archer on a hill shoots back, mixed near + far targets, only a near target = high ground, the real move and shot match with no blow back). Smoke test: an archer selected next to a hill, hovering it shows the reach line (`artifacts/screenshot-reach.png`).
+- Status: `npm run check` green (233 logic tests + smoke).
+
 ## 2026-12-22 – Hilltop range (v0.112.0)
 - **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.112.0) is ahead of `main` (v0.37.0) – please merge it.
 - Starting state green (231 logic tests + smoke).
