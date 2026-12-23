@@ -242,5 +242,8 @@ Check off `[x]` when done. Add new ideas to the end of the relevant phase or to 
 - [x] Hilltop range (⛰): an archer or catapult standing on hills shoots 1 tile farther (archer range 3) – when it attacks, strikes back, takes aim, and in the threat overlay, move exposure, enemy reach, strike planner, advisor and the AI's strike and position choices; unit panel, tooltip, attack label, tile panel, map key and help say so (own improvement)
 - [x] Hilltop reach (🏹): with an archer or catapult selected, a hill in reach from which it could shoot a visible enemy beyond its usual range gets its own blue vantage badge (a hill with an arrow); hovering (or the first tap on) the hill says how far, the damage (with the high ground bonus) and whether anything can shoot back; the 💡 vantage advisor names such a shot (own improvement)
 
+## Phase 43 – your own army (own improvements)
+- [x] Rename hero (✎): a named unit of the player gets a ✎ button next to its name in the unit panel; a small dialog takes a new name (1–16 letters, digits, spaces, ' and -, tidied, not used by any living or remembered unit, case ignored); the chronicle notes it for its owner only, the hall of fame and every panel use it, moves that can still be undone keep it, shortcuts stay quiet while typing
+
 ## Ideas (unordered)
 - Diplomacy with multiple AIs

@@ -3519,6 +3519,33 @@ try {
   if (!hillTip.includes('⛰ hilltop shot (range +1)')) throw new Error(`hilltop: tooltip says ${hillTip}`);
   await page.screenshot({ path: 'artifacts/screenshot-hilltop.png', clip: { x: Math.max(0, Math.min(hillPts.me.x, hillPts.foe.x) - 90), y: Math.max(0, Math.min(hillPts.me.y, hillPts.foe.y) - 90), width: Math.abs(hillPts.me.x - hillPts.foe.x) + 180, height: Math.abs(hillPts.me.y - hillPts.foe.y) + 180 } });
 
+  // rename hero: the selected archer gets a hero name, ✎ opens the dialog; a bad name is refused, a good one
+  // (typed with letters that are shortcuts – F fortifies, E ends the turn) is taken without triggering them
+  const renameSetup = await page.evaluate(() => {
+    const st = window.__game.getState();
+    const u = st.units.find((x) => x.id === window.__game.selectedId());
+    u.name = 'Aldric';
+    window.__game.refresh();
+    return { id: u.id, turn: st.turn, fortified: !!u.fortified };
+  });
+  await page.click('#info button[data-rename]');
+  if (!(await page.evaluate(() => document.getElementById('rename-dialog').open))) throw new Error('rename: dialog did not open');
+  await page.fill('#rename-input', '<b>Bad</b>');
+  await page.click('#rename-save');
+  const renameBad = await page.textContent('#rename-problem');
+  if (!renameBad.includes("letters, digits, spaces, ' and - only")) throw new Error(`rename: bad name gave "${renameBad}"`);
+  await page.fill('#rename-input', '');
+  await page.type('#rename-input', 'Fearless Edda');
+  await page.screenshot({ path: 'artifacts/screenshot-rename.png' });
+  await page.keyboard.press('Enter');
+  const renamed = await page.evaluate((id) => {
+    const st = window.__game.getState();
+    const u = st.units.find((x) => x.id === id);
+    return { name: u.name, turn: st.turn, fortified: !!u.fortified, open: document.getElementById('rename-dialog').open, info: document.getElementById('info').textContent };
+  }, renameSetup.id);
+  if (renamed.open || renamed.name !== 'Fearless Edda' || !renamed.info.includes('Fearless Edda')) throw new Error(`rename: ${JSON.stringify(renamed)}`);
+  if (renamed.turn !== renameSetup.turn || renamed.fortified !== renameSetup.fortified) throw new Error('rename: typing in the dialog triggered shortcuts');
+
   if (errors.length) throw new Error(errors.join('\n'));
   console.log(`SMOKE OK – turn ${turn}, screenshots in artifacts/`);
 } catch (e) {

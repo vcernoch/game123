@@ -3332,13 +3332,13 @@ export function unitTitle(unit) {
 // living or remembered unit are skipped; when all are taken, a numeral is added ("Aldric II").
 export function heroName(state, unit) {
   const names = HEROES.names;
-  const used = new Set([...state.units, ...(state.fallen || [])].map((u) => u.name).filter(Boolean));
+  const used = new Set([...state.units, ...(state.fallen || [])].map((u) => u.name).filter(Boolean).map((n) => n.toLowerCase()));
   const start = Math.abs(state.seed * 31 + unit.id * 7) % names.length;
   for (let round = 1; ; round++) {
     const suffix = round === 1 ? '' : ` ${['', '', 'II', 'III', 'IV', 'V'][round] || round}`;
     for (let i = 0; i < names.length; i++) {
       const n = names[(start + i) % names.length] + suffix;
-      if (!used.has(n)) return n;
+      if (!used.has(n.toLowerCase())) return n; // case ignored: a hero renamed "aldric" keeps "Aldric" free of a twin
     }
   }
 }
@@ -3347,6 +3347,41 @@ export function heroName(state, unit) {
 function nameHero(state, unit) {
   if (unit.name || rankOf(unit) < HEROES.minRank) return false;
   unit.name = heroName(state, unit);
+  return true;
+}
+
+// ---------- renaming heroes ----------
+// The player may give an own named unit a name of their choice. The name is tidied (trimmed, inner runs of
+// spaces made one), must be 1–HEROES.renameMax characters of letters, digits, spaces, ' and - (starting and
+// ending with a letter or digit) and must not be used by any other living or remembered unit (case ignored).
+
+// The tidied form of a typed name.
+export const tidyHeroName = (name) => String(name ?? '').trim().replace(/\s+/g, ' ');
+
+const HERO_NAME_RE = /^[\p{L}\p{N}](?:[\p{L}\p{N} '-]*[\p{L}\p{N}])?$/u;
+
+// Why the unit can't take this name ('' when it can).
+export function heroNameProblem(state, unit, name) {
+  if (!unit || !state.units.includes(unit)) return 'no such unit';
+  if (!unit.name) return 'only heroes have names';
+  if (!PLAYERS[unit.owner] || PLAYERS[unit.owner].isAI) return 'not your unit';
+  const n = tidyHeroName(name);
+  if (!n) return 'type a name';
+  if (n.length > HEROES.renameMax) return `at most ${HEROES.renameMax} characters`;
+  if (!HERO_NAME_RE.test(n)) return "letters, digits, spaces, ' and - only";
+  if (n === unit.name) return 'that is already its name';
+  const lower = n.toLowerCase();
+  const taken = [...state.units.filter((u) => u !== unit), ...(state.fallen || [])].some((u) => u.name && u.name.toLowerCase() === lower);
+  return taken ? 'another unit already bears that name' : '';
+}
+
+// Renames an own hero (see heroNameProblem). Writes a chronicle line seen by its owner. Returns true when done.
+export function renameHero(state, unitId, name) {
+  const unit = getUnit(state, unitId);
+  if (heroNameProblem(state, unit, name)) return false;
+  const old = unit.name;
+  unit.name = tidyHeroName(name);
+  addLog(state, `${old} the ${UNIT_TYPES[unit.type].name} is now called ${unit.name}`, { by: unit.owner, at: [unit], seen: [unit.owner] });
   return true;
 }
 

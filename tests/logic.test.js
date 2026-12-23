@@ -12572,3 +12572,63 @@ test('hilltop reach vantage: a hill in reach from which a shooter hits an enemy 
   assert.equal(getUnit(s, foe.id).hp, UNIT_TYPES.warrior.hp - spot.targets[0].damage);
   assert.equal(getUnit(s, me.id).hp, UNIT_TYPES.archer.hp);
 });
+
+import { renameHero, heroNameProblem, tidyHeroName } from '../src/game.js';
+
+test('rename hero: an own named unit takes a tidy, unique name; the chronicle notes it; others and bad names are refused', () => {
+  const s = createGame({ seed: 3, fog: true });
+  s.current = 0;
+  const mine = s.units.find((u) => u.owner === 0);
+  const theirs = s.units.find((u) => u.owner === 1);
+  // only heroes have names
+  assert.equal(heroNameProblem(s, mine, 'Bold'), 'only heroes have names');
+  assert.equal(renameHero(s, mine.id, 'Bold'), false);
+  mine.name = heroName(s, mine);
+  theirs.name = heroName(s, theirs);
+  const old = mine.name;
+  // the AI's heroes can't be renamed, nor a unit that isn't in the game
+  assert.equal(heroNameProblem(s, theirs, 'Bold'), 'not your unit');
+  assert.equal(heroNameProblem(s, { ...mine }, 'Bold'), 'no such unit');
+  assert.equal(heroNameProblem(s, null, 'Bold'), 'no such unit');
+  // tidying and the rules for a name
+  assert.equal(tidyHeroName('  Iron   Jan  '), 'Iron Jan');
+  assert.equal(tidyHeroName(undefined), '');
+  assert.equal(heroNameProblem(s, mine, '   '), 'type a name');
+  assert.equal(heroNameProblem(s, mine, 'x'.repeat(HEROES.renameMax + 1)), `at most ${HEROES.renameMax} characters`);
+  assert.equal(heroNameProblem(s, mine, 'x'.repeat(HEROES.renameMax)), '');
+  for (const bad of ['<b>Bad</b>', 'Jan!', '-Jan', "Jan'", 'a&b', 'Ann"']) {
+    assert.equal(heroNameProblem(s, mine, bad), "letters, digits, spaces, ' and - only", bad);
+  }
+  for (const ok of ["O'Brien", 'Anna-Lena', 'Old Tom 2', 'Šárka', 'Vladimír']) assert.equal(heroNameProblem(s, mine, ok), '', ok);
+  assert.equal(heroNameProblem(s, mine, old), 'that is already its name');
+  // names in use by any other unit – living, the enemy's or remembered – are taken (case ignored)
+  assert.equal(heroNameProblem(s, mine, theirs.name.toUpperCase()), 'another unit already bears that name');
+  s.fallen = [{ name: 'Gone Gus', type: 'warrior', owner: 0, xp: 3, kills: 1, fate: 'fell', turn: 1 }];
+  assert.equal(heroNameProblem(s, mine, 'gone gus'), 'another unit already bears that name');
+  // a refused name changes nothing
+  const logLen = s.log.length;
+  assert.equal(renameHero(s, mine.id, 'Jan!'), false);
+  assert.equal(mine.name, old);
+  assert.equal(s.log.length, logLen);
+  // the rename itself: tidy name, a chronicle line only its owner sees, state stays valid and serializable
+  assert.equal(renameHero(s, mine.id, '  Iron   Jan '), true);
+  assert.equal(mine.name, 'Iron Jan');
+  const entry = s.log[s.log.length - 1];
+  assert.equal(entry.msg, `${old} the ${UNIT_TYPES[mine.type].name} is now called Iron Jan`);
+  assert.deepEqual(entry.seen, [0]);
+  assert.ok(logFor(s, 0).some((e) => e.msg === entry.msg));
+  assert.ok(!logFor(s, 1).some((e) => e.msg === entry.msg), 'the enemy does not hear of it');
+  assert.equal(unitTitle(mine), `Iron Jan (${UNIT_TYPES[mine.type].name})`);
+  assert.equal(stateProblem(JSON.parse(JSON.stringify(s))), null);
+  // the old name is free again, and an automatic name never twins a chosen one (case ignored)
+  assert.equal(heroNameProblem(s, theirs, old), 'not your unit');
+  const other = { id: 9999 };
+  const auto = heroName(s, other);
+  assert.notEqual(auto.toLowerCase(), 'iron jan');
+  mine.name = auto.toLowerCase();
+  assert.notEqual(heroName(s, other).toLowerCase(), auto.toLowerCase(), 'a chosen lower-case twin keeps the automatic name taken');
+  // the hall of fame shows the new name
+  mine.name = 'Iron Jan';
+  mine.kills = 2;
+  assert.ok(hallOfFame(s, 0).some((h) => h.name === 'Iron Jan'));
+});

@@ -17,7 +17,7 @@ import {
   dailyDay, dailyChallenge, dailyOf, dailyDate, dailyText, dailyResult, dailyResultText,
   dailyWeek, dailyWeekTip, dailyStreak, dailyStreakText, shareText,
   challengeOf, challengeCode, parseChallenge, challengeLink, challengeText, parseRival, rivalText, rivalOutcome, rivalLine,
-  enemyIntel, intelText, intelSummary, intelRowText, rangeAt, hilltopAt,
+  enemyIntel, intelText, intelSummary, intelRowText, rangeAt, hilltopAt, renameHero, heroNameProblem,
 } from './game.js';
 import { createAnimator } from './anim.js';
 import { decideTap } from './input.js';
@@ -29,7 +29,7 @@ import { SHORTCUTS, keyAction, recruitKey } from './keys.js';
 import { render, renderMinimap, canvasSize, pickHex, tileCenter, drawKeySample } from './render.js';
 import { key, neighbors, distance } from './hex.js';
 import {
-  UNIT_TYPES, TERRAIN, PLAYERS, DIFFICULTY, BUILDINGS, RANKS, FACTIONS, MAP_SIZES, MINIMAP, RIVER, HAPPENINGS, FORTIFY, FORCED_MARCH, TERRITORY, ECONOMY, RESOURCES, HIGH_GROUND, HILLTOP, AMBUSH, TANGLE, CHARGE, INSPIRE, RUINS, PILLAGE, REPAIR, ROADWORK, TIMBER, PLANTING, FARMS, STOCKADE, BEACON, SENTRY, FOCUS, LEVY, PERKS, SEASONS, LEDGER, OUTLOOK, BREACH, OVERWATCH, COVER, SCREEN, SAVE_SLOTS, PINS,
+  UNIT_TYPES, TERRAIN, PLAYERS, DIFFICULTY, BUILDINGS, RANKS, FACTIONS, MAP_SIZES, MINIMAP, RIVER, HAPPENINGS, FORTIFY, FORCED_MARCH, TERRITORY, ECONOMY, RESOURCES, HIGH_GROUND, HILLTOP, AMBUSH, TANGLE, CHARGE, INSPIRE, RUINS, PILLAGE, REPAIR, ROADWORK, TIMBER, PLANTING, FARMS, STOCKADE, BEACON, SENTRY, FOCUS, LEVY, PERKS, SEASONS, LEDGER, OUTLOOK, BREACH, OVERWATCH, COVER, SCREEN, SAVE_SLOTS, PINS, HEROES,
 } from './rules.js';
 
 const SAVE_KEY = 'game123-save';
@@ -154,6 +154,44 @@ function perkPanel(u) {
   }
   return `${html}</div>`;
 }
+
+// ---------- renaming heroes ----------
+let renameId = null; // id of the hero the rename dialog is for
+
+const canRename = (u) => !!u && !!u.name && u.owner === 0 && !busy() && state.winner === null;
+
+function openRename() {
+  const u = selectedUnit();
+  if (!canRename(u)) return;
+  renameId = u.id;
+  $('rename-label').textContent = `New name for ${u.name} the ${UNIT_TYPES[u.type].name}`;
+  $('rename-input').value = u.name;
+  $('rename-input').maxLength = HEROES.renameMax;
+  $('rename-problem').textContent = '';
+  $('rename-dialog').showModal();
+  $('rename-input').select();
+}
+
+function submitRename() {
+  const u = renameId === null ? null : getUnit(state, renameId);
+  const name = $('rename-input').value;
+  const problem = u ? heroNameProblem(state, u, name) : 'no such unit';
+  if (problem === 'that is already its name') { $('rename-dialog').close(); return; }
+  if (problem || !renameHero(state, u.id, name)) { $('rename-problem').textContent = `✖ ${problem || 'not possible'}`; return; }
+  // the moves that can still be undone keep the new name, so an undo doesn't quietly take it back
+  for (const snap of undoStack) {
+    const old = getUnit(snap, u.id);
+    if (old) old.name = u.name;
+  }
+  $('rename-dialog').close();
+  sound.play('click');
+  save();
+  draw();
+}
+
+$('rename-form').addEventListener('submit', (ev) => { ev.preventDefault(); submitRename(); });
+$('rename-cancel').addEventListener('click', () => $('rename-dialog').close());
+$('rename-input').addEventListener('input', () => { $('rename-problem').textContent = ''; });
 
 function perkSelected(perk) {
   if (busy() || state.winner !== null) return;
@@ -615,7 +653,8 @@ function updateHud() {
   let html = '';
   if (u) {
     const t = UNIT_TYPES[u.type];
-    html += `<h3>${u.name ? `<span class="hero">${esc(u.name)}</span> ` : ''}${t.name} <span class="tag" style="background:${PLAYERS[u.owner].color}">${PLAYERS[u.owner].name}</span></h3>
+    const renameBtn = canRename(u) ? '<button data-rename class="secondary rename-btn" title="Give this hero a name of your choice" aria-label="Rename hero">✎</button>' : '';
+    html += `<h3>${u.name ? `<span class="hero">${esc(u.name)}</span>${renameBtn} ` : ''}${t.name} <span class="tag" style="background:${PLAYERS[u.owner].color}">${PLAYERS[u.owner].name}</span></h3>
       <p>HP ${u.hp}/${t.hp} · Attack ${fmt(t.atk * rankMult(u) * perkAttackMult(u))} · Defense ${fmt(t.def * rankMult(u))} · Range ${rangeAt(state, u)}${hilltopAt(state, u) ? ' (⛰ hilltop)' : ''}</p>
       <p>Move ${fmt(u.movesLeft)}/${unitMove(state, u)}${u.fortified ? '' : u.hasAttacked ? (u.movesLeft > 0 ? ' · already attacked' : ' · done for this turn') : ''}${chargeReady(state, u) ? ` · <span class="charge">charge ready (+${Math.round(CHARGE.atkBonus * 100)} %)</span>` : ''}</p>
       <p>${rankLine(u)}</p>${perkText(u) ? `<p class="perks">Perks: ${perkText(u)}</p>` : ''}${inspireLine(u)}${screenLine(u)}${bountyLine(u)}${outlookLine(u)}${reachLine(u)}${strikeLine(u)}${healLine(u)}${restLine(u)}${coverLine(u)}${frostLine(u)}${t.desc ? `<p class="hint">${t.desc}</p>` : ''}`;
@@ -2313,6 +2352,7 @@ $('army').addEventListener('click', (ev) => {
 });
 $('info').addEventListener('click', (ev) => {
   if (ev.target.closest('button[data-undo]')) { undoMove(); return; }
+  if (ev.target.closest('button[data-rename]')) { openRename(); return; }
   const pk = ev.target.closest('button[data-pin-kind]');
   if (pk) { pinMode = pk.dataset.pinKind; pinChoice = pinMode; pinStatus = ''; sound.play('click'); draw(); return; }
   const pg = ev.target.closest('button[data-pin-go]');
@@ -2388,7 +2428,7 @@ $('keys-open').addEventListener('click', () => $('keys-dialog').showModal());
 $('keys-list').innerHTML = SHORTCUTS.map((s) => `<dt><kbd>${s.keys}</kbd></dt><dd>${s.text}</dd>`).join('');
 
 window.addEventListener('keydown', (ev) => {
-  if ($('new-game-dialog').open) return; // keys belong to the dialog
+  if ($('new-game-dialog').open || $('rename-dialog').open) return; // keys belong to the dialog
   if (ev.ctrlKey || ev.metaKey || ev.altKey) return; // leave browser shortcuts alone
   const act = keyAction(ev.key, ev.shiftKey);
   if (!act) return;

@@ -574,9 +574,11 @@ export const SENTRY = { radius: 2 };
 // Heroes: a unit that reaches rank `minRank` (Veteran) gets a name of its own and keeps it for life
 // (also when retrained). Kills are counted per unit; named units that fall or are disbanded are kept
 // in `state.fallen`, so the end-of-game hall of fame remembers them. `hallSize` heroes per side are shown.
+// The player can rename an own hero (`renameMax` characters at most; letters, digits, spaces, ' and -).
 export const HEROES = {
   minRank: 1,
   hallSize: 3,
+  renameMax: 16,
   names: [
     'Aldric', 'Brenna', 'Corwin', 'Dagny', 'Edric', 'Freya', 'Gareth', 'Hilda', 'Ivo', 'Jorunn',
     'Kestrel', 'Leofric', 'Maren', 'Nolan', 'Osric', 'Petra', 'Quill', 'Rowan', 'Sigrun', 'Tamsin',

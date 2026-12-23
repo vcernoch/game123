@@ -230,6 +230,10 @@ kbd { font: 600 11px ui-monospace, monospace; background: #3c434f; color: var(--
 #keys-list dt { white-space: nowrap; }
 #keys-list dd { margin: 0; color: var(--muted); }
 #keys-dialog form { display: flex; justify-content: flex-end; }
+#rename-form label { display: block; font-size: 14px; opacity: 0.85; margin-bottom: 4px; }
+#rename-input { width: 100%; box-sizing: border-box; font-size: 16px; padding: 6px 8px; }
+.rename-problem { min-height: 1.2em; margin: 6px 0 0; font-size: 13px; color: #ff9a8a; }
+.rename-btn { padding: 0 6px; margin-left: 4px; font-size: 13px; line-height: 1.4; vertical-align: middle; }
 .keys-btn { margin-top: 8px; }
 #slots, #history { list-style: none; margin: 0 0 10px; padding: 0; display: grid; gap: 6px; }
 #slots li, #history li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 8px; border: 1px solid rgba(255,255,255,0.12); border-radius: 6px; }

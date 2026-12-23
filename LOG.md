@@ -2,6 +2,16 @@
 
 Newest entry on top. Format: date – what was done – test status – questions for Vladimír.
 
+## 2026-12-23 – Rename hero (v0.114.0)
+- **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.114.0) is ahead of `main` (v0.37.0) – please merge it.
+- Starting state green (233 logic tests + smoke).
+- Phase 42 was done, so I opened phase 43 (your own army, own improvement). I first looked at a "narrow pass" defense bonus between mountains and water, but on generated maps such tiles are very rare (0–3 per map), so it would hardly matter; dropped. Heroes got automatic names only, and a player who follows a unit through a whole war had no way to make it their own.
+- `HEROES.renameMax` (16) in `rules.js`. In `game.js`: `tidyHeroName` (trim, single spaces), `heroNameProblem(state, unit, name)` → '' or the reason (no such unit, not a hero, an AI unit, empty, too long, characters outside letters/digits/space/'/-, starting and ending with a letter or digit, the same name, used by another living or remembered unit – case ignored), `renameHero(state, id, name)` with a chronicle line seen only by the owner. `heroName` now ignores case when it skips used names, so an automatic name never twins a chosen one.
+- UI: a small ✎ button next to an own hero's name in the unit panel (not while busy or after the game) opens a `<dialog>` with the name, the reason for a refused name, Cancel/Save; Enter saves. Keyboard shortcuts are ignored while the dialog is open (typing F or E would otherwise fortify or end the turn). Snapshots in the undo stack get the new name too, so undoing a move doesn't take it back. Known limitation: "Restart turn" and "Earlier turns" restore the board as it was, including the old name. Help text updated.
+- No state structure change (`state.version` unchanged – names were already stored and validated). No AI change.
+- Tests: +1 logic (only heroes, not the AI's, missing units, tidying, length limit, refused characters incl. HTML, accepted names with diacritics and apostrophes, same name, taken by a living / enemy / fallen unit with case ignored, refusals change nothing, chronicle text and visibility, state stays valid, automatic names avoid a chosen lower-case twin, hall of fame). Smoke test: ✎ opens the dialog, `<b>Bad</b>` is refused with the reason, "Fearless Edda" typed and saved with Enter, the panel shows it and the turn/fortify state is unchanged (`artifacts/screenshot-rename.png`).
+- Status: `npm run check` green (234 logic tests + smoke).
+
 ## 2026-12-22 – Hilltop reach (v0.113.0)
 - **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.113.0) is ahead of `main` (v0.37.0) – please merge it.
 - Starting state green (232 logic tests + smoke).
