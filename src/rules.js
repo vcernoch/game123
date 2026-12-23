@@ -586,6 +586,9 @@ export const HEROES = {
   ],
 };
 
+// Service record: every unit counts the turn it joined, its battles and the cities it took (see serviceText).
+export const SERVICE = { icon: '📜' };
+
 // Inspiration: a named hero steadies the own units standing next to it – they get +defBonus defense
 // (also when counterattacking). The hero itself doesn't profit and several heroes don't stack.
 export const INSPIRE = { defBonus: 0.1, range: 1 };

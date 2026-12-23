@@ -3546,6 +3546,11 @@ try {
   if (renamed.open || renamed.name !== 'Fearless Edda' || !renamed.info.includes('Fearless Edda')) throw new Error(`rename: ${JSON.stringify(renamed)}`);
   if (renamed.turn !== renameSetup.turn || renamed.fortified !== renameSetup.fortified) throw new Error('rename: typing in the dialog triggered shortcuts');
 
+  // service record: the own unit's panel shows when it joined and its battles
+  const service = await page.evaluate(() => document.querySelector('#info .service')?.textContent || '');
+  if (!/^📜 (Joined this turn|Since turn \d+ \(\d+ turns?\)) · (no battles yet|\d+ battles?)/.test(service)) throw new Error(`service record: "${service}"`);
+  await page.screenshot({ path: 'artifacts/screenshot-service.png' });
+
   if (errors.length) throw new Error(errors.join('\n'));
   console.log(`SMOKE OK – turn ${turn}, screenshots in artifacts/`);
 } catch (e) {

@@ -11641,7 +11641,7 @@ import { cityView, cityViews, citySeenText, seenTerritoryOwner, rememberCities }
 
 test('city memory: a city out of sight shows what was last seen of it, refreshed whenever it comes into sight', () => {
   const s = createGame({ seed: 3 });
-  assert.equal(s.version, 50);
+  assert.ok(s.version >= 50, "city memory arrived in version 50");
   const capital = s.cities.find((c) => c.owner === 0);
   const vis = () => visibleTiles(s, 0);
   // a neutral city the player hasn't explored yet
@@ -12631,4 +12631,90 @@ test('rename hero: an own named unit takes a tidy, unique name; the chronicle no
   mine.name = 'Iron Jan';
   mine.kills = 2;
   assert.ok(hallOfFame(s, 0).some((h) => h.name === 'Iron Jan'));
+});
+
+import { serviceRecord, serviceText } from '../src/game.js';
+import { SERVICE } from '../src/rules.js';
+
+test('service record: units count the turn they joined, their battles and the cities they took; replay, hall of fame, validation', () => {
+  const s = createGame({ seed: 3, fog: false });
+  // starting units joined in turn 1; a fresh recruit has seen nothing yet
+  for (const u of s.units) assert.equal(u.born, 1);
+  const mine = s.units.find((u) => u.owner === 0 && u.type === 'warrior');
+  assert.deepEqual(serviceRecord(s, mine), { born: 1, turns: 0, battles: 0, taken: 0, kills: 0 });
+  assert.equal(serviceText(s, mine), `${SERVICE.icon} Joined this turn · no battles yet`);
+  // a fight: both sides count one battle, the event replays it exactly
+  s.turn = 4;
+  s.units = s.units.filter((u) => u === mine || u.owner === 0);
+  const spot = neighbors(mine.q, mine.r).find((n) => isPassable(s, n.q, n.r) && !unitAt(s, n.q, n.r) && !cityAt(s, n.q, n.r));
+  const foe = spawnUnit(s, 'warrior', 1, spot.q, spot.r);
+  assert.equal(foe.born, 4);
+  foe.hp = 30; // sturdy enough to survive
+  mine.movesLeft = 1; mine.hasAttacked = false;
+  s.current = 0;
+  drainEvents(s);
+  const before = cloneState(s);
+  assert.equal(attack(s, mine.id, foe.id), true);
+  assert.equal(mine.battles, 1);
+  assert.equal(foe.battles, 1);
+  for (const ev of drainEvents(s)) applyEvent(before, ev);
+  assert.equal(getUnit(before, mine.id).battles, 1);
+  assert.equal(getUnit(before, foe.id).battles, 1);
+  assert.equal(serviceText(s, mine), `${SERVICE.icon} Since turn 1 (3 turns) · 1 battle`);
+  // a capture counts for the conqueror, also on replay
+  const town = s.cities.find((c) => c.owner === null);
+  s.units = s.units.filter((u) => u === mine || (u.q !== town.q || u.r !== town.r));
+  const near = neighbors(town.q, town.r).find((n) => isPassable(s, n.q, n.r) && !unitAt(s, n.q, n.r) && !cityAt(s, n.q, n.r));
+  mine.q = near.q; mine.r = near.r; mine.movesLeft = 5; mine.hasAttacked = false;
+  s.units = s.units.filter((u) => u !== foe); // no zone of control in the way
+  drainEvents(s);
+  const before2 = cloneState(s);
+  assert.equal(moveUnit(s, mine.id, town.q, town.r), true);
+  assert.equal(town.owner, 0);
+  assert.equal(mine.taken, 1);
+  for (const ev of drainEvents(s)) applyEvent(before2, ev);
+  assert.equal(getUnit(before2, mine.id).taken, 1);
+  mine.kills = 2; mine.battles = 3;
+  assert.equal(serviceText(s, mine), `${SERVICE.icon} Since turn 1 (3 turns) · 3 battles · 2 kills · 1 city taken`);
+  mine.taken = 2;
+  assert.match(serviceText(s, mine), /2 cities taken$/);
+  // a unit from an older save knows no start
+  const old = { ...mine };
+  delete old.born;
+  assert.equal(serviceRecord(s, old).born, null);
+  assert.equal(serviceText(s, old), `${SERVICE.icon} 3 battles · 2 kills · 2 cities taken`);
+  // the hall of fame carries battles and cities, also for the fallen
+  mine.name = heroName(s, mine);
+  const row = hallOfFame(s, 0).find((h) => h.id === mine.id);
+  assert.equal(row.battles, 3);
+  assert.equal(row.taken, 2);
+  s.fallen.push({ name: 'Gone Gus', type: 'archer', owner: 0, xp: 3, kills: 5, fate: 'fell', turn: 3, born: 1, battles: 6, taken: 1 });
+  const gus = hallOfFame(s, 0).find((h) => h.name === 'Gone Gus');
+  assert.equal(gus.battles, 6);
+  assert.equal(gus.taken, 1);
+  // state stays valid; bad records are refused
+  assert.equal(stateProblem(JSON.parse(JSON.stringify(s))), null);
+  for (const [k, v] of [['born', 0], ['born', 99], ['battles', -1], ['battles', 1.5], ['taken', 'x']]) {
+    const bad = JSON.parse(JSON.stringify(s));
+    bad.units.find((u) => u.id === mine.id)[k] = v;
+    assert.ok(stateProblem(bad), `${k} = ${v}`);
+  }
+  // an older save migrates with no records
+  const v50 = JSON.parse(JSON.stringify(s));
+  v50.version = 50;
+  for (const u of v50.units) { delete u.born; delete u.battles; delete u.taken; }
+  const m = migrateState(v50);
+  assert.equal(m.version, STATE_VERSION);
+  assert.equal(stateProblem(m), null);
+});
+
+test('service record: a fallen hero keeps its record in the hall of fame after a real AI-vs-AI game', () => {
+  const s = createGame({ seed: 4 });
+  for (let i = 0; i < 80 && s.winner === null; i++) { runAITurn(s); endTurn(s); }
+  const battles = s.units.reduce((n, u) => n + (u.battles || 0), 0) + s.fallen.reduce((n, f) => n + (f.battles || 0), 0);
+  assert.ok(battles > 0, 'some battles were fought');
+  for (const u of s.units) assert.ok(u.born >= 1 && u.born <= s.turn);
+  for (const f of s.fallen) assert.ok(f.born >= 1 && Number.isInteger(f.battles ?? 0), 'a fallen hero keeps its record');
+  if (s.fallen.some((f) => f.fate === 'fell')) assert.ok(s.fallen.some((f) => f.battles >= 1));
+  assert.equal(stateProblem(JSON.parse(JSON.stringify(s))), null);
 });

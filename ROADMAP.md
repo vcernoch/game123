@@ -244,6 +244,7 @@ Check off `[x]` when done. Add new ideas to the end of the relevant phase or to 
 
 ## Phase 43 – your own army (own improvements)
 - [x] Rename hero (✎): a named unit of the player gets a ✎ button next to its name in the unit panel; a small dialog takes a new name (1–16 letters, digits, spaces, ' and -, tidied, not used by any living or remembered unit, case ignored); the chronicle notes it for its owner only, the hall of fame and every panel use it, moves that can still be undone keep it, shortcuts stay quiet while typing
+- [x] Service record (📜): every unit keeps the turn it joined the army, the battles it fought (attacking or attacked) and the cities it took next to its kills; the unit panel of an own unit shows "📜 Since turn 3 (4 turns) · 7 battles · 2 kills · 1 city taken", the hall of fame adds battles and cities, fallen heroes keep their record (own improvement)
 
 ## Ideas (unordered)
 - Diplomacy with multiple AIs

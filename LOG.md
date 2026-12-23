@@ -2,6 +2,17 @@
 
 Newest entry on top. Format: date – what was done – test status – questions for Vladimír.
 
+## 2026-12-23 – Service record (v0.115.0)
+- **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.115.0) is ahead of `main` (v0.37.0) – please merge it.
+- Starting state green (234 logic tests + smoke).
+- Phase 43 (your own army, own improvement), second task. A unit's story was only its rank and kills; a warrior that held a city through five assaults or took three towns looked the same as a fresh recruit with no kills. Now every unit keeps a small service record.
+- `SERVICE` in `rules.js` (icon 📜). In `game.js`: `spawnUnit` stores `born` (the turn it joined; every spawn path – recruits, levies, ruins, starting units – goes through it), `attack` adds one to `battles` for both sides (only fights through `attack`; wall volleys and aimed shots don't count), a capture in `moveUnit` adds one to the conqueror's `taken`. The attack event carries `attackerBattles` / `defenderBattles`, the capture event `unitId` / `taken`, so replays are exact. `rememberHero` keeps `born` / `battles` / `taken` for the fallen, `hallOfFame` rows carry `battles` and `taken`. `serviceRecord(state, unit)` and `serviceText` ("📜 Since turn 3 (4 turns) · 7 battles · 2 kills · 1 city taken", "📜 Joined this turn · no battles yet"; a unit from an older save has no start part).
+- UI: a 📜 line under the rank in the unit panel of own units only (the enemy's history stays unknown), the hall of fame adds "· 6 battles · 1 city taken". Help text updated. No AI change.
+- State structure: `state.version` 51 (optional `born`, `battles`, `taken` on units and fallen entries), trivial migration (old units simply have no start); `stateProblem` validates them (`born` between 1 and the current turn).
+- Test adjusted (not weakened): the city memory test asserted `version === 50` for a new game; it now checks `>= 50` (city memory arrived in version 50, which is what it meant).
+- Tests: +2 logic (start turn of starting units and recruits, texts, a fight counts for both sides and replays, a capture counts and replays, an older unit without start, hall of fame rows incl. the fallen, validation of bad values, migration from 50; a real AI-vs-AI game fights battles, keeps valid records and fallen entries). Smoke test: the own unit's panel shows the 📜 line (`artifacts/screenshot-service.png`).
+- Status: `npm run check` green (236 logic tests + smoke).
+
 ## 2026-12-23 – Rename hero (v0.114.0)
 - **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.114.0) is ahead of `main` (v0.37.0) – please merge it.
 - Starting state green (233 logic tests + smoke).

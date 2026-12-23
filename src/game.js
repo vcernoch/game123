@@ -4,7 +4,7 @@ import { generateMap, hasRiverEdge } from './map.js';
 import {
   TERRAIN, UNIT_TYPES, PLAYERS, ECONOMY, VISION, DIFFICULTY, BUILDINGS, BUILDING_EFFECTS, RANKS, XP, ROAD_COST, RIVER, FLANK, HIGH_GROUND, HILLTOP, AMBUSH, TANGLE, VANTAGE, CHARGE, SKIRMISH, PURSUIT, INSPIRE,
   COVER_SPOT, FACTIONS, NO_FACTION, MAP_SIZES, HAPPENINGS, FORTIFY, TERRITORY, RESOURCES,
-  UPGRADES, UPGRADE, DISBAND, SIGHTINGS, RUINS, EXPLORE, PATROL, FOLLOW, HEAL_TRIP, PILLAGE, SACK, BOUNTY, REPAIR, ROADWORK, TIMBER, PLANTING, FARMS, SENTRY, VOLLEY, FORCED_MARCH, ANIM_SPEEDS, HEROES, MILESTONES, ADVISOR, COMBAT, GROWTH, TRADE, UNREST, FOCUS, LEVY, PERKS, SEASONS, LEDGER, OUTLOOK, EXPOSURE, HEAL_FORECAST, REST_SPOT, SIEGE, BREACH, STOCKADE, BEACON, OVERWATCH, COVER, SCREEN, STRIKES, SAVE_SLOTS, TURN_HISTORY, PINS, CITY_LIST, INTEL, HEADING, MAP_KEY, SCORE, RECORDS, MEDALS, CAREER, DAILY, SHARE, CHALLENGE, RIVAL,
+  UPGRADES, UPGRADE, DISBAND, SIGHTINGS, RUINS, EXPLORE, PATROL, FOLLOW, HEAL_TRIP, PILLAGE, SACK, BOUNTY, REPAIR, ROADWORK, TIMBER, PLANTING, FARMS, SENTRY, VOLLEY, FORCED_MARCH, ANIM_SPEEDS, HEROES, SERVICE, MILESTONES, ADVISOR, COMBAT, GROWTH, TRADE, UNREST, FOCUS, LEVY, PERKS, SEASONS, LEDGER, OUTLOOK, EXPOSURE, HEAL_FORECAST, REST_SPOT, SIEGE, BREACH, STOCKADE, BEACON, OVERWATCH, COVER, SCREEN, STRIKES, SAVE_SLOTS, TURN_HISTORY, PINS, CITY_LIST, INTEL, HEADING, MAP_KEY, SCORE, RECORDS, MEDALS, CAREER, DAILY, SHARE, CHALLENGE, RIVAL,
 } from './rules.js';
 import { createRng } from './rng.js';
 
@@ -137,7 +137,7 @@ function countStat(state, name, player) {
   state.stats[name][player]++;
 }
 
-export const STATE_VERSION = 50;
+export const STATE_VERSION = 51;
 
 // Converts a saved state of an older version to the current one; returns null for an unknown format.
 export function migrateState(s) {
@@ -352,6 +352,10 @@ export function migrateState(s) {
       });
     }
     s.version = 50;
+  }
+  if (s.version === 50) {
+    // service records arrived in version 51: units already in the field have no `born` / `battles` / `taken`
+    s.version = 51;
   }
   return s.version === STATE_VERSION ? s : null;
 }
@@ -1075,6 +1079,7 @@ export function applyEvent(state, ev) {
       d.xp = ev.defenderXp ?? d.xp;
       if (ev.defenderName) d.name = ev.defenderName;
       if (ev.defenderKills) d.kills = ev.defenderKills;
+      if (ev.defenderBattles) d.battles = ev.defenderBattles;
     }
     if (a) {
       delete a.fortified;
@@ -1087,6 +1092,7 @@ export function applyEvent(state, ev) {
       a.xp = ev.attackerXp ?? a.xp;
       if (ev.attackerName) a.name = ev.attackerName;
       if (ev.attackerKills) a.kills = ev.attackerKills;
+      if (ev.attackerBattles) a.battles = ev.attackerBattles;
     }
     if (ev.killed) removeUnit(state, ev.defenderId);
     if (ev.died) removeUnit(state, ev.attackerId);
@@ -1117,6 +1123,8 @@ export function applyEvent(state, ev) {
       if (ev.size) { c.size = ev.size; c.growth = 0; }
       if (ev.unrest) c.unrest = ev.unrest; else delete c.unrest;
     }
+    const taker = ev.unitId !== undefined ? getUnit(state, ev.unitId) : null;
+    if (taker && ev.taken) taker.taken = ev.taken; // service record of the conqueror
     if (ev.sack) { state.gold[ev.from] -= ev.sack; state.gold[ev.owner] += ev.sack; } // the sacked treasury moves
   } else if (ev.type === 'focus') {
     const c = state.cities.find((x) => x.id === ev.cityId);
@@ -3389,16 +3397,46 @@ export function renameHero(state, unitId, name) {
 function rememberHero(state, unit, fate) {
   if (!unit.name) return;
   if (!state.fallen) state.fallen = [];
-  state.fallen.push({ name: unit.name, type: unit.type, owner: unit.owner, xp: unit.xp || 0, kills: unit.kills || 0, fate, turn: state.turn });
+  const entry = { name: unit.name, type: unit.type, owner: unit.owner, xp: unit.xp || 0, kills: unit.kills || 0, fate, turn: state.turn };
+  for (const k of ['born', 'battles', 'taken']) if (unit[k] !== undefined) entry[k] = unit[k];
+  state.fallen.push(entry);
+}
+
+// ---------- service record ----------
+// Every unit keeps a record of its service: `born` (the turn it joined, missing for units from games
+// saved before version 51), `battles` (fights it took part in through `attack`, as attacker or defender)
+// and `taken` (cities it captured), next to its kills. Shown in the unit panel and the hall of fame.
+
+// { born, turns, battles, taken, kills } – `born` / `turns` null when unknown.
+export function serviceRecord(state, unit) {
+  const born = Number.isInteger(unit.born) ? unit.born : null;
+  return {
+    born,
+    turns: born === null ? null : Math.max(0, state.turn - born),
+    battles: unit.battles || 0,
+    taken: unit.taken || 0,
+    kills: unit.kills || 0,
+  };
+}
+
+// "📜 Since turn 3 (4 turns) · 7 battles · 2 kills · 1 city taken" – a fresh recruit: "📜 Joined this turn · no battles yet".
+export function serviceText(state, unit) {
+  const r = serviceRecord(state, unit);
+  const parts = [];
+  if (r.born !== null) parts.push(r.turns === 0 ? 'Joined this turn' : `Since turn ${r.born} (${plural(r.turns, 'turn')})`);
+  parts.push(r.battles ? plural(r.battles, 'battle') : 'no battles yet');
+  if (r.kills) parts.push(plural(r.kills, 'kill'));
+  if (r.taken) parts.push(`${r.taken} ${r.taken === 1 ? 'city' : 'cities'} taken`);
+  return `${SERVICE.icon} ${parts.join(' · ')}`;
 }
 
 // The player's best units of the game: living and remembered named units plus any unit with kills,
 // best first (kills, then experience, then the living). Each row: { name, type, kills, xp, rank, fate }.
 export function hallOfFame(state, player, limit = HEROES.hallSize) {
   const living = state.units.filter((u) => u.owner === player && (u.name || u.kills))
-    .map((u) => ({ name: u.name || null, type: u.type, kills: u.kills || 0, xp: u.xp || 0, fate: 'alive', id: u.id }));
+    .map((u) => ({ name: u.name || null, type: u.type, kills: u.kills || 0, xp: u.xp || 0, battles: u.battles || 0, taken: u.taken || 0, fate: 'alive', id: u.id }));
   const gone = (state.fallen || []).filter((f) => f.owner === player)
-    .map((f) => ({ name: f.name, type: f.type, kills: f.kills, xp: f.xp, fate: f.fate, turn: f.turn }));
+    .map((f) => ({ name: f.name, type: f.type, kills: f.kills, xp: f.xp, battles: f.battles || 0, taken: f.taken || 0, fate: f.fate, turn: f.turn }));
   return [...living, ...gone]
     .sort((a, b) => b.kills - a.kills || b.xp - a.xp || (a.fate === 'alive' ? 0 : 1) - (b.fate === 'alive' ? 0 : 1))
     .slice(0, limit)
@@ -4185,6 +4223,7 @@ export function spawnUnit(state, type, owner, q, r, xp = 0, extra = {}) {
     movesLeft: 0,
     hasAttacked: true,
     xp,
+    born: state.turn, // service record: the turn it joined the army
   };
   nameHero(state, unit); // e.g. an academy recruit starts as a Veteran
   state.units.push(unit);
@@ -4225,7 +4264,8 @@ export function moveUnit(state, unitId, q, r) {
     if (prev !== null) city.unrest = UNREST.turns; // the people of a conquered city resist (neutral ones join willingly)
     else delete city.unrest;
     const sack = prev === null ? 0 : sackGold(state, prev, city); // counted before the gold moves
-    const ev = { type: 'capture', cityId: city.id, owner: unit.owner, size: city.size, unrest: cityUnrest(city) };
+    unit.taken = (unit.taken || 0) + 1; // service record
+    const ev = { type: 'capture', cityId: city.id, owner: unit.owner, size: city.size, unrest: cityUnrest(city), unitId: unit.id, taken: unit.taken };
     if (sack) Object.assign(ev, { sack, from: prev });
     emit(state, ev);
     if (sack) { state.gold[prev] -= sack; state.gold[unit.owner] += sack; }
@@ -4309,6 +4349,8 @@ export function attack(state, attackerId, defenderId) {
   a.movesLeft = keep;
   if (keep > 0) a.raided = true; // marks the hit-and-run until the end of the turn
   a.moved = true;
+  a.battles = (a.battles || 0) + 1; // service record: both sides fought one more battle
+  d.battles = (d.battles || 0) + 1;
   const aName = unitTitle(a);
   const dName = unitTitle(d);
   // the fight is seen by both participants and anyone who sees at least one of the tiles (computed before units are lost)
@@ -4364,6 +4406,8 @@ export function attack(state, attackerId, defenderId) {
   if (d.name) ev.defenderName = d.name;
   if (a.kills) ev.attackerKills = a.kills;
   if (d.kills) ev.defenderKills = d.kills;
+  ev.attackerBattles = a.battles;
+  ev.defenderBattles = d.battles;
   if (ev.breach && ev.breach.fresh) {
     const city = state.cities.find((c) => c.id === ev.breach.cityId);
     addLog(state, `${PLAYERS[a.owner].name}: ${aName} breached the walls of ${city.name}`, fight);
@@ -7097,6 +7141,9 @@ export function stateProblem(s) {
       && u.perks.every((p) => Object.hasOwn(PERKS.kinds, p)))) return `unit ${u.id} has bad perks`;
     if (u.name !== undefined && !(typeof u.name === 'string' && u.name.length > 0 && u.name.length <= 40)) return `unit ${u.id} has a bad name`;
     if (u.kills !== undefined && !(isInt(u.kills) && u.kills >= 0)) return `unit ${u.id} has bad kills`;
+    if (u.born !== undefined && !(isInt(u.born) && u.born >= 1 && u.born <= s.turn)) return `unit ${u.id} has a bad service start`;
+    if (u.battles !== undefined && !(isInt(u.battles) && u.battles >= 0)) return `unit ${u.id} has bad battles`;
+    if (u.taken !== undefined && !(isInt(u.taken) && u.taken >= 0)) return `unit ${u.id} has bad cities taken`;
   }
   if (s.fallen !== undefined) {
     if (!Array.isArray(s.fallen)) return 'bad hall of fame';
