@@ -195,6 +195,7 @@ fieldset small.challenge-current:empty { display: none; }
 .screen { color: #8fc1e3; }
 .bounty { color: #ffe27a; }
 .wanted { color: #ffab40; }
+.mentor { color: #f2d98b; }
 .outlook { color: #ffd98a; }
 .reach { color: #cfd6e4; }
 .reach.warn { color: #ffb36b; }

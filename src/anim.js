@@ -110,6 +110,10 @@ export function createAnimator(redraw, isVisible = () => true, onShow = () => {}
       const u = getUnit(st, ev.unitId);
       if (u) addFloater(tileCenter(u.q, u.r), `⇧ ${UNIT_TYPES[ev.to].name}`, '#ffd34d');
       await tween(PAUSE_MS, () => {});
+    } else if (ev.type === 'mentor') {
+      // a quick note over the student; no pause unless it was promoted (many pairs train at once)
+      addFloater(tileCenter(ev.q, ev.r), ev.promoted ? '🎓 promoted' : '🎓 +1 XP', '#f2d98b');
+      if (ev.promoted) await tween(PAUSE_MS, () => {});
     } else if (ev.type === 'ruin') {
       addFloater(tileCenter(ev.q, ev.r), ruinFloat(ev), '#d9cbff');
       await tween(PAUSE_MS * 2, () => {});

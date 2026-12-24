@@ -3574,6 +3574,28 @@ try {
   if (!foeTip.includes('🎯 Wanted: it slew Brenna – your units strike it +20 % (this turn and next)')) throw new Error(`vengeance: unit tooltip says ${foeTip}`);
   await page.screenshot({ path: 'artifacts/screenshot-vengeance.png', clip: { x: Math.max(0, Math.min(hillPts.me.x, hillPts.foe.x) - 90), y: Math.max(0, Math.min(hillPts.me.y, hillPts.foe.y) - 90), width: Math.abs(hillPts.me.x - hillPts.foe.x) + 180, height: Math.abs(hillPts.me.y - hillPts.foe.y) + 180 } });
 
+  // mentoring: the selected archer, made an Elite, gets a fresh recruit next to it – both panels say who teaches whom
+  const mentor = await page.evaluate((id) => {
+    const st = window.__game.getState();
+    const a = st.units.find((x) => x.id === id);
+    a.xp = 7; a.name = a.name || 'Aldric';
+    const dirs = [[1, 0], [1, -1], [0, -1], [-1, 0], [-1, 1], [0, 1]];
+    const free = dirs.map(([dq, dr]) => ({ q: a.q + dq, r: a.r + dr })).find((p) => {
+      const t = st.tiles[`${p.q},${p.r}`];
+      return t && ['plains', 'forest', 'hills'].includes(t.terrain) && !st.units.some((u) => u.q === p.q && u.r === p.r) && !st.cities.some((c) => c.q === p.q && c.r === p.r);
+    });
+    if (!free) return null;
+    // a recruit next to it takes away other recruits' place (the pairing picks the nearest promotion)
+    for (const u of st.units) if (u.owner === 0 && u.id !== a.id && Math.max(Math.abs(u.q - a.q), Math.abs(u.r - a.r), Math.abs(u.q + u.r - a.q - a.r)) <= 1) u.xp = Math.max(u.xp || 0, 3);
+    const id2 = Math.max(...st.units.map((u) => u.id)) + 1;
+    st.units.push({ id: id2, type: 'warrior', owner: 0, q: free.q, r: free.r, hp: 10, movesLeft: 0, hasAttacked: true, moved: true, xp: 2 });
+    window.__game.refresh();
+    return { id2, info: document.querySelector('#info .mentor')?.textContent || '' };
+  }, hill.id);
+  if (!mentor) throw new Error('mentoring: no free tile next to the archer');
+  if (!mentor.info.startsWith('🎓 Teaches the Warrior next to it at the end of your turn (+1 XP)')) throw new Error(`mentoring: panel says "${mentor.info}"`);
+  await page.screenshot({ path: 'artifacts/screenshot-mentor.png' });
+
   if (errors.length) throw new Error(errors.join('\n'));
   console.log(`SMOKE OK – turn ${turn}, screenshots in artifacts/`);
 } catch (e) {

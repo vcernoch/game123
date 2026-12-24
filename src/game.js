@@ -4,7 +4,7 @@ import { generateMap, hasRiverEdge } from './map.js';
 import {
   TERRAIN, UNIT_TYPES, PLAYERS, ECONOMY, VISION, DIFFICULTY, BUILDINGS, BUILDING_EFFECTS, RANKS, XP, ROAD_COST, RIVER, FLANK, HIGH_GROUND, HILLTOP, AMBUSH, TANGLE, VANTAGE, CHARGE, SKIRMISH, PURSUIT, INSPIRE,
   COVER_SPOT, FACTIONS, NO_FACTION, MAP_SIZES, HAPPENINGS, FORTIFY, TERRITORY, RESOURCES,
-  UPGRADES, UPGRADE, DISBAND, SIGHTINGS, RUINS, EXPLORE, PATROL, FOLLOW, HEAL_TRIP, PILLAGE, SACK, BOUNTY, REPAIR, ROADWORK, TIMBER, PLANTING, FARMS, SENTRY, VOLLEY, FORCED_MARCH, ANIM_SPEEDS, HEROES, SERVICE, VENGEANCE, MILESTONES, ADVISOR, COMBAT, GROWTH, TRADE, UNREST, FOCUS, LEVY, PERKS, SEASONS, LEDGER, OUTLOOK, EXPOSURE, HEAL_FORECAST, REST_SPOT, SIEGE, BREACH, STOCKADE, BEACON, OVERWATCH, COVER, SCREEN, STRIKES, SAVE_SLOTS, TURN_HISTORY, PINS, CITY_LIST, INTEL, HEADING, MAP_KEY, SCORE, RECORDS, MEDALS, CAREER, DAILY, SHARE, CHALLENGE, RIVAL,
+  UPGRADES, UPGRADE, DISBAND, SIGHTINGS, RUINS, EXPLORE, PATROL, FOLLOW, HEAL_TRIP, PILLAGE, SACK, BOUNTY, REPAIR, ROADWORK, TIMBER, PLANTING, FARMS, SENTRY, VOLLEY, FORCED_MARCH, ANIM_SPEEDS, HEROES, SERVICE, VENGEANCE, MENTOR, MILESTONES, ADVISOR, COMBAT, GROWTH, TRADE, UNREST, FOCUS, LEVY, PERKS, SEASONS, LEDGER, OUTLOOK, EXPOSURE, HEAL_FORECAST, REST_SPOT, SIEGE, BREACH, STOCKADE, BEACON, OVERWATCH, COVER, SCREEN, STRIKES, SAVE_SLOTS, TURN_HISTORY, PINS, CITY_LIST, INTEL, HEADING, MAP_KEY, SCORE, RECORDS, MEDALS, CAREER, DAILY, SHARE, CHALLENGE, RIVAL,
 } from './rules.js';
 import { createRng } from './rng.js';
 
@@ -1115,6 +1115,9 @@ export function applyEvent(state, ev) {
   } else if (ev.type === 'fortify') {
     const u = getUnit(state, ev.unitId);
     if (u) { u.fortified = true; delete u.sentry; }
+  } else if (ev.type === 'mentor') {
+    const u = getUnit(state, ev.unitId);
+    if (u) { u.xp = ev.xp; u.hp = ev.hp; if (ev.name) u.name = ev.name; }
   } else if (ev.type === 'perk') {
     const u = getUnit(state, ev.unitId);
     if (u && !hasPerk(u, ev.perk)) u.perks = [...perksOf(u), ev.perk];
@@ -3490,6 +3493,65 @@ export function wantedText(state, unit, viewer = 0) {
     : `${VENGEANCE.icon} Hunted: it slew ${whose(w.by)} ${w.hero} – their units strike it +${pct} % (${when})`;
 }
 
+// ---------- mentoring ----------
+// See MENTOR in rules.js. The pairs are worked out from where the units stand, so the UI can say before the
+// turn ends who will learn from whom; nothing is stored.
+
+const canMentor = (u) => rankOf(u) >= MENTOR.minRank;
+const canLearn = (u) => rankOf(u) === 0; // only Recruits learn this way
+
+// The mentor → student pairs of `player` as they stand now: [{ mentor, student }]. Mentors go by rank
+// (highest first), then id; each picks the free own recruit within range with the most experience (then the lowest id).
+export function mentorPairs(state, player) {
+  const own = state.units.filter((u) => u.owner === player);
+  const mentors = own.filter(canMentor).sort((a, b) => rankOf(b) - rankOf(a) || a.id - b.id);
+  const taken = new Set();
+  const pairs = [];
+  for (const mentor of mentors) {
+    const student = own
+      .filter((u) => canLearn(u) && !taken.has(u.id) && distance(u, mentor) <= MENTOR.range)
+      .sort((a, b) => (b.xp || 0) - (a.xp || 0) || a.id - b.id)[0];
+    if (!student) continue;
+    taken.add(student.id);
+    pairs.push({ mentor, student });
+  }
+  return pairs;
+}
+
+// End of `player`'s turn: every pair trains – the student gains MENTOR.xp (a promotion heals and names it as usual).
+// Emits a replayable 'mentor' event per pair. Returns the number of units taught.
+function mentorUnits(state, player) {
+  const pairs = mentorPairs(state, player);
+  for (const { mentor, student } of pairs) {
+    const promoted = gainXp(state, student, MENTOR.xp);
+    const ev = { type: 'mentor', unitId: student.id, mentorId: mentor.id, player, q: student.q, r: student.r, xp: student.xp, hp: student.hp, promoted };
+    if (student.name) ev.name = student.name;
+    emit(state, ev);
+  }
+  return pairs.length;
+}
+
+// The pair the unit is part of now (as mentor or student), or null.
+export function mentorPairOf(state, unit) {
+  if (!unit || state.winner !== null) return null;
+  return mentorPairs(state, unit.owner).find((p) => p.mentor.id === unit.id || p.student.id === unit.id) || null;
+}
+
+// "🎓 Learns from Edda at the end of your turn: +1 XP (2/3 to Veteran)" for a student,
+// "🎓 Teaches the Warrior next to it at the end of your turn (+1 XP)" for a mentor; '' otherwise or for another side's unit.
+export function mentorText(state, unit, viewer = 0) {
+  if (!unit || unit.owner !== viewer) return '';
+  const pair = mentorPairOf(state, unit);
+  if (!pair) return '';
+  if (pair.student.id === unit.id) {
+    const next = RANKS[1];
+    const after = Math.min((unit.xp || 0) + MENTOR.xp, next.xp);
+    const promo = after >= next.xp ? ` – promoted to ${next.name}` : ` (${after}/${next.xp} to ${next.name})`;
+    return `${MENTOR.icon} Learns from ${unitTitle(pair.mentor)} at the end of your turn: +${MENTOR.xp} XP${promo}`;
+  }
+  return `${MENTOR.icon} Teaches the ${UNIT_TYPES[pair.student.type].name} next to it at the end of your turn (+${MENTOR.xp} XP)`;
+}
+
 // The player's best units of the game: living and remembered named units plus any unit with kills,
 // best first (kills, then experience, then the living). Each row: { name, type, kills, xp, rank, fate }.
 export function hallOfFame(state, player, limit = HEROES.hallSize) {
@@ -4768,6 +4830,7 @@ export function endTurn(state) {
   if (state.winner !== null) return false;
   rememberAll(state);
   cityVolleys(state, state.current);
+  mentorUnits(state, state.current);
   const frozen = [];
   // heal units of the player ending the turn (winter frost instead outside own territory)
   for (const u of state.units.filter((x) => x.owner === state.current)) {
@@ -5977,6 +6040,7 @@ export function eventTiles(st, ev) {
   if (ev.type === 'siege') return ev.starved ? city() : []; // only the hunger shows on the map
   if (ev.type === 'spawn') return at(ev.unit);
   if (ev.type === 'fortify' || ev.type === 'upgrade') return at(getUnit(st, ev.unitId));
+  if (ev.type === 'mentor') return [...at(ev), ...at(getUnit(st, ev.mentorId))];
   if (ev.type === 'volley') return [...at(ev), ...city()];
   if (ev.type === 'aim') return at(getUnit(st, ev.unitId));
   if (ev.type === 'overwatch') return [...at(getUnit(st, ev.archerId)), ...at(ev)];

@@ -6441,8 +6441,8 @@ test('planting: who can\'t, and the AI replants only with gold to spare and no e
   // (seed 10 ran into a long stalemate before farms – the AI mostly plants in long wars; 16 was such a game
   // until the AI's healing retreat changed its course, now 13 is; seed 12 grew a forest until the AI's stockade
   // raids changed its course, then 22 did until the AI's beacons changed its course, then 20 did until hilltop range
-  // changed its course, now 18 does)
-  for (const seed of [7, 13, 18]) {
+  // changed its course, then 18 did until mentoring changed its course, now 20 does again)
+  for (const seed of [7, 13, 20]) {
     const g = createGame({ seed });
     for (let i = 0; i < 120 && g.winner === null; i++) {
       runAITurn(g);
@@ -12848,4 +12848,90 @@ test('vengeance: real AI-vs-AI games keep valid marks only on living killers of 
     }
   }
   assert.ok(marked > 0, 'some hero fell and was avenged');
+});
+
+import { mentorPairs, mentorPairOf, mentorText } from '../src/game.js';
+import { MENTOR, RANKS as MENTOR_RANKS } from '../src/rules.js';
+
+test('mentoring: an Elite teaches one adjacent own Recruit at the end of its turn; pairing, texts, promotion, replay', () => {
+  const { s, mk } = advisorSetup();
+  const spot = { q: 3, r: 6 };
+  const [n1, n2, n3, n4] = neighbors(spot.q, spot.r).filter((n) => isPassable(s, n.q, n.r) && !cityAt(s, n.q, n.r));
+  const elite = mk(1, 0, spot.q, spot.r, 'warrior', { xp: MENTOR_RANKS[2].xp, name: 'Edda' });
+  const keen = mk(2, 0, n1.q, n1.r, 'archer', { xp: 2 });
+  const fresh = mk(3, 0, n2.q, n2.r, 'warrior', { xp: 0 });
+  const veteran = mk(4, 0, n3.q, n3.r, 'warrior', { xp: MENTOR_RANKS[1].xp, name: 'Bram' });
+  const foe = mk(5, 1, n4.q, n4.r, 'warrior', { xp: 0 });
+  // a Veteran doesn't teach; the Elite picks the recruit nearest promotion; veterans and enemies never learn
+  let pairs = mentorPairs(s, 0);
+  assert.deepEqual(pairs.map((p) => [p.mentor.id, p.student.id]), [[elite.id, keen.id]]);
+  assert.equal(mentorPairOf(s, fresh), null);
+  assert.equal(mentorPairOf(s, veteran), null);
+  assert.deepEqual(mentorPairs(s, 1), []);
+  assert.equal(mentorText(s, keen, 0), `${MENTOR.icon} Learns from Edda (Warrior) at the end of your turn: +1 XP – promoted to Veteran`);
+  assert.equal(mentorText(s, elite, 0), `${MENTOR.icon} Teaches the Archer next to it at the end of your turn (+1 XP)`);
+  assert.equal(mentorText(s, fresh, 0), '');
+  assert.equal(mentorText(s, keen, 1), '', 'another side sees nothing');
+  // the end of the turn: the archer learns, is promoted (heal and name), the fresh warrior gets nothing
+  keen.hp = 3;
+  drainEvents(s);
+  const before = cloneState(s);
+  endTurn(s);
+  assert.equal(keen.xp, 3);
+  assert.equal(rankOf(keen), 1);
+  assert.ok(keen.name, 'a promoted student earns a name');
+  assert.equal(fresh.xp, 0);
+  assert.equal(foe.xp, 0);
+  const evs = drainEvents(s);
+  const ev = evs.find((e) => e.type === 'mentor');
+  assert.equal(evs.filter((e) => e.type === 'mentor').length, 1);
+  assert.equal(ev.unitId, keen.id); assert.equal(ev.mentorId, elite.id); assert.equal(ev.promoted, true);
+  for (const e of evs) applyEvent(before, e);
+  const replayed = getUnit(before, keen.id);
+  assert.deepEqual([replayed.xp, replayed.name], [keen.xp, keen.name], 'the lesson replays exactly');
+  assert.equal(replayed.hp, 3 + XP.promotionHeal, 'the promotion heal replays (the turn heal after it is no event)');
+  assert.deepEqual(eventTiles(before, ev).length, 2);
+  // the AI's end of turn teaches only its own units
+  endTurn(s);
+  assert.equal(fresh.xp, 0);
+  // next own turn: now the fresh warrior is the Elite's only student
+  assert.deepEqual(mentorPairs(s, 0).map((p) => p.student.id), [fresh.id]);
+  assert.equal(mentorText(s, fresh, 0), `${MENTOR.icon} Learns from Edda (Warrior) at the end of your turn: +1 XP (1/3 to Veteran)`);
+  endTurn(s);
+  assert.equal(fresh.xp, 1);
+  // two Elites next to one recruit: it learns once a turn
+  const elite2 = mk(6, 0, n4.q, n4.r, 'spearman', { xp: MENTOR_RANKS[2].xp, name: 'Gwen' });
+  s.units = s.units.filter((u) => u !== foe);
+  assert.equal(mentorPairs(s, 0).filter((p) => p.student.id === fresh.id).length, 1);
+  assert.ok(elite2);
+  // out of range: nothing
+  const farTile = Object.values(s.tiles).find((t) => isPassable(s, t.q, t.r) && !cityAt(s, t.q, t.r) && distance(t, spot) > 3);
+  const far = mk(7, 0, farTile.q, farTile.r, 'warrior', { xp: 0 });
+  assert.equal(mentorPairOf(s, far), null);
+  // after the game nothing is shown
+  s.winner = 0;
+  assert.equal(mentorText(s, fresh, 0), '');
+  assert.equal(stateProblem(JSON.parse(JSON.stringify(s))), null);
+});
+
+test('mentoring: real AI-vs-AI games teach only recruits, never past Veteran', () => {
+  let lessons = 0;
+  for (const seed of [3, 7]) {
+    const s = createGame({ seed });
+    for (let i = 0; i < 200 && s.winner === null; i++) {
+      const pairs = mentorPairs(s, s.current).map((p) => ({ mentor: p.mentor.id, student: p.student.id, xp: p.student.xp || 0 }));
+      for (const p of pairs) {
+        assert.ok(rankOf(getUnit(s, p.mentor)) >= MENTOR.minRank);
+        assert.equal(rankOf(getUnit(s, p.student)), 0);
+      }
+      runAITurn(s);
+      if (s.winner !== null) break;
+      endTurn(s);
+      for (const e of drainEvents(s)) if (e.type === 'mentor') {
+        lessons++;
+        assert.ok(rankOf({ xp: e.xp }) <= 1);
+      }
+    }
+  }
+  assert.ok(lessons > 0, 'some recruit learned from an Elite');
 });

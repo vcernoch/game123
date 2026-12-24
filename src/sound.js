@@ -34,6 +34,7 @@ export function soundFor(ev, viewer = 0) {
     case 'siege': return (ev.player === viewer) === !!ev.lifted ? 'boon' : 'bane'; // a ring is bad news for the city's owner
     case 'focus': return 'click';
     case 'perk': return 'click';
+    case 'mentor': return ev.promoted ? 'promote' : 'click'; // the limiter keeps many lessons at once quiet
     case 'levy': return null; // the spawn right after it plays the recruit sound
     case 'order': return null; // … and so does the one after a fulfilled recruit order
     case 'happening': {

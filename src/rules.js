@@ -595,6 +595,12 @@ export const SERVICE = { icon: '📜' };
 // Destroying the unit ends the hunt; another hero's fall renews it.
 export const VENGEANCE = { icon: '🎯', atkBonus: 0.2, turns: 2, minKills: 2 };
 
+// Mentoring: at the end of its owner's turn each unit of at least `minRank` (an Elite) teaches one own Recruit
+// within `range` – it gains `xp` experience (so it can reach Veteran, never beyond). A recruit learns from one
+// mentor a turn; higher-ranked mentors pick first, each the student nearest promotion. (With Veterans as mentors
+// too, ~36 recruits a game were promoted this way – it drowned out battle experience.)
+export const MENTOR = { icon: '🎓', minRank: 2, range: 1, xp: 1 };
+
 // Inspiration: a named hero steadies the own units standing next to it – they get +defBonus defense
 // (also when counterattacking). The hero itself doesn't profit and several heroes don't stack.
 export const INSPIRE = { defBonus: 0.1, range: 1 };

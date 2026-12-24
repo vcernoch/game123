@@ -2,6 +2,18 @@
 
 Newest entry on top. Format: date – what was done – test status – questions for Vladimír.
 
+## 2026-12-24 – Mentoring (v0.117.0)
+- **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.117.0) is ahead of `main` (v0.37.0) – please merge it.
+- Starting state green (238 logic tests + smoke).
+- Phase 43 (your own army, own improvement), fourth task. Experience only came from fighting, so a hard-won Elite did nothing for the fresh recruits around it. Now Elites pass on what they know, which gives a reason to keep a veteran with new troops.
+- `MENTOR` in `rules.js` (icon 🎓, `minRank` 2, `range` 1, `xp` 1). In `game.js`: `mentorPairs(state, player)` – mentors by rank then id, each picks the free own Recruit in range with the most XP (then lowest id), a recruit learns once a turn; `mentorUnits` runs in `endTurn` right after the wall volleys and gives XP through `gainXp` (promotion heal, hero name and chronicle line as usual), emitting a replayable `mentor` event (`xp`, `hp`, `name`, `promoted`; `eventTiles` = student + mentor). `mentorPairOf`, `mentorText` (own units only, nothing after the game).
+- UI: a `mentor` line in the unit panel and the unit tooltip, a "🎓 +1 XP" / "🎓 promoted" floater (a pause only on a promotion), the promote sound for a promotion and a click otherwise (every event needs a sound; the limiter keeps many lessons quiet). Help text updated. No AI change (its Elites teach its recruits by the same rule).
+- Balance (20 AI-vs-AI games, Normal, 300 half-turns max): with Veterans as mentors too, ~36 recruits a game were promoted by lessons – too much next to battle experience; with Elites only ~24 lessons and ~7 promotions a game. Wins 7 : 12 with 1 stalemate, the same as without mentoring.
+- No state structure change (`state.version` unchanged – XP was already stored; nothing new is kept).
+- Test adjusted (not weakened): the planting test's AI-vs-AI seed 18 no longer grows a forest after this change of course, so seed 20 (which does again) replaced it, as was done before.
+- Tests: +2 logic (Veterans don't teach, the Elite picks the recruit nearest promotion, veterans/enemies never learn, exact texts, the end of turn promotes and names the student, one event, exact replay, the AI's turn end teaches only its own, the next student, one lesson with two Elites, out of range, after the game; real AI-vs-AI games teach only recruits, never past Veteran). Smoke test: an Elite archer with a recruit next to it shows the 🎓 line (`artifacts/screenshot-mentor.png`).
+- Status: `npm run check` green (240 logic tests + smoke).
+
 ## 2026-12-24 – Vengeance (v0.116.0)
 - **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.116.0) is ahead of `main` (v0.37.0) – please merge it.
 - Starting state green (236 logic tests + smoke).
