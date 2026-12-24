@@ -3,7 +3,7 @@ import {
   createGame, reachable, attackTargets, moveUnit, attack, buyUnit, endTurn, cityView, citySeenText, seenTerritoryOwner,
   unitAt, cityAt, getUnit, incomeOf, previewAttack, combatBreakdown, combatLines, tileAt, pathTo, nextActiveUnit, cityInfo,
   cloneState, drainEvents, migrateState, logFor, turnReport, trackText, headingText, headingUnitText, reportText, reportIsBad, sightingText, isUndoableMove, canFortify, fortify, canDigIn, digIn, setHold, plainMarch, canForceMarch, forceMarch, marchReach, canSentry, sentry, SENTRY_TEXT, animSpeedOf, nextAnimSpeed, activeUnits, territoryOwner, cityResources, unitSummary, planRoute, setOrder, runOrders, cancelOrder, visibleTiles, exploredTiles, build, unitCost, hasBuilding,
-  rankOf, rankMult, serviceText, buildingCost, inspiredUnits, bountyFor, unitMove, factionOf, riverDefense, givesCover, screenable, screenGuard, guardName, flankers, zocTiles, threatTiles, standingOrders, ordersText, enemyReach, reachText, strikePlan, strikeText, carryOutStrikes, carryOutText, exportGame, importGame, saveFileName, slotRecord, readSlot, slotText, slotKey, turnCheckpoint, restartCheck, restartText, turnHistory, historyEntries, rewindCheck, historyText, parseSeed, restartOptions,
+  rankOf, rankMult, serviceText, wantedText, buildingCost, inspiredUnits, bountyFor, unitMove, factionOf, riverDefense, givesCover, screenable, screenGuard, guardName, flankers, zocTiles, threatTiles, standingOrders, ordersText, enemyReach, reachText, strikePlan, strikeText, carryOutStrikes, carryOutText, exportGame, importGame, saveFileName, slotRecord, readSlot, slotText, slotKey, turnCheckpoint, restartCheck, restartText, turnHistory, historyEntries, rewindCheck, historyText, parseSeed, restartOptions,
   upgradeOptions, upgradeUnit, canDisband, disbandRefund, disbandUnit, chargeReady, movesAfterAttack, pursuesInto,
   updateSightings, lastSeen, lastSeenAt, lastSeenText, ghostRange, ghostRangeText, armyOverview, ARMY_STATUS, ruinBelieved,
   canExplore, setExplore, setPatrol, onPatrol, goHeal, healTrip, healTripOf, healTripText, setFollow, followingId, followersOf, moveFollowers, canPillage, pillageKind, pillage, isPillaged, pillageTurnsLeft, canRepair, repair,
@@ -29,7 +29,7 @@ import { SHORTCUTS, keyAction, recruitKey } from './keys.js';
 import { render, renderMinimap, canvasSize, pickHex, tileCenter, drawKeySample } from './render.js';
 import { key, neighbors, distance } from './hex.js';
 import {
-  UNIT_TYPES, TERRAIN, PLAYERS, DIFFICULTY, BUILDINGS, RANKS, FACTIONS, MAP_SIZES, MINIMAP, RIVER, HAPPENINGS, FORTIFY, FORCED_MARCH, TERRITORY, ECONOMY, RESOURCES, HIGH_GROUND, HILLTOP, AMBUSH, TANGLE, CHARGE, INSPIRE, RUINS, PILLAGE, REPAIR, ROADWORK, TIMBER, PLANTING, FARMS, STOCKADE, BEACON, SENTRY, FOCUS, LEVY, PERKS, SEASONS, LEDGER, OUTLOOK, BREACH, OVERWATCH, COVER, SCREEN, SAVE_SLOTS, PINS, HEROES,
+  UNIT_TYPES, TERRAIN, PLAYERS, DIFFICULTY, BUILDINGS, RANKS, FACTIONS, MAP_SIZES, MINIMAP, RIVER, HAPPENINGS, FORTIFY, FORCED_MARCH, TERRITORY, ECONOMY, RESOURCES, HIGH_GROUND, HILLTOP, AMBUSH, VENGEANCE, TANGLE, CHARGE, INSPIRE, RUINS, PILLAGE, REPAIR, ROADWORK, TIMBER, PLANTING, FARMS, STOCKADE, BEACON, SENTRY, FOCUS, LEVY, PERKS, SEASONS, LEDGER, OUTLOOK, BREACH, OVERWATCH, COVER, SCREEN, SAVE_SLOTS, PINS, HEROES,
 } from './rules.js';
 
 const SAVE_KEY = 'game123-save';
@@ -232,6 +232,12 @@ function bountyLine(u) {
   return `<p class="bounty">💰 Bounty on its head: ${gold} gold (${who} it for destroying it)</p>`;
 }
 
+// "🎯 Wanted: it slew Aldric …" on an enemy the player hunts, "🎯 Hunted: …" on an own unit the enemy hunts.
+function wantedLine(u) {
+  const text = state.winner === null ? wantedText(state, u, 0) : '';
+  return text ? `<p class="wanted">${esc(text)}</p>` : '';
+}
+
 // "⚔ In reach: 1 sure kill, 2 favourable" – the outlook of the enemies an own unit can attack now.
 function outlookLine(u) {
   if (u.owner !== 0 || state.current !== 0 || busy()) return '';
@@ -249,6 +255,7 @@ function attackLabel(attacker, target, preview) {
   if (preview.charge) label += ` · charge +${Math.round(preview.charge * 100)} %`;
   if (preview.sortie) label += ` · sortie +${Math.round(preview.sortie * 100)} %`;
   if (preview.ambush) label += ` · 🌳 ambush from the woods +${Math.round(preview.ambush * 100)} %`;
+  if (preview.vengeance) label += ` · ${VENGEANCE.icon} vengeance for ${esc(target.wanted.hero)} +${Math.round(preview.vengeance * 100)} %`;
   if (preview.tangled) label += ' · 🐎 rider tangled in the trees (no forest defense)';
   if (preview.breach) label += ` · 🧱 breaches the walls for ${BREACH.turns} turns`;
   if (preview.stockade) label += ` · target behind a stockade (defense +${Math.round(preview.stockade * 100)} %)`;
@@ -657,7 +664,7 @@ function updateHud() {
     html += `<h3>${u.name ? `<span class="hero">${esc(u.name)}</span>${renameBtn} ` : ''}${t.name} <span class="tag" style="background:${PLAYERS[u.owner].color}">${PLAYERS[u.owner].name}</span></h3>
       <p>HP ${u.hp}/${t.hp} · Attack ${fmt(t.atk * rankMult(u) * perkAttackMult(u))} · Defense ${fmt(t.def * rankMult(u))} · Range ${rangeAt(state, u)}${hilltopAt(state, u) ? ' (⛰ hilltop)' : ''}</p>
       <p>Move ${fmt(u.movesLeft)}/${unitMove(state, u)}${u.fortified ? '' : u.hasAttacked ? (u.movesLeft > 0 ? ' · already attacked' : ' · done for this turn') : ''}${chargeReady(state, u) ? ` · <span class="charge">charge ready (+${Math.round(CHARGE.atkBonus * 100)} %)</span>` : ''}</p>
-      <p>${rankLine(u)}</p>${u.owner === 0 ? `<p class="service">${esc(serviceText(state, u))}</p>` : ''}${perkText(u) ? `<p class="perks">Perks: ${perkText(u)}</p>` : ''}${inspireLine(u)}${screenLine(u)}${bountyLine(u)}${outlookLine(u)}${reachLine(u)}${strikeLine(u)}${healLine(u)}${restLine(u)}${coverLine(u)}${frostLine(u)}${t.desc ? `<p class="hint">${t.desc}</p>` : ''}`;
+      <p>${rankLine(u)}</p>${u.owner === 0 ? `<p class="service">${esc(serviceText(state, u))}</p>` : ''}${perkText(u) ? `<p class="perks">Perks: ${perkText(u)}</p>` : ''}${inspireLine(u)}${screenLine(u)}${bountyLine(u)}${wantedLine(u)}${outlookLine(u)}${reachLine(u)}${strikeLine(u)}${healLine(u)}${restLine(u)}${coverLine(u)}${frostLine(u)}${t.desc ? `<p class="hint">${t.desc}</p>` : ''}`;
     if (u.owner === 0 && !busy() && state.current === 0 && perkChoices(u)) html += perkPanel(u);
     if (onPatrol(u) && u.owner === 0) {
       html += '<p class="order">🔁 On patrol – walks between its two posts each turn until an enemy shows up</p>';
@@ -1747,6 +1754,7 @@ function unitTipText(u) {
   if (s.bounty) tags.push(`bounty ${s.bounty} gold`);
   return `${PLAYERS[s.owner].name}: ${s.hero ? `${s.hero} the ${s.name}` : s.name}${tags.length ? ` (${tags.join(', ')})` : ''} · HP ${s.hp}/${s.maxHp}\n`
     + `Attack ${fmt(s.attack)} · Defense ${fmt(s.defense)}${s.notes.length ? ` (${s.notes.join(', ')})` : ''} · Range ${s.range}${s.hilltop ? ' (hilltop)' : ''} · Move ${s.move}`
+    + (state.winner === null && wantedText(state, u, 0) ? `\n${wantedText(state, u, 0)}` : '')
     + (u.owner !== 0 && state.winner === null && trackText(trackOf(u)) ? `\n${trackText(trackOf(u))}` : '')
     + (u.owner !== 0 && state.winner === null && headingOf(u.id) ? `\n${headingUnitText(headingOf(u.id))}` : '');
 }

@@ -4,7 +4,7 @@ import { generateMap, hasRiverEdge } from './map.js';
 import {
   TERRAIN, UNIT_TYPES, PLAYERS, ECONOMY, VISION, DIFFICULTY, BUILDINGS, BUILDING_EFFECTS, RANKS, XP, ROAD_COST, RIVER, FLANK, HIGH_GROUND, HILLTOP, AMBUSH, TANGLE, VANTAGE, CHARGE, SKIRMISH, PURSUIT, INSPIRE,
   COVER_SPOT, FACTIONS, NO_FACTION, MAP_SIZES, HAPPENINGS, FORTIFY, TERRITORY, RESOURCES,
-  UPGRADES, UPGRADE, DISBAND, SIGHTINGS, RUINS, EXPLORE, PATROL, FOLLOW, HEAL_TRIP, PILLAGE, SACK, BOUNTY, REPAIR, ROADWORK, TIMBER, PLANTING, FARMS, SENTRY, VOLLEY, FORCED_MARCH, ANIM_SPEEDS, HEROES, SERVICE, MILESTONES, ADVISOR, COMBAT, GROWTH, TRADE, UNREST, FOCUS, LEVY, PERKS, SEASONS, LEDGER, OUTLOOK, EXPOSURE, HEAL_FORECAST, REST_SPOT, SIEGE, BREACH, STOCKADE, BEACON, OVERWATCH, COVER, SCREEN, STRIKES, SAVE_SLOTS, TURN_HISTORY, PINS, CITY_LIST, INTEL, HEADING, MAP_KEY, SCORE, RECORDS, MEDALS, CAREER, DAILY, SHARE, CHALLENGE, RIVAL,
+  UPGRADES, UPGRADE, DISBAND, SIGHTINGS, RUINS, EXPLORE, PATROL, FOLLOW, HEAL_TRIP, PILLAGE, SACK, BOUNTY, REPAIR, ROADWORK, TIMBER, PLANTING, FARMS, SENTRY, VOLLEY, FORCED_MARCH, ANIM_SPEEDS, HEROES, SERVICE, VENGEANCE, MILESTONES, ADVISOR, COMBAT, GROWTH, TRADE, UNREST, FOCUS, LEVY, PERKS, SEASONS, LEDGER, OUTLOOK, EXPOSURE, HEAL_FORECAST, REST_SPOT, SIEGE, BREACH, STOCKADE, BEACON, OVERWATCH, COVER, SCREEN, STRIKES, SAVE_SLOTS, TURN_HISTORY, PINS, CITY_LIST, INTEL, HEADING, MAP_KEY, SCORE, RECORDS, MEDALS, CAREER, DAILY, SHARE, CHALLENGE, RIVAL,
 } from './rules.js';
 import { createRng } from './rng.js';
 
@@ -137,7 +137,7 @@ function countStat(state, name, player) {
   state.stats[name][player]++;
 }
 
-export const STATE_VERSION = 51;
+export const STATE_VERSION = 52;
 
 // Converts a saved state of an older version to the current one; returns null for an unknown format.
 export function migrateState(s) {
@@ -356,6 +356,10 @@ export function migrateState(s) {
   if (s.version === 50) {
     // service records arrived in version 51: units already in the field have no `born` / `battles` / `taken`
     s.version = 51;
+  }
+  if (s.version === 51) {
+    // vengeance marks arrived in version 52: no unit of an older game is hunted
+    s.version = 52;
   }
   return s.version === STATE_VERSION ? s : null;
 }
@@ -1096,6 +1100,10 @@ export function applyEvent(state, ev) {
     }
     if (ev.killed) removeUnit(state, ev.defenderId);
     if (ev.died) removeUnit(state, ev.attackerId);
+    if (ev.wanted) {
+      const w = getUnit(state, ev.wanted.unitId);
+      if (w) w.wanted = { by: ev.wanted.by, left: ev.wanted.left, hero: ev.wanted.hero };
+    }
     if (ev.bounty) state.gold[ev.bountyTo] += ev.bounty; // the bounty for a fallen hero
     if (ev.breach) {
       const c = state.cities.find((x) => x.id === ev.breach.cityId);
@@ -3430,6 +3438,58 @@ export function serviceText(state, unit) {
   return `${SERVICE.icon} ${parts.join(' · ')}`;
 }
 
+// ---------- vengeance ----------
+// unit.wanted = { by, left, hero }: the unit slew `hero`, a named hero of player `by`, whose units strike it
+// with +VENGEANCE.atkBonus attack; `left` = how many more of `by`'s turn ends the mark lasts (see VENGEANCE).
+
+// Attack bonus of `attacker` against `defender` for an avenged hero (0 otherwise).
+export function vengeanceBonus(attacker, defender) {
+  return defender && defender.wanted && attacker && defender.wanted.by === attacker.owner ? VENGEANCE.atkBonus : 0;
+}
+
+// After `hero` fell to `killer` in battle: mark the killer (a renewed mark keeps the longer time) and note it in
+// the event (so replays are exact) and in the chronicle (seen like the fight). Nothing for a nameless unit
+// or a hero with fewer than VENGEANCE.minKills kills.
+function markWanted(state, killer, hero, ev, where) {
+  if (!hero.name || (hero.kills || 0) < VENGEANCE.minKills || !killer || killer.owner === hero.owner || killer.hp <= 0) return;
+  let left = VENGEANCE.turns + (state.current === hero.owner ? 1 : 0); // the rest of this turn counts too
+  if (killer.wanted && killer.wanted.by === hero.owner) left = Math.max(left, killer.wanted.left);
+  killer.wanted = { by: hero.owner, left, hero: hero.name };
+  ev.wanted = { unitId: killer.id, ...killer.wanted };
+  addLog(state, `${VENGEANCE.icon} The comrades of ${hero.name} swear vengeance on ${killer.name ? unitTitle(killer) : `the ${UNIT_TYPES[killer.type].name}`}`, where);
+}
+
+// At the end of `player`'s turn: their marks run down by one, spent ones are dropped.
+function expireVengeance(state, player) {
+  for (const u of state.units) {
+    if (!u.wanted || u.wanted.by !== player) continue;
+    u.wanted.left -= 1;
+    if (u.wanted.left <= 0) delete u.wanted;
+  }
+}
+
+// Units marked for vengeance by `player` (enemy units their side hunts).
+export function wantedBy(state, player) {
+  return state.units.filter((u) => u.wanted && u.wanted.by === player);
+}
+
+// For the viewer: "🎯 Wanted: it slew Aldric – your units strike it +20 % (this turn and next)" on an enemy unit
+// the viewer hunts, "🎯 Hunted: it slew the AI's Brenna – their units strike it +20 % (2 more turns)" on the
+// viewer's own unit; '' without a mark.
+export function wantedText(state, unit, viewer = 0) {
+  const w = unit && unit.wanted;
+  if (!w) return '';
+  const pct = Math.round(VENGEANCE.atkBonus * 100);
+  const ours = w.by === viewer;
+  // during the hunter's own turn the count includes the turn being played
+  const when = state.current === w.by
+    ? (w.left === 1 ? 'this turn only' : w.left === 2 ? 'this turn and next' : `this turn and ${w.left - 1} more`)
+    : (w.left === 1 ? `${ours ? 'your' : 'their'} next turn` : `${ours ? 'your' : 'their'} next ${w.left} turns`);
+  return ours
+    ? `${VENGEANCE.icon} Wanted: it slew ${w.hero} – your units strike it +${pct} % (${when})`
+    : `${VENGEANCE.icon} Hunted: it slew ${whose(w.by)} ${w.hero} – their units strike it +${pct} % (${when})`;
+}
+
 // The player's best units of the game: living and remembered named units plus any unit with kills,
 // best first (kills, then experience, then the living). Each row: { name, type, kills, xp, rank, fate }.
 export function hallOfFame(state, player, limit = HEROES.hallSize) {
@@ -3573,6 +3633,7 @@ export function unitSummary(state, unit) {
     perks: perksOf(unit),
     perkChoices: perkChoices(unit),
     bounty: bountyFor(unit),
+    wanted: unit.wanted ? { ...unit.wanted } : null,
     notes,
   };
 }
@@ -3675,8 +3736,9 @@ export function previewAttack(state, attacker, defender) {
   const charge = chargeBonus(state, attacker, defender);
   const sortie = sortieBonus(state, attacker, defender);
   const ambush = ambushBonus(state, attacker, defender);
+  const vengeance = vengeanceBonus(attacker, defender);
   const tangled = tangledIn(state, defender); // the target gets no terrain defense
-  const atk = attackPower(state, attacker, defender) * hpFactor(attacker) * (1 + flank + high + charge + sortie + ambush);
+  const atk = attackPower(state, attacker, defender) * hpFactor(attacker) * (1 + flank + high + charge + sortie + ambush + vengeance);
   const def = defenseValue(state, defender, attacker) * (1 + riverDefense(state, attacker, defender));
   const damage = Math.max(1, Math.round((COMBAT.damage * atk) / def));
   const defenderHp = Math.max(0, defender.hp - damage);
@@ -3707,7 +3769,7 @@ export function previewAttack(state, attacker, defender) {
   // hilltop = the shot only reaches thanks to the attacker's hilltop; counterHilltop = the same for the shot back
   const hilltop = dist > UNIT_TYPES[attacker.type].range && hilltopAt(state, attacker);
   const counterHilltop = !!counter && dist > UNIT_TYPES[defender.type].range;
-  return { damage, counter, kills, dies, flank, high, hilltop, counterHilltop, charge, sortie, ambush, tangled, inspired, bounty, bountyLost, breach, stockade, cover, counterCover, screen, counterScreen, atk, def, counterAtk: cAtk, counterDef: cDef };
+  return { damage, counter, kills, dies, flank, high, hilltop, counterHilltop, charge, sortie, ambush, vengeance, tangled, inspired, bounty, bountyLost, breach, stockade, cover, counterCover, screen, counterScreen, atk, def, counterAtk: cAtk, counterDef: cDef };
 }
 
 // ---------- combat breakdown ----------
@@ -3787,6 +3849,7 @@ export function combatBreakdown(state, attacker, defender) {
     ['charge', chargeBonus(state, attacker, defender)],
     ['sortie', sortieBonus(state, attacker, defender)],
     ['ambush', ambushBonus(state, attacker, defender)],
+    [defender.wanted ? `vengeance for ${defender.wanted.hero}` : 'vengeance', vengeanceBonus(attacker, defender)],
   ]);
   const defense = defenseSide(state, defender, attacker, riverDefense(state, attacker, defender));
   // the damages come from previewAttack itself, so a rounding edge can't make the two disagree
@@ -4375,6 +4438,7 @@ export function attack(state, attackerId, defenderId) {
     rememberHero(state, d, 'fell');
     addLog(state, `${PLAYERS[a.owner].name}: ${aName} destroyed ${dName}${bountyNote(bounty)}`, fight);
     killMilestones(state, a, d, fight);
+    markWanted(state, a, d, ev, fight);
     countStat(state, 'kills', a.owner);
     countStat(state, 'losses', d.owner);
     ev.promoted = gainXp(state, a, XP.attack + XP.kill);
@@ -4390,6 +4454,7 @@ export function attack(state, attackerId, defenderId) {
       rememberHero(state, a, 'fell');
       addLog(state, `${aName} fell in battle${bountyNote(bounty)}`, fight);
       killMilestones(state, d, a, fight);
+      markWanted(state, d, a, ev, fight);
       countStat(state, 'kills', d.owner);
       countStat(state, 'losses', a.owner);
     } else {
@@ -4713,6 +4778,7 @@ export function endTurn(state) {
     delete u.raided; // … and so does a hit and run
     delete u.pursuit; // … and a pursuit
   }
+  expireVengeance(state, state.current);
   if (frozen.length) {
     addLog(state, `${PLAYERS[state.current].name}: winter frost – ${frozen.length} ${frozen.length === 1 ? 'unit' : 'units'} outside home lost HP`, {
       by: state.current, at: frozen,
@@ -7144,6 +7210,9 @@ export function stateProblem(s) {
     if (u.born !== undefined && !(isInt(u.born) && u.born >= 1 && u.born <= s.turn)) return `unit ${u.id} has a bad service start`;
     if (u.battles !== undefined && !(isInt(u.battles) && u.battles >= 0)) return `unit ${u.id} has bad battles`;
     if (u.taken !== undefined && !(isInt(u.taken) && u.taken >= 0)) return `unit ${u.id} has bad cities taken`;
+    if (u.wanted !== undefined && !(u.wanted && isInt(u.wanted.by) && u.wanted.by >= 0 && u.wanted.by < PLAYERS.length && u.wanted.by !== u.owner
+      && isInt(u.wanted.left) && u.wanted.left >= 1 && u.wanted.left <= VENGEANCE.turns + 1
+      && typeof u.wanted.hero === 'string' && u.wanted.hero.length > 0 && u.wanted.hero.length <= 40)) return `unit ${u.id} has a bad vengeance mark`;
   }
   if (s.fallen !== undefined) {
     if (!Array.isArray(s.fallen)) return 'bad hall of fame';

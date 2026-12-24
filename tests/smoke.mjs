@@ -3551,6 +3551,29 @@ try {
   if (!/^📜 (Joined this turn|Since turn \d+ \(\d+ turns?\)) · (no battles yet|\d+ battles?)/.test(service)) throw new Error(`service record: "${service}"`);
   await page.screenshot({ path: 'artifacts/screenshot-service.png' });
 
+  // vengeance: the enemy warrior slew one of our heroes – hovering it shows the mark and the attack bonus
+  await page.evaluate((h) => {
+    const st = window.__game.getState();
+    const foe = st.units.find((x) => x.owner === 1 && x.q === h.fq && x.r === h.fr);
+    foe.wanted = { by: 0, left: 2, hero: 'Brenna' };
+    window.__game.refresh();
+  }, hill);
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.mouse.move(hillPts.foe.x, hillPts.foe.y);
+  const wantedTip = await page.textContent('#tooltip');
+  if (!wantedTip.includes('🎯 vengeance for Brenna +20 %')) throw new Error(`vengeance: attack tooltip says ${wantedTip}`);
+  // once the archer has shot, hovering the warrior shows its own tooltip, which names the mark
+  await page.evaluate((id) => {
+    const u = window.__game.getState().units.find((x) => x.id === id);
+    u.hasAttacked = true; u.movesLeft = 0;
+    window.__game.refresh();
+  }, hill.id);
+  await page.mouse.move(hillPts.me.x, hillPts.me.y);
+  await page.mouse.move(hillPts.foe.x + 1, hillPts.foe.y + 1);
+  const foeTip = await page.textContent('#tooltip');
+  if (!foeTip.includes('🎯 Wanted: it slew Brenna – your units strike it +20 % (this turn and next)')) throw new Error(`vengeance: unit tooltip says ${foeTip}`);
+  await page.screenshot({ path: 'artifacts/screenshot-vengeance.png', clip: { x: Math.max(0, Math.min(hillPts.me.x, hillPts.foe.x) - 90), y: Math.max(0, Math.min(hillPts.me.y, hillPts.foe.y) - 90), width: Math.abs(hillPts.me.x - hillPts.foe.x) + 180, height: Math.abs(hillPts.me.y - hillPts.foe.y) + 180 } });
+
   if (errors.length) throw new Error(errors.join('\n'));
   console.log(`SMOKE OK – turn ${turn}, screenshots in artifacts/`);
 } catch (e) {

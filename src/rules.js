@@ -589,6 +589,12 @@ export const HEROES = {
 // Service record: every unit counts the turn it joined, its battles and the cities it took (see serviceText).
 export const SERVICE = { icon: '📜' };
 
+// Vengeance: when a named hero with at least `minKills` kills falls in battle (an attack or a counterattack), its side marks the enemy unit
+// that killed it – that side's units strike the marked unit with +atkBonus attack (not on counterattacks) for
+// `turns` of their own turns, plus the rest of the current one when the hero fell on its own side's turn.
+// Destroying the unit ends the hunt; another hero's fall renews it.
+export const VENGEANCE = { icon: '🎯', atkBonus: 0.2, turns: 2, minKills: 2 };
+
 // Inspiration: a named hero steadies the own units standing next to it – they get +defBonus defense
 // (also when counterattacking). The hero itself doesn't profit and several heroes don't stack.
 export const INSPIRE = { defBonus: 0.1, range: 1 };

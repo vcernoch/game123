@@ -5650,7 +5650,8 @@ test('pursuit: the AI advances when it is safe or presses an enemy city, otherwi
       }
       for (const u of g.units) if (u.pursuit) assert.ok(isPursuer(u));
       endTurn(g);
-      for (const u of g.units) assert.equal(u.pursuit, undefined);
+      // endTurn does nothing once the game is over, so the winning blow may keep its pursuit right
+      if (g.winner === null) for (const u of g.units) assert.equal(u.pursuit, undefined);
     }
     assert.equal(stateProblem(JSON.parse(JSON.stringify(g))), null);
   }
@@ -12717,4 +12718,134 @@ test('service record: a fallen hero keeps its record in the hall of fame after a
   for (const f of s.fallen) assert.ok(f.born >= 1 && Number.isInteger(f.battles ?? 0), 'a fallen hero keeps its record');
   if (s.fallen.some((f) => f.fate === 'fell')) assert.ok(s.fallen.some((f) => f.battles >= 1));
   assert.equal(stateProblem(JSON.parse(JSON.stringify(s))), null);
+});
+
+import { vengeanceBonus, wantedBy, wantedText } from '../src/game.js';
+import { VENGEANCE } from '../src/rules.js';
+
+test('vengeance: a fallen hero marks its killer, its side strikes it harder for 2 turns; counter-kills, replay, texts, expiry, validation', () => {
+  let { s, mk } = advisorSetup();
+  const spot = { q: 3, r: 6 };
+  const [n1, n2, n3] = neighbors(spot.q, spot.r).filter((n) => isPassable(s, n.q, n.r) && !cityAt(s, n.q, n.r));
+  // the AI's warrior kills a hero of the player on the AI's turn
+  const killer = mk(1, 1, spot.q, spot.r, 'warrior', { hp: 30 });
+  const hero = mk(2, 0, n1.q, n1.r, 'archer', { hp: 1, name: 'Ivo', xp: 4, kills: VENGEANCE.minKills });
+  const plainFoe = mk(3, 0, n2.q, n2.r, 'warrior', { hp: 1 });
+  const avenger = mk(4, 0, n3.q, n3.r, 'warrior');
+  s.current = 1;
+  // a nameless victim marks nobody, nor does a hero with too few kills
+  assert.ok(attack(s, killer.id, plainFoe.id));
+  assert.equal(killer.wanted, undefined, 'only a named hero is avenged');
+  const rookie = mk(5, 0, n2.q, n2.r, 'archer', { hp: 1, name: 'Rook', xp: 4, kills: VENGEANCE.minKills - 1 });
+  killer.hasAttacked = false; killer.movesLeft = 1;
+  assert.ok(attack(s, killer.id, rookie.id));
+  assert.equal(killer.wanted, undefined, `a hero needs ${VENGEANCE.minKills} kills`);
+  killer.hasAttacked = false; killer.movesLeft = 1;
+  drainEvents(s);
+  const before = cloneState(s);
+  const baseline = previewAttack(s, avenger, killer);
+  assert.equal(baseline.vengeance, 0);
+  assert.ok(attack(s, killer.id, hero.id));
+  assert.deepEqual(killer.wanted, { by: 0, left: VENGEANCE.turns, hero: 'Ivo' }, 'killed on the enemy turn: your next 2 turns');
+  const evs = drainEvents(s);
+  assert.deepEqual(evs.find((e) => e.type === 'attack').wanted, { unitId: killer.id, by: 0, left: VENGEANCE.turns, hero: 'Ivo' });
+  for (const e of evs) applyEvent(before, e);
+  assert.deepEqual(getUnit(before, killer.id).wanted, killer.wanted, 'the mark replays exactly');
+  assert.ok(s.log.some((l) => l.msg === `${VENGEANCE.icon} The comrades of Ivo swear vengeance on ${killer.name ? unitTitle(killer) : 'the Warrior'}`), s.log.map((l) => l.msg).join('|'));
+  assert.deepEqual(wantedBy(s, 0).map((u) => u.id), [killer.id]);
+  assert.deepEqual(wantedBy(s, 1), []);
+  // texts while it is still the AI's turn
+  assert.equal(wantedText(s, killer, 0), `${VENGEANCE.icon} Wanted: it slew Ivo – your units strike it +20 % (your next 2 turns)`);
+  assert.equal(wantedText(s, avenger, 0), '');
+  assert.equal(unitSummary(s, killer).wanted.hero, 'Ivo');
+  assert.equal(unitSummary(s, avenger).wanted, null);
+  // the bonus: only the hunting side, only on its attacks
+  const p = previewAttack(s, avenger, killer);
+  assert.equal(p.vengeance, VENGEANCE.atkBonus);
+  assert.equal(vengeanceBonus(avenger, killer), VENGEANCE.atkBonus);
+  assert.equal(vengeanceBonus(killer, avenger), 0, 'the hunted unit gets nothing');
+  const unmarked = cloneState(s);
+  delete getUnit(unmarked, killer.id).wanted;
+  const plainP = previewAttack(unmarked, getUnit(unmarked, avenger.id), getUnit(unmarked, killer.id));
+  const sum = 1 + plainP.flank + plainP.high + plainP.charge + plainP.sortie + plainP.ambush;
+  assert.ok(Math.abs(p.atk - plainP.atk * (sum + VENGEANCE.atkBonus) / sum) < 1e-9, 'attack +20 % added to the other bonuses');
+  assert.ok(p.damage > plainP.damage, `${p.damage} > ${plainP.damage}`);
+  const bd = combatBreakdown(s, avenger, killer);
+  assert.ok(bd.attack.factors.some((f) => f.text.includes('vengeance for Ivo +20 %')), JSON.stringify(bd.attack.factors));
+  assert.ok(Math.abs(bd.attack.value - p.atk) < 1e-9, 'the breakdown agrees with the preview');
+  // the hunted unit's own attacks don't change, and a counterattack carries no vengeance
+  assert.deepEqual(previewAttack(s, killer, avenger), previewAttack(unmarked, getUnit(unmarked, killer.id), getUnit(unmarked, avenger.id)));
+  // the blow back is the same strength per HP left as without the mark (no vengeance on counterattacks)
+  assert.ok(p.counter > 0, 'the hunted unit strikes back');
+  assert.ok(Math.abs(p.counterAtk / (killer.hp - p.damage) - plainP.counterAtk / (killer.hp - plainP.damage)) < 1e-9);
+  assert.equal(stateProblem(JSON.parse(JSON.stringify(s))), null);
+  // expiry: the AI's turn end changes nothing, then the player's two turn ends run it down
+  endTurn(s);
+  assert.equal(killer.wanted.left, 2);
+  assert.equal(s.current, 0);
+  assert.equal(wantedText(s, killer, 0), `${VENGEANCE.icon} Wanted: it slew Ivo – your units strike it +20 % (this turn and next)`);
+  endTurn(s);
+  assert.equal(killer.wanted.left, 1);
+  assert.equal(wantedText(s, killer, 0), `${VENGEANCE.icon} Wanted: it slew Ivo – your units strike it +20 % (your next turn)`);
+  endTurn(s);
+  assert.equal(wantedText(s, killer, 0), `${VENGEANCE.icon} Wanted: it slew Ivo – your units strike it +20 % (this turn only)`);
+  endTurn(s);
+  assert.equal(killer.wanted, undefined, 'the hunt is over');
+  assert.equal(wantedText(s, killer, 0), '');
+
+  // a counter-kill on the hero's own turn: the rest of that turn counts as well; the other side's view
+  ({ s, mk } = advisorSetup());
+  const d = mk(1, 0, spot.q, spot.r, 'spearman');
+  const att = mk(2, 1, n1.q, n1.r, 'warrior', { hp: 1, name: 'Kaz', xp: 4, kills: 3 });
+  s.current = 1;
+  assert.ok(previewAttack(s, att, d).dies);
+  assert.ok(attack(s, att.id, d.id));
+  assert.deepEqual(d.wanted, { by: 1, left: VENGEANCE.turns + 1, hero: 'Kaz' });
+  assert.equal(wantedText(s, d, 0), `${VENGEANCE.icon} Hunted: it slew the AI's Kaz – their units strike it +20 % (this turn and 2 more)`);
+  endTurn(s);
+  assert.equal(wantedText(s, d, 0), `${VENGEANCE.icon} Hunted: it slew the AI's Kaz – their units strike it +20 % (their next 2 turns)`);
+  // a second hero's fall renews the mark (never shortens it) and names the newest hero
+  d.wanted.left = 1;
+  const att2 = mk(3, 1, n2.q, n2.r, 'warrior', { hp: 1, name: 'Mira', xp: 4, kills: 2 });
+  s.current = 1;
+  assert.ok(attack(s, att2.id, d.id));
+  assert.deepEqual(d.wanted, { by: 1, left: VENGEANCE.turns + 1, hero: 'Mira' });
+  // destroying the hunted unit ends it (nothing left to mark)
+  const fin = mk(4, 1, n3.q, n3.r, 'horseman', { hp: 30 });
+  d.hp = 1;
+  assert.ok(previewAttack(s, fin, d).kills);
+  assert.ok(attack(s, fin.id, d.id));
+  assert.deepEqual(wantedBy(s, 1), []);
+  assert.equal(stateProblem(JSON.parse(JSON.stringify(s))), null);
+
+  // validation and migration
+  ({ s, mk } = advisorSetup());
+  const u = mk(1, 1, spot.q, spot.r, 'warrior', { wanted: { by: 0, left: 2, hero: 'Ivo' } });
+  assert.equal(stateProblem(JSON.parse(JSON.stringify(s))), null);
+  for (const w of [{ by: 1, left: 2, hero: 'Ivo' }, { by: 0, left: 0, hero: 'Ivo' }, { by: 0, left: VENGEANCE.turns + 2, hero: 'Ivo' }, { by: 0, left: 1, hero: '' }, { by: 5, left: 1, hero: 'Ivo' }, null, true]) {
+    const bad = JSON.parse(JSON.stringify(s));
+    bad.units.find((x) => x.id === u.id).wanted = w;
+    assert.ok(stateProblem(bad), JSON.stringify(w));
+  }
+  const v51 = JSON.parse(JSON.stringify(s));
+  v51.version = 51;
+  delete v51.units[0].wanted;
+  const m = migrateState(v51);
+  assert.equal(m.version, STATE_VERSION);
+  assert.equal(stateProblem(m), null);
+});
+
+test('vengeance: real AI-vs-AI games keep valid marks only on living killers of named heroes', () => {
+  let marked = 0;
+  for (const seed of [2, 6]) {
+    const s = createGame({ seed });
+    for (let i = 0; i < 120 && s.winner === null; i++) {
+      runAITurn(s);
+      for (const e of drainEvents(s)) if (e.wanted) { marked++; assert.ok(e.wanted.hero); }
+      endTurn(s);
+      for (const u of s.units) if (u.wanted) assert.ok(u.wanted.by !== u.owner && u.wanted.left >= 1 && u.wanted.left <= VENGEANCE.turns + 1);
+      assert.equal(stateProblem(JSON.parse(JSON.stringify(s))), null);
+    }
+  }
+  assert.ok(marked > 0, 'some hero fell and was avenged');
 });

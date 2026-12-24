@@ -2028,6 +2028,29 @@ function drawEye(ctx, x, y, heal) {
   ctx.fill();
 }
 
+// Vengeance mark: a dashed orange ring just outside the unit's disc with two ticks pointing in, like a reticle.
+function drawWantedRing(ctx, x, y) {
+  const r = 16.5;
+  ctx.save();
+  ctx.strokeStyle = '#ffab40';
+  ctx.lineWidth = 1.8;
+  ctx.setLineDash([4, 3]);
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  for (const a of [0, 1]) { // left and right: the badges sit at the corners, rank and HP above and below
+    const dx = Math.cos(a * Math.PI);
+    const dy = Math.sin(a * Math.PI);
+    ctx.moveTo(x + dx * (r + 3), y + dy * (r + 3));
+    ctx.lineTo(x + dx * (r - 2), y + dy * (r - 2));
+  }
+  ctx.stroke();
+  ctx.restore();
+}
+
 function drawUnit(ctx, u, x, y, selected, active) {
   const t = UNIT_TYPES[u.type];
   const p = PLAYERS[u.owner];
@@ -2075,6 +2098,8 @@ function drawUnit(ctx, u, x, y, selected, active) {
     drawShield(ctx, x - 11, y - 9);
     ctx.restore();
   } else if (u.sentry) drawEye(ctx, x - 11, y + 10, u.sentry === 'heal');
+  // marked for vengeance: an orange reticle around the unit (see VENGEANCE)
+  if (u.wanted) drawWantedRing(ctx, x, y + 3);
   // HP bar
   const frac = u.hp / t.hp;
   ctx.fillStyle = 'rgba(0,0,0,0.6)';

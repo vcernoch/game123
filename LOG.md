@@ -2,6 +2,18 @@
 
 Newest entry on top. Format: date – what was done – test status – questions for Vladimír.
 
+## 2026-12-24 – Vengeance (v0.116.0)
+- **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.116.0) is ahead of `main` (v0.37.0) – please merge it.
+- Starting state green (236 logic tests + smoke).
+- Phase 43 (your own army, own improvement), third task. A hero's fall was only a line in the chronicle and the hall of fame; nothing on the battlefield changed. Now its comrades want the killer, which gives a lost hero a short, readable consequence and the enemy a reason to pull the killer back.
+- `VENGEANCE` in `rules.js` (icon 🎯, `atkBonus` 0.2, `turns` 2, `minKills` 2 – the same bar as the fallen-hero milestone). In `game.js`: `markWanted` (called from `attack` for a kill and for a counter-kill) sets `killer.wanted = { by, left, hero }` – `left` = 2, or 3 when the hero fell on its own side's turn (the rest of that turn counts); a renewed mark keeps the longer time and names the newest hero. `expireVengeance` runs the hunter's marks down at the end of its turn. `vengeanceBonus(attacker, defender)` joins the summed attack bonuses in `previewAttack` (→ `vengeance`) and `combatBreakdown` ("vengeance for Ivo +20 %"), so the attack, the AI's choices and the strike planner all count it; counterattacks don't. The attack event carries `wanted` (replays exact), a chronicle line "🎯 The comrades of Ivo swear vengeance on the Warrior". `wantedBy`, `wantedText` ("🎯 Wanted: it slew Ivo – your units strike it +20 % (this turn and next)" / "🎯 Hunted: it slew the AI's Kaz – …"), `unitSummary.wanted`.
+- UI: a dashed orange reticle ring around a marked unit (`drawWantedRing`), the attack label "· 🎯 vengeance for Ivo +20 %", a `wanted` line in the unit panel and the unit tooltip. Help text updated. No separate AI change.
+- Balance (20 AI-vs-AI games, Medium, 300 half-turns max): with `minKills` 0 (any named hero) a game had ~38 marks and ran clearly longer; with 2 kills ~11 marks per game, wins 7 : 12 with 1 stalemate (without vengeance 8 : 12, 0 – the stalemate seed is sensitive to small changes).
+- State structure: `state.version` 52 (optional `unit.wanted`), trivial migration; `stateProblem` validates it (not by the owner, `left` 1–3, a hero name).
+- Test adjusted (not weakened): the pursuit test checked after every `endTurn` that no pursuit right survives, but `endTurn` does nothing once the game is over; the changed course of seed 11 now ends with a winning blow that keeps its right. The check now applies only while the game goes on.
+- Tests: +2 logic (no mark for a nameless unit or a 1-kill hero, mark on the enemy turn with event, replay, chronicle, texts in every phase of the countdown, +20 % added to the other bonuses, breakdown agrees, the hunted unit's own attacks and the blow back unchanged, expiry after two of the hunter's turns, counter-kill on the hero's own turn = 3 with the other side's text, renewal keeps the longer time, killing the hunted unit, validation of 7 bad values, migration from 51; two real AI-vs-AI games with valid marks). Smoke test: an enemy warrior marked for a fallen hero – the attack tooltip shows the bonus, the unit tooltip the mark (`artifacts/screenshot-vengeance.png`).
+- Status: `npm run check` green (238 logic tests + smoke).
+
 ## 2026-12-23 – Service record (v0.115.0)
 - **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.115.0) is ahead of `main` (v0.37.0) – please merge it.
 - Starting state green (234 logic tests + smoke).
