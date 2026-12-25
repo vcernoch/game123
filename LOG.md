@@ -2,6 +2,15 @@
 
 Newest entry on top. Format: date – what was done – test status – questions for Vladimír.
 
+## 2026-12-25 – End-of-turn forecast (v0.119.0)
+- **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.119.0) is ahead of `main` (v0.37.0) – please merge it.
+- Starting state green (242 logic tests + smoke).
+- Phase 43 was done, so I opened phase 44 (ending the turn, own improvement). Many things happen the moment you end your turn – healing, winter frost, mentoring, wall volleys, vengeance running out – but each was only visible in its own unit panel. Now one line says it all before you press the button.
+- `WRAP_UP` in `rules.js` (icons). In `game.js`: the end-of-turn steps of `endTurn` moved unchanged into `closeTurn` (rememberAll, volleys, mentoring, healing/frost, one-turn flags, vengeance expiry, frost log); `turnWrapUp(state, player)` plays `closeTurn` on a copy and returns `{ heal, frost, lessons, volleys, hunts }` (only on the player's own turn while the game goes on; volleys only at enemies in sight – in practice always, since they hit units next to an own city); `wrapUpParts` gives the short texts. ~1–11 ms on a large map; `main.js` caches it by a signature of turn, units and cities, since hovering redraws often.
+- UI: `#wrap-up` line under the header buttons ("⏭ End of turn: ✚ 3 units heal (+6 HP) · 🎓 1 lesson (1 promotion)"), hidden when there is nothing to say or while animations/the AI run; the End turn tooltip repeats it. Help text updated. No AI change, no state structure change.
+- Tests: +2 logic (healing incl. promotion heal, lesson, wall shot at the weakest, hunt ending, exact texts, state unchanged, the real end of turn matches, null on the AI's turn and after the game; winter frost and singular/plural texts; two real AI-vs-AI games where every forecast of player 0 matches its end of turn – happenings off there, because a plague at the start of the AI's turn can hit units near its cities right after). Smoke test: the Elite's lesson shows in the line and the button title (`artifacts/screenshot-wrapup.png`).
+- Status: `npm run check` green (244 logic tests + smoke).
+
 ## 2026-12-25 – Epithets (v0.118.0)
 - **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.118.0) is ahead of `main` (v0.37.0) – please merge it.
 - Starting state green (240 logic tests + smoke).

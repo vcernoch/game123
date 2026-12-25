@@ -249,5 +249,8 @@ Check off `[x]` when done. Add new ideas to the end of the relevant phase or to 
 - [x] Mentoring (🎓): at the end of its owner's turn every Elite teaches one own Recruit standing next to it (+1 XP, so it can reach Veteran, never beyond) – a recruit learns from one mentor a turn, higher ranks pick first, each the student nearest promotion; the unit panel and tooltip say who learns from whom ("🎓 Learns from Edda (Warrior) at the end of your turn: +1 XP (2/3 to Veteran)"), a floater shows each lesson, both sides' veterans teach the same way (own improvement)
 - [x] Epithets (🏷): a named hero earns a by-name for its deeds – “the Slayer” (4 kills), “the Citytaker” (2 cities taken), “the Steadfast” (12 battles), the first met in that order; shown next to the name in the unit panel, tooltip and hall of fame, announced in the chronicle with a floater; the panel of an own hero without one says how far it is from the nearest (own improvement)
 
+## Phase 44 – ending the turn (own improvements)
+- [x] End-of-turn forecast (⏭): a small line under the End turn button (and its tooltip) sums up what ending the turn does at once – how many own units heal and by how much (a promotion heal counted), who loses HP to the winter frost, lessons from Elites and promotions, the walls' shots at enemies in sight, hunts for vengeance that run out; worked out by playing the end-of-turn steps on a copy, so it always agrees with the real end of the turn
+
 ## Ideas (unordered)
 - Diplomacy with multiple AIs

@@ -32,6 +32,8 @@ h1 small { font-size: 12px; font-weight: 500; color: var(--muted); letter-spacin
 .gold-btn { font: inherit; padding: 0; background: none; color: inherit; border: 0; border-bottom: 1px dashed var(--muted); border-radius: 0; cursor: pointer; }
 .gold-btn:hover, .gold-btn:focus-visible { color: var(--accent); }
 .actions { margin-left: auto; display: flex; gap: 8px; }
+/* end-of-turn forecast: its own row under the buttons */
+.wrap-up { flex-basis: 100%; margin: -6px 0 0; font-size: 12px; color: var(--muted); text-align: right; }
 button {
   font: inherit;
   padding: 7px 14px;
@@ -173,6 +175,7 @@ fieldset small.challenge-current:empty { display: none; }
 @media (max-width: 760px) {
   main { grid-template-columns: 1fr; padding: 16px; }
   .actions { margin-left: 0; }
+  .wrap-up { text-align: left; }
   .stats { gap: 4px 12px; }
   /* zoomed map: bigger hexes for fingers, scrolling inside the frame (the page itself doesn't scroll sideways) */
   .zoom-bar { display: flex; gap: 10px; align-items: flex-start; }

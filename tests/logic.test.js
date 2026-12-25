@@ -13034,3 +13034,86 @@ test('epithets: real AI-vs-AI games announce each one once, for named heroes tha
   }
   assert.ok(earned > 0, 'some hero earned a by-name');
 });
+
+import { turnWrapUp, wrapUpParts } from '../src/game.js';
+import { WRAP_UP } from '../src/rules.js';
+
+test('end-of-turn forecast: healing, lessons, wall shots and hunts as the end of the turn does them; nothing changes', () => {
+  const { s, mk, capital } = advisorSetup();
+  capital.buildings = ['walls'];
+  assert.deepEqual(wrapUpParts(turnWrapUp(s, 0)), [], 'no units: nothing to say');
+  const [c1, c2] = neighbors(capital.q, capital.r).filter((n) => isPassable(s, n.q, n.r) && !cityAt(s, n.q, n.r));
+  const hurt = mk(1, 0, capital.q, capital.r, 'warrior', { hp: 4 });
+  const foe = mk(2, 1, c1.q, c1.r, 'horseman', { hp: 6 });
+  const spot = Object.values(s.tiles).find((t) => isPassable(s, t.q, t.r) && !cityAt(s, t.q, t.r)
+    && s.cities.every((c) => distance(c, t) >= 4) && neighbors(t.q, t.r).filter((n) => isPassable(s, n.q, n.r)).length >= 2);
+  const [n1] = neighbors(spot.q, spot.r).filter((n) => isPassable(s, n.q, n.r) && !cityAt(s, n.q, n.r));
+  mk(3, 0, spot.q, spot.r, 'warrior', { xp: RANKS[2].xp, name: 'Edda' });
+  const keen = mk(4, 0, n1.q, n1.r, 'archer', { xp: RANKS[1].xp - 1, hp: 5 });
+  const hunted = mk(5, 1, c2.q, c2.r, 'warrior', { hp: 10, wanted: { by: 0, left: 1, hero: 'Ivo' } });
+  drainEvents(s);
+  const before = JSON.stringify(s);
+  const w = turnWrapUp(s, 0);
+  assert.equal(JSON.stringify(s), before, 'the forecast changes nothing');
+  assert.equal(w.heal.find((h) => h.unitId === hurt.id).from, 4);
+  assert.deepEqual(w.lessons, [{ unitId: keen.id, mentorId: 3, promoted: true }]);
+  assert.equal(w.volleys.length, 1);
+  assert.equal(w.volleys[0].unitId, foe.id, 'the walls shoot the weakest enemy next to the city');
+  assert.deepEqual(w.hunts, [{ unitId: hunted.id, hero: 'Ivo' }]);
+  assert.deepEqual(w.frost, []);
+  const healed = w.heal.reduce((t, h) => t + h.to - h.from, 0);
+  assert.deepEqual(wrapUpParts(w), [
+    `✚ ${w.heal.length} units heal (+${healed} HP)`,
+    `${MENTOR.icon} 1 lesson (1 promotion)`,
+    `${WRAP_UP.volleyIcon} walls hit 1 enemy (−${VOLLEY.damage} HP)`,
+    `${VENGEANCE.icon} the hunt for 1 unit ends`,
+  ]);
+  assert.ok(w.heal.some((h) => h.unitId === keen.id), 'the promotion heal counts as healing');
+  // the real end of the turn does exactly that
+  endTurn(s);
+  for (const h of w.heal) assert.equal(getUnit(s, h.unitId).hp, h.to);
+  assert.equal(foe.hp, w.volleys[0].hp);
+  assert.equal(hunted.wanted, undefined);
+  assert.equal(rankOf(keen), 1);
+  // not on the other side's turn, nor after the game
+  assert.equal(turnWrapUp(s, 0), null);
+  assert.deepEqual(wrapUpParts(null), []);
+  s.current = 0; s.winner = 1;
+  assert.equal(turnWrapUp(s, 0), null);
+});
+
+test('end-of-turn forecast: winter frost, singular texts, and real AI-vs-AI turns end as forecast', () => {
+  const { s, mk } = advisorSetup();
+  s.turn = 10; // winter
+  assert.equal(seasonKind(s).name, 'Winter');
+  const spot = Object.values(s.tiles).find((t) => isPassable(s, t.q, t.r) && !cityAt(s, t.q, t.r) && s.cities.every((c) => distance(c, t) >= 4));
+  const cold = mk(1, 0, spot.q, spot.r, 'warrior', { hp: 7 });
+  assert.equal(frostLoss(s, cold), SEASONS.kinds.winter.frost);
+  const w = turnWrapUp(s, 0);
+  assert.deepEqual(w.frost, [{ unitId: cold.id, from: 7, to: 7 - SEASONS.kinds.winter.frost }]);
+  assert.deepEqual(wrapUpParts(w), [`❄ 1 unit loses ${SEASONS.kinds.winter.frost} HP to the frost`]);
+  assert.deepEqual(wrapUpParts({ heal: [{ from: 3, to: 5 }], frost: [], lessons: [{ promoted: false }, { promoted: false }], volleys: [], hunts: [{}, {}] }),
+    ['✚ 1 unit heals (+2 HP)', `${MENTOR.icon} 2 lessons`, `${VENGEANCE.icon} the hunts for 2 units end`]);
+  // real games: every forecast of the player's side matches what its end of turn does
+  let checked = 0;
+  for (const seed of [3, 7]) {
+    const g = createGame({ seed, happenings: false }); // a plague at the start of the AI's turn can hit units near its cities
+    for (let i = 0; i < 70 && g.winner === null; i++) {
+      runAITurn(g);
+      drainEvents(g);
+      const f = g.current === 0 ? turnWrapUp(g, 0) : null;
+      const hp = new Map(g.units.map((u) => [u.id, u.hp]));
+      endTurn(g);
+      const evs = drainEvents(g);
+      if (!f) continue;
+      checked++;
+      for (const u of g.units.filter((x) => x.owner === 0 && hp.has(x.id))) {
+        const change = [...f.heal, ...f.frost].find((h) => h.unitId === u.id);
+        assert.equal(change ? change.to : hp.get(u.id), u.hp, `unit ${u.id} ends the turn as forecast`);
+      }
+      assert.equal(f.lessons.length, evs.filter((e) => e.type === 'mentor').length);
+      assert.ok(f.volleys.length <= evs.filter((e) => e.type === 'volley').length);
+    }
+  }
+  assert.ok(checked > 20);
+});

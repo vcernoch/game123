@@ -17,7 +17,7 @@ import {
   dailyDay, dailyChallenge, dailyOf, dailyDate, dailyText, dailyResult, dailyResultText,
   dailyWeek, dailyWeekTip, dailyStreak, dailyStreakText, shareText,
   challengeOf, challengeCode, parseChallenge, challengeLink, challengeText, parseRival, rivalText, rivalOutcome, rivalLine,
-  enemyIntel, intelText, intelSummary, intelRowText, rangeAt, hilltopAt, renameHero, heroNameProblem,
+  enemyIntel, intelText, intelSummary, intelRowText, rangeAt, hilltopAt, renameHero, heroNameProblem, turnWrapUp, wrapUpParts,
 } from './game.js';
 import { createAnimator } from './anim.js';
 import { decideTap } from './input.js';
@@ -29,7 +29,7 @@ import { SHORTCUTS, keyAction, recruitKey } from './keys.js';
 import { render, renderMinimap, canvasSize, pickHex, tileCenter, drawKeySample } from './render.js';
 import { key, neighbors, distance } from './hex.js';
 import {
-  UNIT_TYPES, TERRAIN, PLAYERS, DIFFICULTY, BUILDINGS, RANKS, FACTIONS, MAP_SIZES, MINIMAP, RIVER, HAPPENINGS, FORTIFY, FORCED_MARCH, TERRITORY, ECONOMY, RESOURCES, HIGH_GROUND, HILLTOP, AMBUSH, VENGEANCE, TANGLE, CHARGE, INSPIRE, RUINS, PILLAGE, REPAIR, ROADWORK, TIMBER, PLANTING, FARMS, STOCKADE, BEACON, SENTRY, FOCUS, LEVY, PERKS, SEASONS, LEDGER, OUTLOOK, BREACH, OVERWATCH, COVER, SCREEN, SAVE_SLOTS, PINS, HEROES,
+  UNIT_TYPES, TERRAIN, WRAP_UP, PLAYERS, DIFFICULTY, BUILDINGS, RANKS, FACTIONS, MAP_SIZES, MINIMAP, RIVER, HAPPENINGS, FORTIFY, FORCED_MARCH, TERRITORY, ECONOMY, RESOURCES, HIGH_GROUND, HILLTOP, AMBUSH, VENGEANCE, TANGLE, CHARGE, INSPIRE, RUINS, PILLAGE, REPAIR, ROADWORK, TIMBER, PLANTING, FARMS, STOCKADE, BEACON, SENTRY, FOCUS, LEVY, PERKS, SEASONS, LEDGER, OUTLOOK, BREACH, OVERWATCH, COVER, SCREEN, SAVE_SLOTS, PINS, HEROES,
 } from './rules.js';
 
 const SAVE_KEY = 'game123-save';
@@ -1819,8 +1819,26 @@ async function afterAction(before = null) {
 }
 
 // End-turn button: shows how many units can still act; while armed it asks for confirmation.
+// End-of-turn forecast for the line under the buttons, recomputed only when units, cities or the turn change
+// (hovering the map redraws often).
+let wrapUpCache = { sig: null, parts: [] };
+function wrapUpNow() {
+  const sig = JSON.stringify([state.turn, state.current, state.winner, state.units, state.cities.map((c) => [c.owner, c.breach, c.buildings])]);
+  if (sig !== wrapUpCache.sig) wrapUpCache = { sig, parts: wrapUpParts(turnWrapUp(state, 0)) };
+  return wrapUpCache.parts;
+}
+
+function updateWrapUp() {
+  const parts = busy() ? [] : wrapUpNow();
+  const el = $('wrap-up');
+  el.hidden = !parts.length;
+  el.textContent = parts.length ? `${WRAP_UP.icon} End of turn: ${parts.join(' · ')}` : '';
+  return parts;
+}
+
 function updateEndTurnButton() {
   const btn = $('end-turn');
+  const wrap = updateWrapUp();
   const idle = state.current === 0 && state.winner === null ? activeUnits(state, 0).length : 0;
   if (endArmed && idle) {
     btn.textContent = 'Really end?';
@@ -1831,6 +1849,7 @@ function updateEndTurnButton() {
     btn.title = idle ? `${idle} unit${idle === 1 ? '' : 's'} can still act (Tab selects them)` : 'End turn (Enter)';
     btn.classList.remove('armed');
   }
+  if (wrap.length) btn.title += `\nEnd of turn: ${wrap.join(', ')}`;
 }
 
 function disarmEndTurn() {

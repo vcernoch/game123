@@ -4,7 +4,7 @@ import { generateMap, hasRiverEdge } from './map.js';
 import {
   TERRAIN, UNIT_TYPES, PLAYERS, ECONOMY, VISION, DIFFICULTY, BUILDINGS, BUILDING_EFFECTS, RANKS, XP, ROAD_COST, RIVER, FLANK, HIGH_GROUND, HILLTOP, AMBUSH, TANGLE, VANTAGE, CHARGE, SKIRMISH, PURSUIT, INSPIRE,
   COVER_SPOT, FACTIONS, NO_FACTION, MAP_SIZES, HAPPENINGS, FORTIFY, TERRITORY, RESOURCES,
-  UPGRADES, UPGRADE, DISBAND, SIGHTINGS, RUINS, EXPLORE, PATROL, FOLLOW, HEAL_TRIP, PILLAGE, SACK, BOUNTY, REPAIR, ROADWORK, TIMBER, PLANTING, FARMS, SENTRY, VOLLEY, FORCED_MARCH, ANIM_SPEEDS, HEROES, SERVICE, EPITHETS, VENGEANCE, MENTOR, MILESTONES, ADVISOR, COMBAT, GROWTH, TRADE, UNREST, FOCUS, LEVY, PERKS, SEASONS, LEDGER, OUTLOOK, EXPOSURE, HEAL_FORECAST, REST_SPOT, SIEGE, BREACH, STOCKADE, BEACON, OVERWATCH, COVER, SCREEN, STRIKES, SAVE_SLOTS, TURN_HISTORY, PINS, CITY_LIST, INTEL, HEADING, MAP_KEY, SCORE, RECORDS, MEDALS, CAREER, DAILY, SHARE, CHALLENGE, RIVAL,
+  UPGRADES, UPGRADE, DISBAND, SIGHTINGS, RUINS, EXPLORE, PATROL, FOLLOW, HEAL_TRIP, PILLAGE, SACK, BOUNTY, REPAIR, ROADWORK, TIMBER, PLANTING, FARMS, SENTRY, VOLLEY, FORCED_MARCH, ANIM_SPEEDS, HEROES, SERVICE, EPITHETS, VENGEANCE, MENTOR, MILESTONES, ADVISOR, COMBAT, GROWTH, TRADE, UNREST, FOCUS, LEVY, PERKS, SEASONS, LEDGER, OUTLOOK, EXPOSURE, HEAL_FORECAST, REST_SPOT, SIEGE, BREACH, STOCKADE, BEACON, OVERWATCH, COVER, SCREEN, STRIKES, SAVE_SLOTS, TURN_HISTORY, PINS, CITY_LIST, INTEL, HEADING, MAP_KEY, SCORE, RECORDS, MEDALS, CAREER, DAILY, SHARE, CHALLENGE, RIVAL, WRAP_UP,
 } from './rules.js';
 import { createRng } from './rng.js';
 
@@ -4886,8 +4886,9 @@ export function build(state, cityId, building) {
   return true;
 }
 
-export function endTurn(state) {
-  if (state.winner !== null) return false;
+// The end-of-turn steps for the player whose turn it is, before play passes on: walls shoot, Elites teach,
+// units heal (or freeze), one-turn states lapse, vengeance runs down. Also used by turnWrapUp on a copy.
+function closeTurn(state) {
   rememberAll(state);
   cityVolleys(state, state.current);
   mentorUnits(state, state.current);
@@ -4907,6 +4908,11 @@ export function endTurn(state) {
       by: state.current, at: frozen,
     });
   }
+}
+
+export function endTurn(state) {
+  if (state.winner !== null) return false;
+  closeTurn(state);
   state.current = (state.current + 1) % PLAYERS.length;
   if (state.current === 0) {
     state.turn++;
@@ -4933,6 +4939,54 @@ export function endTurn(state) {
   fillRecruitOrders(state, state.current); // after income and events, so a harvest can pay for it
   rememberAll(state);
   return true;
+}
+
+// ---------- end-of-turn forecast ----------
+
+// What ending the turn will do at once for `player` – only on their own turn while the game goes on, else null.
+// The end-of-turn steps (closeTurn) are played on a copy and compared: own units healed or bitten by the
+// frost, lessons from Elites, the walls' shots at enemies in sight (shots into the fog stay hidden), hunts
+// whose time runs out. Nothing in `state` changes.
+export function turnWrapUp(state, player = 0) {
+  if (state.winner !== null || state.current !== player) return null;
+  const copy = cloneState(state);
+  copy.events = [];
+  closeTurn(copy);
+  const seen = visibleTiles(state, player);
+  const heal = [], frost = [], hunts = [];
+  for (const u of state.units) {
+    const after = copy.units.find((x) => x.id === u.id);
+    if (!after) continue;
+    if (u.owner === player && after.hp > u.hp) heal.push({ unitId: u.id, from: u.hp, to: after.hp });
+    if (u.owner === player && after.hp < u.hp) frost.push({ unitId: u.id, from: u.hp, to: after.hp });
+    if (u.wanted && u.wanted.by === player && !after.wanted) hunts.push({ unitId: u.id, hero: u.wanted.hero });
+  }
+  const lessons = copy.events.filter((e) => e.type === 'mentor')
+    .map((e) => ({ unitId: e.unitId, mentorId: e.mentorId, promoted: !!e.promoted }));
+  const volleys = copy.events.filter((e) => e.type === 'volley' && seen.has(key(e.q, e.r)))
+    .map((e) => ({ cityId: e.cityId, unitId: e.unitId, damage: e.damage, hp: e.hp }));
+  return { heal, frost, lessons, volleys, hunts };
+}
+
+// Short parts for the end-turn line: "✚ 3 units heal (+5 HP)", "❄ 1 unit loses 1 HP to the frost", …; [] when
+// ending the turn changes nothing worth saying.
+export function wrapUpParts(w) {
+  if (!w) return [];
+  const units = (n) => `${n} ${n === 1 ? 'unit' : 'units'}`;
+  const sum = (list) => list.reduce((t, x) => t + Math.abs(x.to - x.from), 0);
+  const parts = [];
+  if (w.heal.length) parts.push(`✚ ${units(w.heal.length)} ${w.heal.length === 1 ? 'heals' : 'heal'} (+${sum(w.heal)} HP)`);
+  if (w.frost.length) parts.push(`❄ ${units(w.frost.length)} ${w.frost.length === 1 ? 'loses' : 'lose'} ${sum(w.frost)} HP to the frost`);
+  if (w.lessons.length) {
+    const up = w.lessons.filter((l) => l.promoted).length;
+    parts.push(`${MENTOR.icon} ${w.lessons.length} ${w.lessons.length === 1 ? 'lesson' : 'lessons'}${up ? ` (${up} ${up === 1 ? 'promotion' : 'promotions'})` : ''}`);
+  }
+  if (w.volleys.length) {
+    const dmg = w.volleys.reduce((t, v) => t + v.damage, 0);
+    parts.push(`${WRAP_UP.volleyIcon} walls hit ${w.volleys.length} ${w.volleys.length === 1 ? 'enemy' : 'enemies'} (−${dmg} HP)`);
+  }
+  if (w.hunts.length) parts.push(`${VENGEANCE.icon} ${w.hunts.length === 1 ? 'the hunt for 1 unit ends' : `the hunts for ${w.hunts.length} units end`}`);
+  return parts;
 }
 
 // ---------- animation speed (viewer preference) ----------

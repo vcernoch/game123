@@ -551,6 +551,10 @@ export const HEAL_TRIP = { maxTravel: 5, limit: 12 };
 // besiegers, they don't finish them off.
 export const VOLLEY = { damage: 2, range: 1, minHp: 1 };
 
+// End-of-turn forecast: a line under the end-turn button sums up what ending the turn does at once
+// (healing, frost, lessons, wall volleys at enemies in sight, hunts running out – see turnWrapUp).
+export const WRAP_UP = { icon: '⏭', volleyIcon: '🏹' };
+
 // Take aim (overwatch): a unit of `types` that hasn't moved or attacked gives up its turn to aim. Until the
 // start of its owner's next turn, every enemy unit whose move steps onto a tile within its attack range is
 // shot once – the damage of a normal attack from where it stands, without a counterattack – at the first

@@ -3607,6 +3607,15 @@ try {
   if (!epi.line.startsWith('🏷 Known as “the Slayer” – earned with 4 kills')) throw new Error(`epithet: panel says "${epi.line}"`);
   await page.screenshot({ path: 'artifacts/screenshot-epithet.png' });
 
+  // end-of-turn forecast: the Elite's lesson for the recruit next to it shows in the line under End turn
+  const wrap = await page.evaluate(() => {
+    const el = document.getElementById('wrap-up');
+    return { hidden: el.hidden, text: el.textContent, title: document.getElementById('end-turn').title };
+  });
+  if (wrap.hidden || !wrap.text.startsWith('⏭ End of turn: ') || !wrap.text.includes('🎓')) throw new Error(`wrap-up: line says "${wrap.text}" (hidden ${wrap.hidden})`);
+  if (!wrap.title.includes('End of turn: ')) throw new Error(`wrap-up: button title "${wrap.title}"`);
+  await page.screenshot({ path: 'artifacts/screenshot-wrapup.png' });
+
   if (errors.length) throw new Error(errors.join('\n'));
   console.log(`SMOKE OK – turn ${turn}, screenshots in artifacts/`);
 } catch (e) {
