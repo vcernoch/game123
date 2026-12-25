@@ -3,7 +3,7 @@
 // (applyEvent from game.js), and in between only the drawn unit positions move.
 import { applyEvent, eventTiles, getUnit } from './game.js';
 import { tileCenter } from './render.js';
-import { UNIT_TYPES } from './rules.js';
+import { UNIT_TYPES, EPITHETS } from './rules.js';
 
 const STEP_MS = 110;    // one movement step
 const ATTACK_MS = 300;  // attacker lunge and return
@@ -47,6 +47,12 @@ export function createAnimator(redraw, isVisible = () => true, onShow = () => {}
   function addFloater(pos, text, color) {
     if (a.speed <= 0 || a.skipping) return;
     a.floaters.push({ x: pos.x, y: pos.y, text, color, start: performance.now() });
+  }
+
+  // "🏷 the Slayer" above a unit that has just earned an epithet (see EPITHETS).
+  function epithetFloater(pos, id) {
+    const kind = EPITHETS.kinds.find((k) => k.id === id);
+    if (kind) addFloater({ x: pos.x, y: pos.y - 30 }, `${EPITHETS.icon} ${kind.title}`, '#f0d9ff');
   }
 
   // Progress 0..1 over ms (scaled by speed); finishes immediately when skipping.
@@ -96,9 +102,12 @@ export function createAnimator(redraw, isVisible = () => true, onShow = () => {}
       if (!hit) onHit();
       if (ev.promoted && !ev.died) promo(ca);
       if (ev.defenderPromoted && !ev.killed) promo(cd);
+      if (ev.attackerEpithet) epithetFloater(ca, ev.attackerEpithet);
+      if (ev.defenderEpithet) epithetFloater(cd, ev.defenderEpithet);
     } else if (ev.type === 'capture') {
       const c = st.cities.find((x) => x.id === ev.cityId);
       if (c) addFloater(tileCenter(c.q, c.r), ev.sack ? `Captured! 💰 sacked ${ev.sack}` : 'Captured!', '#ffe27a');
+      if (c && ev.epithet) epithetFloater(tileCenter(c.q, c.r), ev.epithet);
       await tween(PAUSE_MS * 2, () => {});
     } else if (ev.type === 'spawn') {
       await tween(PAUSE_MS, () => {});

@@ -3596,6 +3596,17 @@ try {
   if (!mentor.info.startsWith('🎓 Teaches the Warrior next to it at the end of your turn (+1 XP)')) throw new Error(`mentoring: panel says "${mentor.info}"`);
   await page.screenshot({ path: 'artifacts/screenshot-mentor.png' });
 
+  // epithets: the selected archer with 4 kills is "the Slayer" in the panel heading and the epithet line
+  const epi = await page.evaluate((id) => {
+    const a = window.__game.getState().units.find((x) => x.id === id);
+    a.kills = 4;
+    window.__game.refresh();
+    return { head: document.querySelector('#info h3 .epithet')?.textContent || '', line: document.querySelector('#info .epithet-line')?.textContent || '' };
+  }, hill.id);
+  if (epi.head !== 'the Slayer') throw new Error(`epithet: heading says "${epi.head}"`);
+  if (!epi.line.startsWith('🏷 Known as “the Slayer” – earned with 4 kills')) throw new Error(`epithet: panel says "${epi.line}"`);
+  await page.screenshot({ path: 'artifacts/screenshot-epithet.png' });
+
   if (errors.length) throw new Error(errors.join('\n'));
   console.log(`SMOKE OK – turn ${turn}, screenshots in artifacts/`);
 } catch (e) {

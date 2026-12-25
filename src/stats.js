@@ -67,7 +67,7 @@ export function hallOfFameHtml(state) {
     }
     const rows = hallOfFame(state, i).map((h) => {
       const type = UNIT_TYPES[h.type].name;
-      const who = h.name ? `<b>${esc(h.name)}</b> <small>${type}</small>` : `<b>${type}</b>`;
+      const who = h.name ? `<b>${esc(h.name)}</b>${h.epithet ? ` <i class="epithet">${esc(h.epithet)}</i>` : ''} <small>${type}</small>` : `<b>${type}</b>`;
       const rank = RANKS[h.rank].symbol ? ` ${RANKS[h.rank].symbol}` : '';
       return `<li class="${h.fate === 'alive' ? '' : 'gone'}">${who}${rank}<small> · ${h.kills} kill${h.kills === 1 ? '' : 's'}${service(h)}${fate(h)}</small></li>`;
     });

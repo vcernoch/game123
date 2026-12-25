@@ -2,6 +2,17 @@
 
 Newest entry on top. Format: date – what was done – test status – questions for Vladimír.
 
+## 2026-12-25 – Epithets (v0.118.0)
+- **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.118.0) is ahead of `main` (v0.37.0) – please merge it.
+- Starting state green (240 logic tests + smoke).
+- Phase 43 (your own army, own improvement), fifth task. The service record counted a hero's deeds, but a warrior with five kills still read just "Ivo". Now great deeds give a hero a by-name.
+- `EPITHETS` in `rules.js` (icon 🏷; slayer 4 kills, citytaker 2 cities taken, steadfast 12 battles – first match wins). In `game.js`: `epithetOf`, `heroFullName` ("Ivo the Slayer"), `nextEpithet` (fewest deeds missing), `epithetText`; derived purely from `kills` / `taken` / `battles`, so renames, replays and fallen heroes need nothing new. `attack` and the capture in `moveUnit` announce a newly earned epithet in the chronicle ("🏷 Your Edda (Warrior) is now known as Edda the Slayer (4 kills)") and mark the event (`attackerEpithet` / `defenderEpithet` / `epithet`) for the floater. `unitSummary.epithet`, `hallOfFame` rows carry `epithet`.
+- UI: the epithet in italics next to the name in the unit panel heading, a 🏷 line under the service record (the nearest goal for an own hero without one; the enemy's progress stays hidden), the tooltip "Ivo the Slayer (Warrior)", the hall of fame, a "🏷 the Slayer" floater. Help text updated. No AI change (a pure honour).
+- Thresholds from 20 AI-vs-AI games (300 half-turns max): ~35 named heroes a game; ~1.7 reach 4 kills, ~0.3 two cities, ~2 twelve battles – rare enough to mean something.
+- No state structure change (`state.version` unchanged).
+- Tests: +2 logic (order of kinds, nameless units, texts and nearest goal, a kill that makes a Slayer with event, exact chronicle line and replay, no second announcement, hall of fame, a capture that makes a Citytaker, rename keeps it; real AI-vs-AI games announce epithets only for named heroes). Smoke test: a 4-kill archer shows the epithet in the panel (`artifacts/screenshot-epithet.png`).
+- Status: `npm run check` green (242 logic tests + smoke).
+
 ## 2026-12-24 – Mentoring (v0.117.0)
 - **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.117.0) is ahead of `main` (v0.37.0) – please merge it.
 - Starting state green (238 logic tests + smoke).

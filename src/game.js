@@ -4,7 +4,7 @@ import { generateMap, hasRiverEdge } from './map.js';
 import {
   TERRAIN, UNIT_TYPES, PLAYERS, ECONOMY, VISION, DIFFICULTY, BUILDINGS, BUILDING_EFFECTS, RANKS, XP, ROAD_COST, RIVER, FLANK, HIGH_GROUND, HILLTOP, AMBUSH, TANGLE, VANTAGE, CHARGE, SKIRMISH, PURSUIT, INSPIRE,
   COVER_SPOT, FACTIONS, NO_FACTION, MAP_SIZES, HAPPENINGS, FORTIFY, TERRITORY, RESOURCES,
-  UPGRADES, UPGRADE, DISBAND, SIGHTINGS, RUINS, EXPLORE, PATROL, FOLLOW, HEAL_TRIP, PILLAGE, SACK, BOUNTY, REPAIR, ROADWORK, TIMBER, PLANTING, FARMS, SENTRY, VOLLEY, FORCED_MARCH, ANIM_SPEEDS, HEROES, SERVICE, VENGEANCE, MENTOR, MILESTONES, ADVISOR, COMBAT, GROWTH, TRADE, UNREST, FOCUS, LEVY, PERKS, SEASONS, LEDGER, OUTLOOK, EXPOSURE, HEAL_FORECAST, REST_SPOT, SIEGE, BREACH, STOCKADE, BEACON, OVERWATCH, COVER, SCREEN, STRIKES, SAVE_SLOTS, TURN_HISTORY, PINS, CITY_LIST, INTEL, HEADING, MAP_KEY, SCORE, RECORDS, MEDALS, CAREER, DAILY, SHARE, CHALLENGE, RIVAL,
+  UPGRADES, UPGRADE, DISBAND, SIGHTINGS, RUINS, EXPLORE, PATROL, FOLLOW, HEAL_TRIP, PILLAGE, SACK, BOUNTY, REPAIR, ROADWORK, TIMBER, PLANTING, FARMS, SENTRY, VOLLEY, FORCED_MARCH, ANIM_SPEEDS, HEROES, SERVICE, EPITHETS, VENGEANCE, MENTOR, MILESTONES, ADVISOR, COMBAT, GROWTH, TRADE, UNREST, FOCUS, LEVY, PERKS, SEASONS, LEDGER, OUTLOOK, EXPOSURE, HEAL_FORECAST, REST_SPOT, SIEGE, BREACH, STOCKADE, BEACON, OVERWATCH, COVER, SCREEN, STRIKES, SAVE_SLOTS, TURN_HISTORY, PINS, CITY_LIST, INTEL, HEADING, MAP_KEY, SCORE, RECORDS, MEDALS, CAREER, DAILY, SHARE, CHALLENGE, RIVAL,
 } from './rules.js';
 import { createRng } from './rng.js';
 
@@ -3441,6 +3441,56 @@ export function serviceText(state, unit) {
   return `${SERVICE.icon} ${parts.join(' · ')}`;
 }
 
+// ---------- epithets ----------
+// A named hero earns a by-name for its deeds (see EPITHETS). Derived from its record (kills, taken,
+// battles), so nothing new is stored and replays, renames and the fallen need no bookkeeping.
+
+const epithetCount = (n, kind) => `${n} ${n === 1 ? kind.word : kind.words || `${kind.word}s`}`;
+
+// The epithet kind a unit (or a fallen / hall of fame entry) has earned, or null (nameless units earn none).
+export function epithetOf(unit) {
+  if (!unit || !unit.name) return null;
+  return EPITHETS.kinds.find((k) => (unit[k.stat] || 0) >= k.min) || null;
+}
+
+// "Ivo the Slayer" – the name with its epithet ("Ivo" without one, "" for a nameless unit).
+export function heroFullName(unit) {
+  if (!unit || !unit.name) return '';
+  const e = epithetOf(unit);
+  return e ? `${unit.name} ${e.title}` : unit.name;
+}
+
+// The epithet the hero is closest to earning: { kind, left } (fewest deeds missing, then the order in
+// EPITHETS.kinds), or null for a nameless unit or one that has already earned one.
+export function nextEpithet(unit) {
+  if (!unit || !unit.name || epithetOf(unit)) return null;
+  let best = null;
+  for (const kind of EPITHETS.kinds) {
+    const left = kind.min - (unit[kind.stat] || 0);
+    if (!best || left < best.left) best = { kind, left };
+  }
+  return best;
+}
+
+// "🏷 Known as “the Slayer” – earned with 4 kills" for any hero that has one; for an own hero without one
+// (viewer = its owner) the nearest goal: "🏷 2 more kills to be called “the Slayer”". '' otherwise.
+export function epithetText(unit, viewer = 0) {
+  const e = epithetOf(unit);
+  if (e) return `${EPITHETS.icon} Known as “${e.title}” – earned with ${epithetCount(unit[e.stat], e)}`;
+  const next = unit && unit.owner === viewer ? nextEpithet(unit) : null;
+  return next ? `${EPITHETS.icon} ${epithetCount(next.left, next.kind).replace(/^(\d+) /, '$1 more ')} to be called “${next.kind.title}”` : '';
+}
+
+// After a deed: announces a newly earned (or changed) epithet in the chronicle. `before` = epithetOf the
+// unit before the deed. Returns the new epithet's id (for the event), or undefined when nothing changed.
+function noteEpithet(state, unit, before, where) {
+  if (!unit || unit.hp <= 0) return undefined;
+  const now = epithetOf(unit);
+  if (!now || (before && before.id === now.id)) return undefined;
+  addLog(state, `${EPITHETS.icon} ${cap(whose(unit.owner))} ${unitTitle(unit)} is now known as ${heroFullName(unit)} (${epithetCount(unit[now.stat], now)})`, where);
+  return now.id;
+}
+
 // ---------- vengeance ----------
 // unit.wanted = { by, left, hero }: the unit slew `hero`, a named hero of player `by`, whose units strike it
 // with +VENGEANCE.atkBonus attack; `left` = how many more of `by`'s turn ends the mark lasts (see VENGEANCE).
@@ -3562,7 +3612,7 @@ export function hallOfFame(state, player, limit = HEROES.hallSize) {
   return [...living, ...gone]
     .sort((a, b) => b.kills - a.kills || b.xp - a.xp || (a.fate === 'alive' ? 0 : 1) - (b.fate === 'alive' ? 0 : 1))
     .slice(0, limit)
-    .map((h) => ({ ...h, rank: rankOf(h) }));
+    .map((h) => ({ ...h, rank: rankOf(h), epithet: epithetOf(h) ? epithetOf(h).title : null }));
 }
 
 // ---------- war timeline ----------
@@ -3696,6 +3746,7 @@ export function unitSummary(state, unit) {
     perkChoices: perkChoices(unit),
     bounty: bountyFor(unit),
     wanted: unit.wanted ? { ...unit.wanted } : null,
+    epithet: epithetOf(unit) ? epithetOf(unit).title : null,
     notes,
   };
 }
@@ -4389,6 +4440,7 @@ export function moveUnit(state, unitId, q, r) {
     if (prev !== null) city.unrest = UNREST.turns; // the people of a conquered city resist (neutral ones join willingly)
     else delete city.unrest;
     const sack = prev === null ? 0 : sackGold(state, prev, city); // counted before the gold moves
+    const epithetBefore = epithetOf(unit);
     unit.taken = (unit.taken || 0) + 1; // service record
     const ev = { type: 'capture', cityId: city.id, owner: unit.owner, size: city.size, unrest: cityUnrest(city), unitId: unit.id, taken: unit.taken };
     if (sack) Object.assign(ev, { sack, from: prev });
@@ -4403,6 +4455,8 @@ export function moveUnit(state, unitId, q, r) {
     const capital = city.capital && prev !== null;
     const what = prev === null ? `neutral ${city.name}` : capital ? `${whose(prev)} capital` : `${whose(prev)} ${city.name}`;
     addMilestone(state, capital ? 'capital' : 'capture', unit.owner, `${cap(whose(unit.owner))} ${unitTitle(unit)} took ${what}`, where);
+    const epithet = noteEpithet(state, unit, epithetBefore, where);
+    if (epithet) ev.epithet = epithet;
     if (prev !== null) checkWinner(state);
   }
   if (tileAt(state, q, r).ruin && state.winner === null) exploreRuin(state, unit);
@@ -4474,6 +4528,7 @@ export function attack(state, attackerId, defenderId) {
   a.movesLeft = keep;
   if (keep > 0) a.raided = true; // marks the hit-and-run until the end of the turn
   a.moved = true;
+  const epithetsBefore = [epithetOf(a), epithetOf(d)];
   a.battles = (a.battles || 0) + 1; // service record: both sides fought one more battle
   d.battles = (d.battles || 0) + 1;
   const aName = unitTitle(a);
@@ -4535,6 +4590,11 @@ export function attack(state, attackerId, defenderId) {
   if (d.kills) ev.defenderKills = d.kills;
   ev.attackerBattles = a.battles;
   ev.defenderBattles = d.battles;
+  // a by-name earned in this fight (counted after the kill, the promotion and its name)
+  const aEpithet = noteEpithet(state, a, epithetsBefore[0], fight);
+  const dEpithet = noteEpithet(state, d, epithetsBefore[1], fight);
+  if (aEpithet) ev.attackerEpithet = aEpithet;
+  if (dEpithet) ev.defenderEpithet = dEpithet;
   if (ev.breach && ev.breach.fresh) {
     const city = state.cities.find((c) => c.id === ev.breach.cityId);
     addLog(state, `${PLAYERS[a.owner].name}: ${aName} breached the walls of ${city.name}`, fight);

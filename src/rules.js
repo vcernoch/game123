@@ -589,6 +589,19 @@ export const HEROES = {
 // Service record: every unit counts the turn it joined, its battles and the cities it took (see serviceText).
 export const SERVICE = { icon: '📜' };
 
+// Epithets: a named hero earns a by-name for its deeds – the first kind in `kinds` whose record it meets
+// (kills, cities taken or battles fought, see serviceRecord). Purely an honour: shown next to the name in
+// panels, tooltips and the hall of fame, announced in the chronicle. Thresholds from 20 AI-vs-AI games:
+// ~35 heroes a game, of them ~1.7 with 4 kills, ~0.3 with 2 cities, ~2 with 12 battles.
+export const EPITHETS = {
+  icon: '🏷',
+  kinds: [
+    { id: 'slayer', title: 'the Slayer', stat: 'kills', min: 4, word: 'kill' },
+    { id: 'citytaker', title: 'the Citytaker', stat: 'taken', min: 2, word: 'city taken', words: 'cities taken' },
+    { id: 'steadfast', title: 'the Steadfast', stat: 'battles', min: 12, word: 'battle' },
+  ],
+};
+
 // Vengeance: when a named hero with at least `minKills` kills falls in battle (an attack or a counterattack), its side marks the enemy unit
 // that killed it – that side's units strike the marked unit with +atkBonus attack (not on counterattacks) for
 // `turns` of their own turns, plus the rest of the current one when the hero fell on its own side's turn.

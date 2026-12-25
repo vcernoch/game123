@@ -12935,3 +12935,102 @@ test('mentoring: real AI-vs-AI games teach only recruits, never past Veteran', (
   }
   assert.ok(lessons > 0, 'some recruit learned from an Elite');
 });
+
+// ---------- epithets ----------
+import { epithetOf, heroFullName, nextEpithet, epithetText } from '../src/game.js';
+import { EPITHETS } from '../src/rules.js';
+
+test('epithets: earned by kills, cities and battles in order; texts, chronicle, event, replay, hall of fame', () => {
+  // pure: the first kind met wins, nameless units earn none
+  assert.equal(epithetOf({ kills: 9 }), null, 'no name, no epithet');
+  assert.equal(epithetOf({ name: 'Ivo', kills: 3, taken: 1, battles: 11 }), null);
+  assert.equal(epithetOf({ name: 'Ivo', kills: 4 }).id, 'slayer');
+  assert.equal(epithetOf({ name: 'Ivo', taken: 2, battles: 20 }).id, 'citytaker');
+  assert.equal(epithetOf({ name: 'Ivo', kills: 4, taken: 2 }).id, 'slayer', 'kills come first');
+  assert.equal(epithetOf({ name: 'Ivo', battles: 12 }).id, 'steadfast');
+  assert.equal(heroFullName({ name: 'Ivo', battles: 12 }), 'Ivo the Steadfast');
+  assert.equal(heroFullName({ name: 'Ivo' }), 'Ivo');
+  assert.equal(heroFullName({ kills: 5 }), '');
+  assert.deepEqual(nextEpithet({ name: 'Ivo', kills: 1, taken: 1, battles: 3 }).kind.id, 'citytaker', 'fewest deeds missing');
+  assert.equal(nextEpithet({ name: 'Ivo', kills: 4 }), null);
+  assert.equal(nextEpithet({ kills: 1 }), null);
+  assert.equal(epithetText({ name: 'Ivo', owner: 0, kills: 2 }, 0), `${EPITHETS.icon} 2 more kills to be called “the Slayer”`);
+  assert.equal(epithetText({ name: 'Ivo', owner: 0, taken: 1 }, 0), `${EPITHETS.icon} 1 more city taken to be called “the Citytaker”`);
+  assert.equal(epithetText({ name: 'Ivo', owner: 1, kills: 2 }, 0), '', 'the enemy hero\u2019s progress stays unknown');
+  assert.equal(epithetText({ name: 'Ivo', owner: 1, kills: 5 }, 0), `${EPITHETS.icon} Known as “the Slayer” – earned with 5 kills`);
+  assert.equal(epithetText({ owner: 0, kills: 1 }, 0), '');
+
+  // a kill that makes a Slayer
+  const { s, mk, brookby } = advisorSetup();
+  const spot = { q: 3, r: 6 };
+  const [n1] = neighbors(spot.q, spot.r).filter((n) => isPassable(s, n.q, n.r) && !cityAt(s, n.q, n.r));
+  const hero = mk(1, 0, spot.q, spot.r, 'warrior', { xp: 3, name: 'Edda', kills: 3, battles: 5 });
+  mk(2, 1, n1.q, n1.r, 'archer', { hp: 1 });
+  drainEvents(s);
+  const before = cloneState(s);
+  assert.equal(epithetText(hero, 0), `${EPITHETS.icon} 1 more kill to be called “the Slayer”`);
+  assert.ok(attack(s, 1, 2));
+  assert.equal(hero.kills, 4);
+  assert.equal(heroFullName(hero), 'Edda the Slayer');
+  assert.equal(unitSummary(s, hero).epithet, 'the Slayer');
+  const evs = drainEvents(s);
+  const ev = evs.find((e) => e.type === 'attack');
+  assert.equal(ev.attackerEpithet, 'slayer');
+  assert.equal(ev.defenderEpithet, undefined);
+  assert.ok(s.log.some((l) => l.msg === `${EPITHETS.icon} Your Edda (Warrior) is now known as Edda the Slayer (4 kills)`));
+  for (const e of evs) applyEvent(before, e);
+  assert.equal(heroFullName(getUnit(before, 1)), 'Edda the Slayer', 'the record replays, so does the epithet');
+  // a second kill keeps the epithet: no new chronicle line
+  s.current = 0; hero.hasAttacked = false; hero.movesLeft = 1;
+  mk(3, 1, n1.q, n1.r, 'archer', { hp: 1 });
+  const lines = s.log.length;
+  assert.ok(attack(s, 1, 3));
+  const ev2 = drainEvents(s).find((e) => e.type === 'attack');
+  assert.equal(ev2.attackerEpithet, undefined);
+  assert.ok(!s.log.slice(lines).some((l) => l.msg.startsWith(EPITHETS.icon)));
+  // the hall of fame names it
+  const row = hallOfFame(s, 0).find((h) => h.name === 'Edda');
+  assert.equal(row.epithet, 'the Slayer');
+
+  // a capture that makes a Citytaker
+  const taker = mk(4, 0, 0, 0, 'horseman', { xp: 3, name: 'Gwen', taken: 1 });
+  brookby.owner = 1;
+  const free = neighbors(brookby.q, brookby.r).find((n) => isPassable(s, n.q, n.r) && !unitAt(s, n.q, n.r) && !cityAt(s, n.q, n.r));
+  taker.q = free.q; taker.r = free.r;
+  s.units = s.units.filter((u) => u.owner === 0);
+  const far = Object.values(s.tiles).find((t) => isPassable(s, t.q, t.r) && !cityAt(s, t.q, t.r) && !unitAt(s, t.q, t.r) && distance(t, brookby) > 4);
+  mk(9, 1, far.q, far.r); // keeps the game going
+  assert.ok(moveUnit(s, taker.id, brookby.q, brookby.r));
+  assert.equal(brookby.owner, 0);
+  const cap = drainEvents(s).find((e) => e.type === 'capture');
+  assert.equal(cap.epithet, 'citytaker');
+  assert.ok(s.log.some((l) => l.msg === `${EPITHETS.icon} Your Gwen (Horseman) is now known as Gwen the Citytaker (2 cities taken)`));
+  // a renamed hero keeps its deeds and so its epithet; the fallen keep it in the hall of fame
+  taker.name = 'Wren';
+  assert.equal(heroFullName(taker), 'Wren the Citytaker');
+  assert.equal(stateProblem(JSON.parse(JSON.stringify(s))), null);
+});
+
+test('epithets: real AI-vs-AI games announce each one once, for named heroes that meet the record', () => {
+  let earned = 0;
+  for (const seed of [3, 7, 11]) {
+    const s = createGame({ seed });
+    for (let i = 0; i < 300 && s.winner === null; i++) {
+      runAITurn(s);
+      for (const e of drainEvents(s)) {
+        const ids = [[e.attackerEpithet, e.attackerId], [e.defenderEpithet, e.defenderId], [e.epithet, e.unitId]];
+        for (const [id, unitId] of ids) {
+          if (!id) continue;
+          earned++;
+          const u = getUnit(s, unitId);
+          if (u) assert.ok(u.name && epithetOf(u), 'an announced epithet belongs to a named hero');
+        }
+      }
+      if (s.winner !== null) break;
+      endTurn(s);
+      drainEvents(s);
+    }
+    for (const u of [...s.units, ...(s.fallen || [])]) if (epithetOf(u)) assert.ok(u.name);
+  }
+  assert.ok(earned > 0, 'some hero earned a by-name');
+});
