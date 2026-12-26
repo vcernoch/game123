@@ -3640,6 +3640,32 @@ try {
   if (doom.selected !== doom.id) throw new Error(`last look: clicking selected ${doom.selected}, not ${doom.id}`);
   await page.screenshot({ path: 'artifacts/screenshot-lastlook.png' });
 
+  // open gates: an own city emptied with a visible enemy warrior next to it gets the 🚪 warning; clicking it selects
+  // the city and its panel says who could walk in
+  const gate = await page.evaluate(() => {
+    const st = window.__game.getState();
+    const near = (a, b) => Math.max(Math.abs(a.q - b.q), Math.abs(a.r - b.r), Math.abs(a.q + a.r - b.q - b.r)) === 1;
+    const busyTile = (q, r) => st.units.some((u) => u.q === q && u.r === r) || st.cities.some((c) => c.q === q && c.r === r);
+    for (const c of st.cities.filter((x) => x.owner === 0)) {
+      const free = Object.values(st.tiles).find((t) => t.terrain !== 'water' && t.terrain !== 'mountains' && near(t, c) && !busyTile(t.q, t.r));
+      if (!free) continue;
+      st.units = st.units.filter((u) => !(u.q === c.q && u.r === c.r));
+      const id = Math.max(...st.units.map((x) => x.id)) + 1;
+      st.units.push({ id, type: 'warrior', owner: 1, q: free.q, r: free.r, hp: 10, movesLeft: 0, hasAttacked: false, moved: false, xp: 0 });
+      window.__game.refresh();
+      const btn = document.querySelector('#wrap-up .wrap-open');
+      const text = btn?.textContent || '';
+      btn?.click();
+      return { id: c.id, name: c.name, text, selected: window.__game.selectedCityId(), panel: document.querySelector('#info .open-gate')?.textContent || '' };
+    }
+    return null;
+  });
+  if (!gate) throw new Error('open gates: no own city with a free tile next to it');
+  if (!gate.text.startsWith('🚪 ') || !gate.text.includes(gate.name) || !gate.text.endsWith('could be taken next turn')) throw new Error(`open gates: warning says "${gate.text}"`);
+  if (gate.selected !== gate.id) throw new Error(`open gates: clicking selected city ${gate.selected}, not ${gate.id}`);
+  if (!gate.panel.startsWith(`🚪 Nobody guards ${gate.name} once your turn ends – an enemy Warrior 1 tile away`)) throw new Error(`open gates: panel says "${gate.panel}"`);
+  await page.screenshot({ path: 'artifacts/screenshot-opengate.png' });
+
   if (errors.length) throw new Error(errors.join('\n'));
   console.log(`SMOKE OK – turn ${turn}, screenshots in artifacts/`);
 } catch (e) {

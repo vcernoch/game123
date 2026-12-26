@@ -225,6 +225,7 @@ fieldset small.challenge-current:empty { display: none; }
 .trade.cut { color: #ff9b8a; }
 .trade.none { opacity: 0.75; }
 .unrest { color: #ffb36b; }
+.open-gate { color: #ff8a7a; }
 .siege { color: #c9ced8; font-weight: 600; }
 .breach { color: #e0b98a; font-weight: 600; }
 .siege-plan { color: #c9ced8; }

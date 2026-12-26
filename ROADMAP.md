@@ -252,6 +252,7 @@ Check off `[x]` when done. Add new ideas to the end of the relevant phase or to 
 ## Phase 44 – ending the turn (own improvements)
 - [x] End-of-turn forecast (⏭): a small line under the End turn button (and its tooltip) sums up what ending the turn does at once – how many own units heal and by how much (a promotion heal counted), who loses HP to the winter frost, lessons from Elites and promotions, the walls' shots at enemies in sight, hunts for vengeance that run out; worked out by playing the end-of-turn steps on a copy, so it always agrees with the real end of the turn
 - [x] Last look (☠): the end-of-turn line warns first, in red, when visible enemies could destroy own units next turn where they will stand once the turn is over (healing, frost and wall shots counted, exact exposure); clicking the warning selects those units one by one, priciest first
+- [x] Open gates (🚪): right after the ☠ warning, the end-of-turn line names the own cities nobody will stand in once the turn is over while a visible enemy that can take cities could walk in next turn (terrain, roads, zones of control and units in the way counted; capitals first, scouts ignored, fog-safe); clicking it selects those cities one by one and the city panel says who could come ("🚪 Nobody guards Oakford once your turn ends – an enemy Horseman 2 tiles away could walk in next turn.") (own improvement)
 
 ## Ideas (unordered)
 - Diplomacy with multiple AIs

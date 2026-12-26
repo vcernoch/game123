@@ -17,7 +17,7 @@ import {
   dailyDay, dailyChallenge, dailyOf, dailyDate, dailyText, dailyResult, dailyResultText,
   dailyWeek, dailyWeekTip, dailyStreak, dailyStreakText, shareText,
   challengeOf, challengeCode, parseChallenge, challengeLink, challengeText, parseRival, rivalText, rivalOutcome, rivalLine,
-  enemyIntel, intelText, intelSummary, intelRowText, rangeAt, hilltopAt, renameHero, heroNameProblem, turnWrapUp, wrapUpParts,
+  enemyIntel, intelText, intelSummary, intelRowText, rangeAt, hilltopAt, renameHero, heroNameProblem, turnWrapUp, wrapUpParts, openGateText,
 } from './game.js';
 import { createAnimator } from './anim.js';
 import { decideTap } from './input.js';
@@ -835,6 +835,10 @@ function updateHud() {
       <p>Income +${ci.income} gold/turn · Garrison defense +${ci.defensePct} % · Healing +${ci.heal}</p>
       <p class="growth">${sizeText(city)}</p>`;
     if (city.remembered) html += `<p class="hint remembered">🕰 Out of sight – ${rememberedText(city)}</p>`;
+    if (city.owner === 0 && state.current === 0 && !busy()) {
+      const gate = openGateText(state, wrapUpNow().openList, city.id);
+      if (gate) html += `<p class="open-gate">${gate}</p>`;
+    }
     if (city.owner === 0 && unrestText(state, city)) html += `<p class="unrest">✊ ${unrestText(state, city)}</p>`;
     if (breachText(city)) html += `<p class="breach">🧱 ${breachText(city)}</p>`;
     if (city.owner === 0 && state.current === 0 && !busy() && wallRepairCost(city)) html += repairButton(city);
@@ -1821,19 +1825,20 @@ async function afterAction(before = null) {
 // End-turn button: shows how many units can still act; while armed it asks for confirmation.
 // End-of-turn forecast for the line under the buttons, recomputed only when units, cities or the turn change
 // (hovering the map redraws often).
-let wrapUpCache = { sig: null, parts: [], danger: [] };
+let wrapUpCache = { sig: null, parts: [], danger: [], open: [], openList: [] };
 function wrapUpNow() {
   const sig = JSON.stringify([state.turn, state.current, state.winner, state.units, state.cities.map((c) => [c.owner, c.breach, c.buildings])]);
   if (sig !== wrapUpCache.sig) {
     const w = turnWrapUp(state, 0);
-    wrapUpCache = { sig, parts: wrapUpParts(w), danger: w ? w.danger.map((d) => d.unitId) : [] };
+    wrapUpCache = { sig, parts: wrapUpParts(w, state), danger: w ? w.danger.map((d) => d.unitId) : [], open: w ? w.open.map((o) => o.cityId) : [], openList: w ? w.open : [] };
   }
   return wrapUpCache;
 }
 
-// The line under the buttons; the "☠ … could fall" part is a button that selects the endangered units in turn.
+// The line under the buttons; the "☠ … could fall" part is a button that selects the endangered units in turn,
+// the "🚪 … could be taken" part one that selects the open cities in turn.
 function updateWrapUp() {
-  const { parts, danger } = busy() ? { parts: [], danger: [] } : wrapUpNow();
+  const { parts, danger, open } = busy() ? { parts: [], danger: [], open: [] } : wrapUpNow();
   const el = $('wrap-up');
   el.hidden = !parts.length;
   const text = parts.length ? `${WRAP_UP.icon} End of turn: ${parts.join(' · ')}` : '';
@@ -1841,16 +1846,21 @@ function updateWrapUp() {
   el.dataset.text = text;
   el.textContent = '';
   if (!parts.length) return parts;
+  // the warnings come first in the parts: the danger (if any), then the open gates (if any)
+  const buttons = new Map();
+  if (danger.length) buttons.set(0, { cls: 'wrap-danger', title: 'Visible enemies could destroy these units next turn where they stand – click to show them one by one', go: showEndangered });
+  if (open.length) buttons.set(danger.length ? 1 : 0, { cls: 'wrap-danger wrap-open', title: 'Nobody guards these cities and a visible enemy could walk in next turn – click to show them one by one', go: showOpenGates });
   el.append(`${WRAP_UP.icon} End of turn: `);
   parts.forEach((p, i) => {
     if (i) el.append(' · ');
-    if (i === 0 && danger.length) {
+    const spec = buttons.get(i);
+    if (spec) {
       const b = document.createElement('button');
       b.type = 'button';
-      b.className = 'wrap-danger';
+      b.className = spec.cls;
       b.textContent = p;
-      b.title = 'Visible enemies could destroy these units next turn where they stand – click to show them one by one';
-      b.addEventListener('click', () => showEndangered());
+      b.title = spec.title;
+      b.addEventListener('click', () => spec.go());
       el.append(b);
     } else el.append(p);
   });
@@ -1863,6 +1873,21 @@ function showEndangered() {
   if (!ids.length) return;
   const at = ids.indexOf(selectedId);
   selectFromArmy(ids[(at + 1) % ids.length]);
+}
+
+// Selects the next own city the forecast says an enemy could walk into next turn and brings it into view.
+function showOpenGates() {
+  const ids = wrapUpNow().open;
+  if (busy() || !ids.length) return;
+  const city = state.cities.find((c) => c.id === ids[(ids.indexOf(selectedCityId) + 1) % ids.length]);
+  pending = null;
+  rallyPick = null;
+  swapPick = null; patrolPick = null; followPick = null;
+  selectedId = null;
+  selectedCityId = city.id;
+  sound.play('click');
+  draw();
+  bringIntoView(city.q, city.r);
 }
 
 function updateEndTurnButton() {

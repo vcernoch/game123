@@ -3810,7 +3810,7 @@ test('heroes: hall of fame, panels, saves, migration and real AI games', () => {
   assert.equal(mig.units[1].name, undefined, 'recruits stay nameless');
   // real AI-vs-AI games: names unique, every named unit is at least a Veteran, kills add up
   for (const seed of [2, 9]) {
-    const g = createGame({ seed, fog: false });
+    const g = createGame({ seed, fog: false, happenings: false });
     for (let i = 0; i < 80 && g.winner === null; i++) { runAITurn(g); endTurn(g); }
     const names = [...g.units, ...g.fallen].map((u) => u.name).filter(Boolean);
     assert.equal(new Set(names).size, names.length, `seed ${seed}: unique names`);
@@ -5899,7 +5899,7 @@ test('perks: the AI learns perks by unit type and every promoted AI unit has the
   assert.equal(pickPerk(w), null);
   let learned = 0;
   for (const seed of [5, 21]) {
-    const g = createGame({ seed, fog: false });
+    const g = createGame({ seed, fog: false, happenings: false });
     for (let i = 0; i < 80 && g.winner === null; i++) {
       if (g.current === 1) runAITurn(g);
       endTurn(g);
@@ -9364,7 +9364,7 @@ test('combat breakdown: base strengths and every factor multiply to the preview,
   // real AI-vs-AI games: for every possible attack the breakdown matches the preview exactly
   let checked = 0;
   for (const seed of [3, 8]) {
-    const g = createGame({ seed, fog: false });
+    const g = createGame({ seed, fog: false, happenings: false });
     for (let h = 0; h < 70 && g.winner === null; h++) {
       for (const a of g.units) {
         for (const d of g.units) {
@@ -13178,4 +13178,90 @@ test('end-of-turn forecast: danger in real AI-vs-AI games names only own units t
     }
   }
   assert.ok(warned > 0, 'some unit was warned about');
+});
+
+import { openGateText } from '../src/game.js';
+
+test('end-of-turn forecast: open gates – own cities left empty that a visible enemy could walk into next turn', () => {
+  const { s, mk, capital, brookby } = advisorSetup({ fog: true });
+  brookby.owner = 0;
+  const free = (c) => neighbors(c.q, c.r).filter((n) => isPassable(s, n.q, n.r) && !cityAt(s, n.q, n.r));
+  // an own warrior next to each city keeps them in sight; nobody stands inside
+  const [g1] = free(capital);
+  mk(1, 0, g1.q, g1.r, 'warrior', { movesLeft: 0, hasAttacked: true });
+  const [b1, b2] = free(brookby);
+  mk(2, 0, b1.q, b1.r, 'warrior', { movesLeft: 0, hasAttacked: true });
+  updateExplored(s, 0);
+  assert.deepEqual(turnWrapUp(s, 0).open, [], 'no enemy in sight: no warning');
+  // a scout next to Brookby can't take cities
+  const scout = mk(3, 1, b2.q, b2.r, 'scout');
+  updateExplored(s, 0);
+  assert.deepEqual(turnWrapUp(s, 0).open, [], 'scouts never take cities');
+  // a warrior there can
+  scout.type = 'warrior';
+  let w = turnWrapUp(s, 0);
+  assert.deepEqual(w.open, [{ cityId: brookby.id, attackers: 1, nearestId: 3 }]);
+  assert.deepEqual(wrapUpParts(w, s), [`${WRAP_UP.openIcon} ${brookby.name} could be taken next turn`]);
+  assert.deepEqual(wrapUpParts(w), [`${WRAP_UP.openIcon} 1 city could be taken next turn`]);
+  assert.equal(openGateText(s, w.open, brookby.id),
+    `${WRAP_UP.openIcon} Nobody guards ${brookby.name} once your turn ends – an enemy Warrior 1 tile away could walk in next turn.`);
+  assert.equal(openGateText(s, w.open, capital.id), '');
+  // a second enemy next to the capital: the capital comes first, both named
+  const g2 = free(capital).find((n) => !unitAt(s, n.q, n.r));
+  mk(4, 1, g2.q, g2.r, 'horseman');
+  updateExplored(s, 0);
+  w = turnWrapUp(s, 0);
+  assert.deepEqual(w.open.map((o) => o.cityId), [capital.id, brookby.id], 'capital first');
+  assert.equal(wrapUpParts(w, s)[0], `${WRAP_UP.openIcon} ${capital.name} and ${brookby.name} could be taken next turn`);
+  // a unit that will stand in the city closes the gate; a unit inside that is in danger is the ☠ warning's business
+  mk(5, 0, brookby.q, brookby.r, 'warrior', { movesLeft: 0, hasAttacked: true });
+  w = turnWrapUp(s, 0);
+  assert.deepEqual(w.open.map((o) => o.cityId), [capital.id]);
+  // the danger comes before the open gate
+  getUnit(s, 1).hp = 1;
+  w = turnWrapUp(s, 0);
+  const parts = wrapUpParts(w, s);
+  assert.ok(parts[0].startsWith(WRAP_UP.dangerIcon) && parts[1] === `${WRAP_UP.openIcon} ${capital.name} could be taken next turn`);
+  // an enemy hidden in the fog gives nothing away
+  const seen = visibleTiles(s, 0);
+  const far = Object.values(s.tiles).find((t) => isPassable(s, t.q, t.r) && !cityAt(s, t.q, t.r) && !seen.has(`${t.q},${t.r}`)
+    && s.cities.every((c) => distance(c, t) >= 2));
+  for (const id of [3, 4]) { const e = getUnit(s, id); e.q = far.q; e.r = far.r; } // stacked in the fog – only visible enemies count
+  assert.deepEqual(turnWrapUp(s, 0).open, [], 'enemies out of sight are no warning');
+  const before = JSON.stringify(s);
+  turnWrapUp(s, 0);
+  assert.equal(JSON.stringify(s), before, 'the forecast changes nothing');
+});
+
+test('end-of-turn forecast: open gates in real AI-vs-AI games – the warned city is empty and the enemy really can walk in', () => {
+  // the AI keeps its cities garrisoned, so the garrisons of player 0 are sent away on a copy before each look
+  let warned = 0;
+  for (const seed of [3, 11]) {
+    const g = createGame({ seed, fog: false, happenings: false });
+    for (let i = 0; i < 60 && g.winner === null; i++) {
+      runAITurn(g);
+      drainEvents(g);
+      if (g.current === 0 && g.winner === null) {
+        const c0 = cloneState(g);
+        c0.units = c0.units.filter((u) => u.owner !== 0 || !cityAt(c0, u.q, u.r));
+        const f = turnWrapUp(c0, 0);
+        for (const o of f.open) {
+          const c = c0.cities.find((x) => x.id === o.cityId);
+          assert.equal(c.owner, 0);
+          assert.ok(!unitAt(c0, c.q, c.r));
+          // play the end of the turn and let the named enemy try: the city is in its reach
+          const after = cloneState(c0);
+          endTurn(after);
+          const e = getUnit(after, o.nearestId);
+          assert.notEqual(e.owner, 0);
+          assert.ok(!UNIT_TYPES[e.type].noCapture);
+          assert.ok(reachable(after, e).has(`${c.q},${c.r}`), `enemy ${e.id} can walk into ${c.name}`);
+          warned++;
+        }
+      }
+      endTurn(g);
+      drainEvents(g);
+    }
+  }
+  assert.ok(warned > 0, 'some city was warned about');
 });

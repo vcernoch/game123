@@ -4965,7 +4965,47 @@ export function turnWrapUp(state, player = 0) {
     .map((e) => ({ unitId: e.unitId, mentorId: e.mentorId, promoted: !!e.promoted }));
   const volleys = copy.events.filter((e) => e.type === 'volley' && seen.has(key(e.q, e.r)))
     .map((e) => ({ cityId: e.cityId, unitId: e.unitId, damage: e.damage, hp: e.hp }));
-  return { heal, frost, lessons, volleys, hunts, danger: dangerAfterTurn(copy, player, seen, exploredTiles(state, player)) };
+  const explored = exploredTiles(state, player);
+  return { heal, frost, lessons, volleys, hunts, danger: dangerAfterTurn(copy, player, seen, explored), open: openGatesAfterTurn(copy, player, seen, explored) };
+}
+
+// Open gates: the own cities with nobody inside once the turn is over (`after` = the board after closeTurn) that a
+// visible enemy able to capture could walk into next turn – terrain, roads, zones of control and the units in the
+// way counted, as enemyReach sees it (scouts never take cities). Capitals first, then the lowest id:
+// [{ cityId, attackers, nearestId }] – nearestId is the closest such enemy (then the lowest id).
+function openGatesAfterTurn(after, player, seen, explored) {
+  const empty = after.cities.filter((c) => c.owner === player && !unitAt(after, c.q, c.r));
+  if (!empty.length) return [];
+  const foes = after.units.filter((e) => e.owner !== player && seen.has(key(e.q, e.r)) && empty.some((c) => distance(c, e) <= unitMove(after, e) / ROAD_COST));
+  const known = new Set([...explored, ...seen]); // what is in sight now counts as known even before it is remembered
+  const reach = foes.map((e) => ({ e, cities: new Set(enemyReach(after, e, player, seen, known)?.cities || []) }));
+  const out = [];
+  for (const c of empty) {
+    const by = reach.filter((x) => x.cities.has(c.id)).map((x) => x.e)
+      .sort((a, b) => distance(a, c) - distance(b, c) || a.id - b.id);
+    if (by.length) out.push({ cityId: c.id, attackers: by.length, nearestId: by[0].id, capital: !!c.capital });
+  }
+  return out.sort((a, b) => b.capital - a.capital || a.cityId - b.cityId).map(({ capital, ...o }) => o);
+}
+
+// The city panel line of an open city: "🚪 Nobody guards Oakford once your turn ends – an enemy Horseman 2 tiles
+// away (and 1 more) could walk in next turn.", or '' when it isn't open.
+export function openGateText(state, open, cityId) {
+  const o = open?.find((x) => x.cityId === cityId);
+  if (!o) return '';
+  const city = state.cities.find((c) => c.id === cityId);
+  const e = getUnit(state, o.nearestId);
+  const d = distance(e, city);
+  const more = o.attackers > 1 ? ` (and ${o.attackers - 1} more)` : '';
+  return `${WRAP_UP.openIcon} Nobody guards ${city.name} once your turn ends – an enemy ${UNIT_TYPES[e.type].name} ${d} tile${d === 1 ? '' : 's'} away${more} could walk in next turn.`;
+}
+
+// "🚪 Oakford could be taken next turn" (names up to two cities, then a count), or '' when none is open.
+export function openGatesText(state, open) {
+  if (!open?.length) return '';
+  const names = open.map((o) => state.cities.find((c) => c.id === o.cityId).name);
+  const what = names.length === 1 ? names[0] : names.length === 2 ? `${names[0]} and ${names[1]}` : `${names.length} cities`;
+  return `${WRAP_UP.openIcon} ${what} could be taken next turn`;
 }
 
 // Last look: the own units that visible enemies could destroy next turn where they will stand once the turn is
@@ -4991,14 +5031,15 @@ function dangerAfterTurn(after, player, seen, explored) {
   return out.sort((a, b) => b.cost - a.cost || a.unitId - b.unitId).map(({ cost, ...d }) => d);
 }
 
-// Short parts for the end-turn line: "☠ 1 unit could fall next turn", "✚ 3 units heal (+5 HP)", "❄ 1 unit loses 1 HP to the frost", …; [] when
+// Short parts for the end-turn line: "☠ 1 unit could fall next turn", "🚪 Oakford could be taken next turn", "✚ 3 units heal (+5 HP)", "❄ 1 unit loses 1 HP to the frost", …; [] when
 // ending the turn changes nothing worth saying.
-export function wrapUpParts(w) {
+export function wrapUpParts(w, state = null) {
   if (!w) return [];
   const units = (n) => `${n} ${n === 1 ? 'unit' : 'units'}`;
   const sum = (list) => list.reduce((t, x) => t + Math.abs(x.to - x.from), 0);
   const parts = [];
   if (w.danger?.length) parts.push(`${WRAP_UP.dangerIcon} ${units(w.danger.length)} could fall next turn`);
+  if (w.open?.length) parts.push(state ? openGatesText(state, w.open) : `${WRAP_UP.openIcon} ${w.open.length} ${w.open.length === 1 ? 'city' : 'cities'} could be taken next turn`);
   if (w.heal.length) parts.push(`✚ ${units(w.heal.length)} ${w.heal.length === 1 ? 'heals' : 'heal'} (+${sum(w.heal)} HP)`);
   if (w.frost.length) parts.push(`❄ ${units(w.frost.length)} ${w.frost.length === 1 ? 'loses' : 'lose'} ${sum(w.frost)} HP to the frost`);
   if (w.lessons.length) {

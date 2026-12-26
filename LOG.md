@@ -2,6 +2,15 @@
 
 Newest entry on top. Format: date – what was done – test status – questions for Vladimír.
 
+## 2026-12-26 – Open gates (v0.121.0)
+- **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.121.0) is ahead of `main` (v0.37.0) – please merge it.
+- Starting state green (246 logic tests + smoke).
+- Phase 44 (ending the turn, own improvement), third task. Last look warns about units that could fall, but losing a city is worse, and the advisor's "unguarded" hint only measures distance (3 tiles) and only for one city. Now the end-of-turn line says exactly which empty cities an enemy can walk into next turn.
+- `WRAP_UP.openIcon` (🚪) in `rules.js`. In `game.js`: `turnWrapUp` also returns `open` – `openGatesAfterTurn` looks at the board after `closeTurn`: every own city with no unit on it that a visible enemy could walk into with a full move, as `enemyReach` sees it (terrain, roads, rivers, zones of control, units in the way; scouts can't capture). Only enemies within move/`ROAD_COST` tiles are searched. Tiles in sight count as known even before they are remembered. Capitals first, then by id: `{ cityId, attackers, nearestId }`. `wrapUpParts(w, state)` names one or two cities ("🚪 Oakford and Ashby could be taken next turn"), then a count; without `state` it only counts. `openGateText` is the city panel line. Max ~12 ms per forecast in AI-vs-AI games (cached in `main.js` as before).
+- UI: the 🚪 part is a red dashed button like the ☠ one (right after it); each click selects the next open city and brings it into view; the city panel shows the red "🚪 Nobody guards …" line on the player's turn. Help text updated. No AI change, no state structure change.
+- Tests: +2 logic (no enemy / a scout: no warning; a warrior next to the city: exact entry, texts with and without names, panel line; capital first and two names; a unit inside closes it; ☠ before 🚪; enemies in the fog ignored; state unchanged; real AI-vs-AI games with player 0's garrisons sent away on a copy – every warned city is empty and the named enemy really can walk in after the end of the turn). Smoke test: an emptied city with an enemy warrior next to it shows the warning, the click selects it and the panel line names the warrior (`artifacts/screenshot-opengate.png`).
+- Status: `npm run check` green (248 logic tests + smoke).
+
 ## 2026-12-26 – Last look (v0.120.0)
 - **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.120.0) is ahead of `main` (v0.37.0) – please merge it.
 - Starting state green (244 logic tests + smoke).

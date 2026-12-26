@@ -552,8 +552,9 @@ export const HEAL_TRIP = { maxTravel: 5, limit: 12 };
 export const VOLLEY = { damage: 2, range: 1, minHp: 1 };
 
 // End-of-turn forecast: a line under the end-turn button sums up what ending the turn does at once
-// (healing, frost, lessons, wall volleys at enemies in sight, hunts running out – see turnWrapUp).
-export const WRAP_UP = { icon: '⏭', volleyIcon: '🏹', dangerIcon: '☠' };
+// (healing, frost, lessons, wall volleys at enemies in sight, hunts running out – see turnWrapUp), and warns
+// first about own units that could fall (☠) and own cities left empty that an enemy could walk into (🚪).
+export const WRAP_UP = { icon: '⏭', volleyIcon: '🏹', dangerIcon: '☠', openIcon: '🚪' };
 
 // Take aim (overwatch): a unit of `types` that hasn't moved or attacked gives up its turn to aim. Until the
 // start of its owner's next turn, every enemy unit whose move steps onto a tile within its attack range is
