@@ -4965,16 +4965,40 @@ export function turnWrapUp(state, player = 0) {
     .map((e) => ({ unitId: e.unitId, mentorId: e.mentorId, promoted: !!e.promoted }));
   const volleys = copy.events.filter((e) => e.type === 'volley' && seen.has(key(e.q, e.r)))
     .map((e) => ({ cityId: e.cityId, unitId: e.unitId, damage: e.damage, hp: e.hp }));
-  return { heal, frost, lessons, volleys, hunts };
+  return { heal, frost, lessons, volleys, hunts, danger: dangerAfterTurn(copy, player, seen, exploredTiles(state, player)) };
 }
 
-// Short parts for the end-turn line: "✚ 3 units heal (+5 HP)", "❄ 1 unit loses 1 HP to the frost", …; [] when
+// Last look: the own units that visible enemies could destroy next turn where they will stand once the turn is
+// over (`after` = the board after closeTurn, so healing, frost and wall shots count). A quick sum of every
+// reaching enemy's blow first, the exact exposure (moveExposure) only for a unit that could fall. The priciest
+// unit first, then the lowest id: [{ unitId, damage, attackers }].
+function dangerAfterTurn(after, player, seen, explored) {
+  const know = { sees: (x, y) => seen.has(key(x, y)), knows: () => true };
+  const foes = after.units.filter((e) => e.owner !== player && seen.has(key(e.q, e.r)))
+    .map((e) => ({ e, reach: strikeReach(after, e, know) }));
+  if (!foes.length) return [];
+  const out = [];
+  for (const u of after.units) {
+    if (u.owner !== player) continue;
+    const k = key(u.q, u.r);
+    const hits = foes.filter((f) => f.reach.has(k));
+    if (!hits.length) continue;
+    const rough = hits.reduce((n, { e }) => n + previewAttack(after, { ...e, movesLeft: unitMove(after, e), hasAttacked: false }, u).damage, 0);
+    if (rough < u.hp) continue;
+    const exp = moveExposure(after, u, u.q, u.r, seen, explored);
+    if (exp.fatal) out.push({ unitId: u.id, damage: exp.damage, attackers: exp.attackers.length, cost: UNIT_TYPES[u.type].cost });
+  }
+  return out.sort((a, b) => b.cost - a.cost || a.unitId - b.unitId).map(({ cost, ...d }) => d);
+}
+
+// Short parts for the end-turn line: "☠ 1 unit could fall next turn", "✚ 3 units heal (+5 HP)", "❄ 1 unit loses 1 HP to the frost", …; [] when
 // ending the turn changes nothing worth saying.
 export function wrapUpParts(w) {
   if (!w) return [];
   const units = (n) => `${n} ${n === 1 ? 'unit' : 'units'}`;
   const sum = (list) => list.reduce((t, x) => t + Math.abs(x.to - x.from), 0);
   const parts = [];
+  if (w.danger?.length) parts.push(`${WRAP_UP.dangerIcon} ${units(w.danger.length)} could fall next turn`);
   if (w.heal.length) parts.push(`✚ ${units(w.heal.length)} ${w.heal.length === 1 ? 'heals' : 'heal'} (+${sum(w.heal)} HP)`);
   if (w.frost.length) parts.push(`❄ ${units(w.frost.length)} ${w.frost.length === 1 ? 'loses' : 'lose'} ${sum(w.frost)} HP to the frost`);
   if (w.lessons.length) {

@@ -251,6 +251,7 @@ Check off `[x]` when done. Add new ideas to the end of the relevant phase or to 
 
 ## Phase 44 – ending the turn (own improvements)
 - [x] End-of-turn forecast (⏭): a small line under the End turn button (and its tooltip) sums up what ending the turn does at once – how many own units heal and by how much (a promotion heal counted), who loses HP to the winter frost, lessons from Elites and promotions, the walls' shots at enemies in sight, hunts for vengeance that run out; worked out by playing the end-of-turn steps on a copy, so it always agrees with the real end of the turn
+- [x] Last look (☠): the end-of-turn line warns first, in red, when visible enemies could destroy own units next turn where they will stand once the turn is over (healing, frost and wall shots counted, exact exposure); clicking the warning selects those units one by one, priciest first
 
 ## Ideas (unordered)
 - Diplomacy with multiple AIs

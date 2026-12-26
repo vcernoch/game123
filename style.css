@@ -34,6 +34,8 @@ h1 small { font-size: 12px; font-weight: 500; color: var(--muted); letter-spacin
 .actions { margin-left: auto; display: flex; gap: 8px; }
 /* end-of-turn forecast: its own row under the buttons */
 .wrap-up { flex-basis: 100%; margin: -6px 0 0; font-size: 12px; color: var(--muted); text-align: right; }
+.wrap-up .wrap-danger { font: inherit; padding: 0 2px; background: none; color: #ff8a7a; border: 0; border-bottom: 1px dashed #ff8a7a; border-radius: 0; cursor: pointer; }
+.wrap-up .wrap-danger:hover, .wrap-up .wrap-danger:focus-visible { color: #ffb3a8; }
 button {
   font: inherit;
   padding: 7px 14px;

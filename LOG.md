@@ -2,6 +2,15 @@
 
 Newest entry on top. Format: date – what was done – test status – questions for Vladimír.
 
+## 2026-12-26 – Last look (v0.120.0)
+- **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.120.0) is ahead of `main` (v0.37.0) – please merge it.
+- Starting state green (244 logic tests + smoke).
+- Phase 44 (ending the turn, own improvement), second task. The end-of-turn line said what ending the turn does at once, but not the one thing that matters most before pressing the button: which units are left where the enemy can kill them. The advisor's gang-up hint only names one unit that can still move.
+- `WRAP_UP.dangerIcon` (☠) in `rules.js`. In `game.js`: `turnWrapUp` now also returns `danger` – `dangerAfterTurn` judges the board *after* `closeTurn` (healing, frost and wall shots counted): every own unit (moved or not, also in own cities) that visible enemies could destroy next turn where it stands. A quick sum of each reaching enemy's blow first, the exact `moveExposure` only for units that could fall; priciest first. `wrapUpParts` puts "☠ N units could fall next turn" first. Fog-safe (only visible enemies). Max ~16 ms on a normal and ~25 ms on a large map; `main.js` caches it as before.
+- UI: the warning part of the line is a red dashed button; each click selects the next endangered unit (and scrolls the zoomed map to it). Help text updated. No AI change, no state structure change.
+- Tests: +2 logic (lone wounded unit vs one enemy, healthy unit not warned, three attackers counted, priciest first, exact texts and order, enemies in the fog ignored, state unchanged; two real AI-vs-AI games where every warning names an own unit with attackers). Smoke test: a 1-HP unit with two enemies next to it shows the warning, clicking it selects that unit (`artifacts/screenshot-lastlook.png`).
+- Status: `npm run check` green (246 logic tests + smoke).
+
 ## 2026-12-25 – End-of-turn forecast (v0.119.0)
 - **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.119.0) is ahead of `main` (v0.37.0) – please merge it.
 - Starting state green (242 logic tests + smoke).

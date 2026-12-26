@@ -1821,19 +1821,48 @@ async function afterAction(before = null) {
 // End-turn button: shows how many units can still act; while armed it asks for confirmation.
 // End-of-turn forecast for the line under the buttons, recomputed only when units, cities or the turn change
 // (hovering the map redraws often).
-let wrapUpCache = { sig: null, parts: [] };
+let wrapUpCache = { sig: null, parts: [], danger: [] };
 function wrapUpNow() {
   const sig = JSON.stringify([state.turn, state.current, state.winner, state.units, state.cities.map((c) => [c.owner, c.breach, c.buildings])]);
-  if (sig !== wrapUpCache.sig) wrapUpCache = { sig, parts: wrapUpParts(turnWrapUp(state, 0)) };
-  return wrapUpCache.parts;
+  if (sig !== wrapUpCache.sig) {
+    const w = turnWrapUp(state, 0);
+    wrapUpCache = { sig, parts: wrapUpParts(w), danger: w ? w.danger.map((d) => d.unitId) : [] };
+  }
+  return wrapUpCache;
 }
 
+// The line under the buttons; the "☠ … could fall" part is a button that selects the endangered units in turn.
 function updateWrapUp() {
-  const parts = busy() ? [] : wrapUpNow();
+  const { parts, danger } = busy() ? { parts: [], danger: [] } : wrapUpNow();
   const el = $('wrap-up');
   el.hidden = !parts.length;
-  el.textContent = parts.length ? `${WRAP_UP.icon} End of turn: ${parts.join(' · ')}` : '';
+  const text = parts.length ? `${WRAP_UP.icon} End of turn: ${parts.join(' · ')}` : '';
+  if (el.dataset.text === text) return parts;
+  el.dataset.text = text;
+  el.textContent = '';
+  if (!parts.length) return parts;
+  el.append(`${WRAP_UP.icon} End of turn: `);
+  parts.forEach((p, i) => {
+    if (i) el.append(' · ');
+    if (i === 0 && danger.length) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'wrap-danger';
+      b.textContent = p;
+      b.title = 'Visible enemies could destroy these units next turn where they stand – click to show them one by one';
+      b.addEventListener('click', () => showEndangered());
+      el.append(b);
+    } else el.append(p);
+  });
   return parts;
+}
+
+// Selects the next own unit the forecast says could fall next turn (after the selected one, then from the first).
+function showEndangered() {
+  const ids = wrapUpNow().danger;
+  if (!ids.length) return;
+  const at = ids.indexOf(selectedId);
+  selectFromArmy(ids[(at + 1) % ids.length]);
 }
 
 function updateEndTurnButton() {

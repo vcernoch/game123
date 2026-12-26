@@ -553,7 +553,7 @@ export const VOLLEY = { damage: 2, range: 1, minHp: 1 };
 
 // End-of-turn forecast: a line under the end-turn button sums up what ending the turn does at once
 // (healing, frost, lessons, wall volleys at enemies in sight, hunts running out – see turnWrapUp).
-export const WRAP_UP = { icon: '⏭', volleyIcon: '🏹' };
+export const WRAP_UP = { icon: '⏭', volleyIcon: '🏹', dangerIcon: '☠' };
 
 // Take aim (overwatch): a unit of `types` that hasn't moved or attacked gives up its turn to aim. Until the
 // start of its owner's next turn, every enemy unit whose move steps onto a tile within its attack range is

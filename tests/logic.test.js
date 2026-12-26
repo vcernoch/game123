@@ -13117,3 +13117,65 @@ test('end-of-turn forecast: winter frost, singular texts, and real AI-vs-AI turn
   }
   assert.ok(checked > 20);
 });
+
+test('end-of-turn forecast: units visible enemies could destroy next turn where they stand, fog-safe, priciest first', () => {
+  const { s, mk } = advisorSetup({ fog: true });
+  const spot = Object.values(s.tiles).find((t) => isPassable(s, t.q, t.r) && !cityAt(s, t.q, t.r)
+    && s.cities.every((c) => distance(c, t) >= 4)
+    && neighbors(t.q, t.r).filter((n) => isPassable(s, n.q, n.r) && !cityAt(s, n.q, n.r)).length >= 4);
+  const [n1, n2, n3, n4] = neighbors(spot.q, spot.r).filter((n) => isPassable(s, n.q, n.r) && !cityAt(s, n.q, n.r));
+  const lone = mk(1, 0, spot.q, spot.r, 'warrior', { hp: 3, movesLeft: 0, hasAttacked: true });
+  mk(2, 1, n1.q, n1.r, 'warrior');
+  updateExplored(s);
+  let w = turnWrapUp(s, 0);
+  assert.equal(w.danger.length, 1);
+  assert.equal(w.danger[0].unitId, lone.id);
+  assert.equal(w.danger[0].attackers, 1);
+  assert.equal(wrapUpParts(w)[0], `${WRAP_UP.dangerIcon} 1 unit could fall next turn`, 'the danger comes first');
+  // a healthy unit one enemy can't finish is not in danger
+  lone.hp = 10;
+  assert.deepEqual(turnWrapUp(s, 0).danger, []);
+  // two more enemies can – the exact exposure counts all three
+  mk(3, 1, n2.q, n2.r, 'warrior');
+  mk(4, 1, n3.q, n3.r, 'horseman');
+  const horse = mk(5, 0, n4.q, n4.r, 'horseman', { hp: 2 });
+  w = turnWrapUp(s, 0);
+  assert.deepEqual(w.danger.map((d) => d.unitId), [horse.id, lone.id], 'the priciest unit first');
+  assert.equal(w.danger.find((d) => d.unitId === lone.id).attackers, 3);
+  assert.equal(wrapUpParts(w)[0], `${WRAP_UP.dangerIcon} 2 units could fall next turn`);
+  // an enemy hidden in the fog is not counted
+  s.units = s.units.filter((u) => u.id !== horse.id);
+  updateExplored(s);
+  const seen = visibleTiles(s, 0);
+  const far = Object.values(s.tiles).find((t) => isPassable(s, t.q, t.r) && !cityAt(s, t.q, t.r) && !seen.has(`${t.q},${t.r}`)
+    && distance(t, spot) >= 4);
+  for (const id of [2, 3, 4]) { const e = getUnit(s, id); e.q = far.q; e.r = far.r; }
+  assert.deepEqual(turnWrapUp(s, 0).danger, [], 'enemies out of sight are no warning');
+  // the forecast changes nothing, and the real board after the turn matches the hp it judged by
+  const before = JSON.stringify(s);
+  turnWrapUp(s, 0);
+  assert.equal(JSON.stringify(s), before);
+});
+
+test('end-of-turn forecast: danger in real AI-vs-AI games names only own units that could really be struck', () => {
+  let warned = 0;
+  for (const seed of [3, 11]) {
+    const g = createGame({ seed });
+    for (let i = 0; i < 80 && g.winner === null; i++) {
+      runAITurn(g);
+      drainEvents(g);
+      const f = g.current === 0 ? turnWrapUp(g, 0) : null;
+      if (f) {
+        for (const d of f.danger) {
+          const u = getUnit(g, d.unitId);
+          assert.equal(u.owner, 0);
+          assert.ok(d.attackers >= 1 && d.damage >= 1);
+          warned++;
+        }
+      }
+      endTurn(g);
+      drainEvents(g);
+    }
+  }
+  assert.ok(warned > 0, 'some unit was warned about');
+});

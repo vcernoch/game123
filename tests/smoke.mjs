@@ -3616,6 +3616,30 @@ try {
   if (!wrap.title.includes('End of turn: ')) throw new Error(`wrap-up: button title "${wrap.title}"`);
   await page.screenshot({ path: 'artifacts/screenshot-wrapup.png' });
 
+  // last look: a 1-HP unit with enemies next to it makes the line warn first; clicking the warning selects it
+  const doom = await page.evaluate(() => {
+    const st = window.__game.getState();
+    const near = (a, b) => Math.max(Math.abs(a.q - b.q), Math.abs(a.r - b.r), Math.abs(a.q + a.r - b.q - b.r)) === 1;
+    const busyTile = (q, r) => st.units.some((u) => u.q === q && u.r === r) || st.cities.some((c) => c.q === q && c.r === r);
+    for (const u of st.units.filter((x) => x.owner === 0)) {
+      const free = Object.values(st.tiles).filter((t) => t.terrain !== 'water' && t.terrain !== 'mountains' && near(t, u) && !busyTile(t.q, t.r));
+      if (free.length < 2 || st.cities.some((c) => c.q === u.q && c.r === u.r)) continue;
+      u.hp = 1;
+      let id = Math.max(...st.units.map((x) => x.id));
+      for (const t of free.slice(0, 2)) st.units.push({ id: ++id, type: 'warrior', owner: 1, q: t.q, r: t.r, hp: 10, movesLeft: 0, hasAttacked: false, moved: false, xp: 0 });
+      window.__game.refresh();
+      const btn = document.querySelector('#wrap-up .wrap-danger');
+      const text = btn?.textContent || '';
+      btn?.click();
+      return { id: u.id, text, selected: window.__game.selectedId() };
+    }
+    return null;
+  });
+  if (!doom) throw new Error('last look: no own unit with two free tiles next to it');
+  if (!doom.text.startsWith('☠ ') || !doom.text.endsWith('could fall next turn')) throw new Error(`last look: warning says "${doom.text}"`);
+  if (doom.selected !== doom.id) throw new Error(`last look: clicking selected ${doom.selected}, not ${doom.id}`);
+  await page.screenshot({ path: 'artifacts/screenshot-lastlook.png' });
+
   if (errors.length) throw new Error(errors.join('\n'));
   console.log(`SMOKE OK – turn ${turn}, screenshots in artifacts/`);
 } catch (e) {
