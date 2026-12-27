@@ -17,7 +17,7 @@ import {
   dailyDay, dailyChallenge, dailyOf, dailyDate, dailyText, dailyResult, dailyResultText,
   dailyWeek, dailyWeekTip, dailyStreak, dailyStreakText, shareText,
   challengeOf, challengeCode, parseChallenge, challengeLink, challengeText, parseRival, rivalText, rivalOutcome, rivalLine,
-  enemyIntel, intelText, intelSummary, intelRowText, rangeAt, hilltopAt, renameHero, heroNameProblem, turnWrapUp, wrapUpParts, openGateText,
+  enemyIntel, intelText, intelSummary, intelRowText, rangeAt, hilltopAt, renameHero, heroNameProblem, turnWrapUp, wrapUpParts, openGateText, killLeftText,
 } from './game.js';
 import { createAnimator } from './anim.js';
 import { decideTap } from './input.js';
@@ -574,6 +574,7 @@ function drawBoard() {
     strikers: strikeView(u),
     restSpot: mine ? restView(u) : null,
     coverSpot: mine ? coverView(u) : null,
+    killSpot: mine ? killSpotView(u) : null,
     aimZones: busy() ? null : aimView(u, mine),
     siegeSpots: siegeView(),
     pins: pinsOf(shown, 0),
@@ -631,10 +632,28 @@ function restLine(u) {
   return text ? `<p class="heal">${text}</p>` : '';
 }
 
+// The tile a selected own unit has to move to for its sure kill (null when it strikes from where it stands).
+function killSpotView(u) {
+  const k = killView(u);
+  return k && k.moved ? { q: k.q, r: k.r } : null;
+}
+
 // The wood or hill in reach where an exposed own unit would take the lightest blows next turn (null = none).
 function coverView(u) {
   if (u.owner !== 0 || u.owner !== state.current || busy()) return null;
   return coverSpot(state, u, visibleTiles(state, 0), exploredTiles(state, 0));
+}
+
+// The sure kill an own unit still has this turn, as the end-of-turn forecast found it (null = none).
+function killView(u) {
+  if (u.owner !== 0 || u.owner !== state.current || busy()) return null;
+  return wrapUpNow().killList.find((k) => k.unitId === u.id) || null;
+}
+
+// Unit panel line: the sure kill left (the tile to strike from is marked when the unit has to move first).
+function killLine(u) {
+  const k = killView(u);
+  return k ? `<p class="kill">${esc(killLeftText(state, [k], u.id))}</p>` : '';
 }
 
 // Unit panel line: the cover spot of an exposed own unit.
@@ -676,7 +695,7 @@ function updateHud() {
     html += `<h3>${u.name ? `<span class="hero">${esc(u.name)}</span>${epithetOf(u) ? ` <i class="epithet">${esc(epithetOf(u).title)}</i>` : ''}${renameBtn} ` : ''}${t.name} <span class="tag" style="background:${PLAYERS[u.owner].color}">${PLAYERS[u.owner].name}</span></h3>
       <p>HP ${u.hp}/${t.hp} · Attack ${fmt(t.atk * rankMult(u) * perkAttackMult(u))} · Defense ${fmt(t.def * rankMult(u))} · Range ${rangeAt(state, u)}${hilltopAt(state, u) ? ' (⛰ hilltop)' : ''}</p>
       <p>Move ${fmt(u.movesLeft)}/${unitMove(state, u)}${u.fortified ? '' : u.hasAttacked ? (u.movesLeft > 0 ? ' · already attacked' : ' · done for this turn') : ''}${chargeReady(state, u) ? ` · <span class="charge">charge ready (+${Math.round(CHARGE.atkBonus * 100)} %)</span>` : ''}</p>
-      <p>${rankLine(u)}</p>${u.owner === 0 ? `<p class="service">${esc(serviceText(state, u))}</p>` : ''}${epithetLine(u)}${perkText(u) ? `<p class="perks">Perks: ${perkText(u)}</p>` : ''}${inspireLine(u)}${screenLine(u)}${bountyLine(u)}${wantedLine(u)}${mentorLine(u)}${outlookLine(u)}${reachLine(u)}${strikeLine(u)}${healLine(u)}${restLine(u)}${coverLine(u)}${frostLine(u)}${t.desc ? `<p class="hint">${t.desc}</p>` : ''}`;
+      <p>${rankLine(u)}</p>${u.owner === 0 ? `<p class="service">${esc(serviceText(state, u))}</p>` : ''}${epithetLine(u)}${perkText(u) ? `<p class="perks">Perks: ${perkText(u)}</p>` : ''}${inspireLine(u)}${screenLine(u)}${bountyLine(u)}${wantedLine(u)}${mentorLine(u)}${outlookLine(u)}${reachLine(u)}${strikeLine(u)}${healLine(u)}${restLine(u)}${coverLine(u)}${killLine(u)}${frostLine(u)}${t.desc ? `<p class="hint">${t.desc}</p>` : ''}`;
     if (u.owner === 0 && !busy() && state.current === 0 && perkChoices(u)) html += perkPanel(u);
     if (onPatrol(u) && u.owner === 0) {
       html += '<p class="order">🔁 On patrol – walks between its two posts each turn until an enemy shows up</p>';
@@ -1825,21 +1844,22 @@ async function afterAction(before = null) {
 // End-turn button: shows how many units can still act; while armed it asks for confirmation.
 // End-of-turn forecast for the line under the buttons, recomputed only when units, cities or the turn change
 // (hovering the map redraws often).
-let wrapUpCache = { sig: null, parts: [], danger: [], open: [], openList: [], spare: [], spareList: [] };
+let wrapUpCache = { sig: null, parts: [], danger: [], open: [], openList: [], spare: [], spareList: [], kills: [], killList: [] };
 function wrapUpNow() {
   const sig = JSON.stringify([state.turn, state.current, state.winner, state.gold, state.units, state.cities.map((c) => [c.owner, c.breach, c.buildings, c.order])]);
   if (sig !== wrapUpCache.sig) {
     const w = turnWrapUp(state, 0);
-    wrapUpCache = { sig, parts: wrapUpParts(w, state), danger: w ? w.danger.map((d) => d.unitId) : [], open: w ? w.open.map((o) => o.cityId) : [], openList: w ? w.open : [], spare: w ? w.spare.map((o) => o.cityId) : [], spareList: w ? w.spare : [] };
+    wrapUpCache = { sig, parts: wrapUpParts(w, state), danger: w ? w.danger.map((d) => d.unitId) : [], open: w ? w.open.map((o) => o.cityId) : [], openList: w ? w.open : [], spare: w ? w.spare.map((o) => o.cityId) : [], spareList: w ? w.spare : [], kills: w ? w.kills.map((k) => k.unitId) : [], killList: w ? w.kills : [] };
   }
   return wrapUpCache;
 }
 
 // The line under the buttons; the "☠ … could fall" part is a button that selects the endangered units in turn,
 // the "🚪 … could be taken" part one that selects the open cities in turn, the "⚑ … unspent" part one that
-// selects the cities that can still recruit.
+// selects the cities that can still recruit, the "🗡 … could still be destroyed" part one that selects the units
+// with a sure kill left.
 function updateWrapUp() {
-  const { parts, danger, open, spare } = busy() ? { parts: [], danger: [], open: [], spare: [] } : wrapUpNow();
+  const { parts, danger, open, spare, kills } = busy() ? { parts: [], danger: [], open: [], spare: [], kills: [] } : wrapUpNow();
   const el = $('wrap-up');
   el.hidden = !parts.length;
   const text = parts.length ? `${WRAP_UP.icon} End of turn: ${parts.join(' · ')}` : '';
@@ -1852,6 +1872,7 @@ function updateWrapUp() {
   if (danger.length) buttons.set(0, { cls: 'wrap-danger', title: 'Visible enemies could destroy these units next turn where they stand – click to show them one by one', go: showEndangered });
   if (open.length) buttons.set(danger.length ? 1 : 0, { cls: 'wrap-danger wrap-open', title: 'Nobody guards these cities and a visible enemy could walk in next turn – click to show them one by one', go: () => showCities(wrapUpNow().open) });
   if (spare.length) buttons.set((danger.length ? 1 : 0) + (open.length ? 1 : 0), { cls: 'wrap-spare', title: 'These cities could still recruit a unit this turn – click to show them one by one', go: () => showCities(wrapUpNow().spare) });
+  if (kills.length) buttons.set([danger, open, spare].filter((x) => x.length).length, { cls: 'wrap-spare wrap-kill', title: 'These units could still destroy a visible enemy this turn and survive – click to show them one by one', go: () => showUnits(wrapUpNow().kills) });
   el.append(`${WRAP_UP.icon} End of turn: `);
   parts.forEach((p, i) => {
     if (i) el.append(' · ');
@@ -1871,8 +1892,12 @@ function updateWrapUp() {
 
 // Selects the next own unit the forecast says could fall next turn (after the selected one, then from the first).
 function showEndangered() {
-  const ids = wrapUpNow().danger;
-  if (!ids.length) return;
+  showUnits(wrapUpNow().danger);
+}
+
+// Selects the next unit of `ids` (from the forecast) after the selected one, then from the first.
+function showUnits(ids) {
+  if (busy() || !ids.length) return;
   const at = ids.indexOf(selectedId);
   selectFromArmy(ids[(at + 1) % ids.length]);
 }

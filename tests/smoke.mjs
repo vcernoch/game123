@@ -3699,6 +3699,38 @@ try {
   if (!spare.empty) throw new Error('spare gold: the click did not select an own empty city');
   await page.screenshot({ path: 'artifacts/screenshot-sparegold.png' });
 
+  // sure kills left: a 1-HP enemy warrior two tiles from an own unit that can still act gets the 🗡 part; a click
+  // selects a unit with the kill, its panel names the target, and a tile to move to first is outlined
+  const kill = await page.evaluate(() => {
+    const st = window.__game.getState();
+    const dist = (a, b) => Math.max(Math.abs(a.q - b.q), Math.abs(a.r - b.r), Math.abs(a.q + a.r - b.q - b.r));
+    const open = (t) => t && ['plains', 'forest', 'hills'].includes(t.terrain) && !st.units.some((u) => u.q === t.q && u.r === t.r) && !st.cities.some((c) => c.q === t.q && c.r === t.r);
+    // melee units first, so the strike needs a move and the tile gets marked
+    const own = st.units.filter((x) => x.owner === 0 && x.type !== 'catapult' && x.type !== 'scout')
+      .sort((a, b) => (a.type === 'archer') - (b.type === 'archer'));
+    for (const u of own) {
+      const far = Object.values(st.tiles).find((t) => dist(t, u) === 2 && open(t)
+        && Object.values(st.tiles).some((m) => dist(m, u) === 1 && dist(m, t) === 1 && open(m)));
+      if (!far) continue;
+      Object.assign(u, { hp: 10, movesLeft: 2, hasAttacked: false, moved: false });
+      delete u.fortified; delete u.sentry; delete u.marched; delete u.overwatch;
+      const id = Math.max(...st.units.map((x) => x.id)) + 1;
+      st.units.push({ id, type: 'warrior', owner: 1, q: far.q, r: far.r, hp: 1, movesLeft: 0, hasAttacked: false, moved: false, xp: 0 });
+      window.__game.refresh();
+      const btn = document.querySelector('#wrap-up .wrap-kill');
+      const text = btn?.textContent || '';
+      btn?.click();
+      return { text, selected: window.__game.selectedId(), line: document.querySelector('#info .kill')?.textContent || '', at: { q: far.q, r: far.r } };
+    }
+    return null;
+  });
+  if (!kill) throw new Error('sure kills: no own unit with a free tile two steps away');
+  if (!kill.text.startsWith('🗡 ') || !kill.text.endsWith('could still be destroyed')) throw new Error(`sure kills: line says "${kill.text}"`);
+  if (kill.selected === null || kill.selected === undefined) throw new Error('sure kills: the click selected no unit');
+  if (!kill.line.startsWith('🗡 Sure kill: it can destroy the enemy ')) throw new Error(`sure kills: panel says "${kill.line}"`);
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.screenshot({ path: 'artifacts/screenshot-surekill.png' });
+
   if (errors.length) throw new Error(errors.join('\n'));
   console.log(`SMOKE OK – turn ${turn}, screenshots in artifacts/`);
 } catch (e) {

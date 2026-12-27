@@ -13062,7 +13062,10 @@ test('end-of-turn forecast: healing, lessons, wall shots and hunts as the end of
   assert.deepEqual(w.hunts, [{ unitId: hunted.id, hero: 'Ivo' }]);
   assert.deepEqual(w.frost, []);
   const healed = w.heal.reduce((t, h) => t + h.to - h.from, 0);
+  // the units haven't acted yet, so a sure kill on one of the two enemies is left as well
+  assert.equal(new Set(w.kills.map((k) => k.targetId)).size, 1);
   assert.deepEqual(wrapUpParts(w), [
+    `${WRAP_UP.killIcon} 1 enemy could still be destroyed`,
     `✚ ${w.heal.length} units heal (+${healed} HP)`,
     `${MENTOR.icon} 1 lesson (1 promotion)`,
     `${WRAP_UP.volleyIcon} walls hit 1 enemy (−${VOLLEY.damage} HP)`,
@@ -13342,4 +13345,109 @@ test('end-of-turn forecast: spare gold in real AI-vs-AI games – every named ci
     }
   }
   assert.ok(named > 0, 'some city was named');
+});
+
+import { killsLeft, killsLeftText, killLeftText } from '../src/game.js';
+
+test('end-of-turn forecast: sure kills left – from where a unit stands, after a move, never for a unit that has struck', () => {
+  const { s, mk } = advisorSetup({ fog: true });
+  const spot = Object.values(s.tiles).find((t) => isPassable(s, t.q, t.r) && !cityAt(s, t.q, t.r)
+    && s.cities.every((c) => distance(c, t) >= 4) && neighbors(t.q, t.r).every((n) => isPassable(s, n.q, n.r) && !cityAt(s, n.q, n.r)));
+  const me = mk(1, 0, spot.q, spot.r, 'warrior');
+  const [n1] = neighbors(spot.q, spot.r);
+  updateExplored(s, 0);
+  assert.deepEqual(turnWrapUp(s, 0).kills, [], 'no enemy: nothing to kill');
+  // a healthy enemy next to it: no sure kill
+  const foe = mk(2, 1, n1.q, n1.r, 'warrior');
+  assert.deepEqual(killsLeft(s, 0), []);
+  // a 1-HP enemy next to it: a kill from where it stands
+  foe.hp = 1;
+  let w = turnWrapUp(s, 0);
+  const p = previewAttack(s, me, foe);
+  assert.deepEqual(w.kills, [{ unitId: 1, targetId: 2, q: me.q, r: me.r, moved: false, damage: p.damage, counter: 0 }]);
+  assert.deepEqual(wrapUpParts(w, s), [`${WRAP_UP.killIcon} an enemy Warrior could still be destroyed`]);
+  assert.deepEqual(wrapUpParts(w), [`${WRAP_UP.killIcon} 1 enemy could still be destroyed`]);
+  assert.equal(killLeftText(s, w.kills, 1), `${WRAP_UP.killIcon} Sure kill: it can destroy the enemy Warrior (1 HP) from where it stands (no blow back).`);
+  assert.equal(killLeftText(s, w.kills, 2), '');
+  // two tiles away: a kill after a move, from a tile next to the target that the unit can reach
+  const far = neighbors(n1.q, n1.r).find((t) => distance(t, spot) === 2 && isPassable(s, t.q, t.r) && !cityAt(s, t.q, t.r));
+  foe.q = far.q; foe.r = far.r;
+  updateExplored(s, 0);
+  w = turnWrapUp(s, 0);
+  assert.equal(w.kills.length, 1);
+  const k = w.kills[0];
+  assert.equal(k.moved, true);
+  assert.equal(distance(k, foe), 1);
+  assert.ok(reachable(s, me).has(`${k.q},${k.r}`));
+  assert.ok(killLeftText(s, w.kills, 1).includes('after a move to the marked tile'));
+  const before = JSON.stringify(s);
+  turnWrapUp(s, 0);
+  assert.equal(JSON.stringify(s), before, 'the forecast changes nothing');
+  // doing it for real works: move, strike, the enemy is gone and the unit stands
+  const copy = cloneState(s);
+  assert.ok(moveUnit(copy, 1, k.q, k.r));
+  assert.ok(attack(copy, 1, 2));
+  assert.equal(getUnit(copy, 2), undefined);
+  assert.ok(getUnit(copy, 1));
+  // the striker would be no use again: after an attack nothing is left
+  assert.deepEqual(killsLeft(copy, 0), []);
+  // no moves left: only from where it stands – none here
+  me.movesLeft = 0;
+  assert.deepEqual(killsLeft(s, 0), []);
+  me.movesLeft = UNIT_TYPES.warrior.move;
+  // a second weak enemy and a second unit: two targets, the strike from where a unit stands first
+  const [m1] = neighbors(foe.q, foe.r).filter((t) => distance(t, spot) >= 3 && isPassable(s, t.q, t.r) && !cityAt(s, t.q, t.r));
+  mk(3, 0, m1.q, m1.r, 'warrior');
+  const m2 = neighbors(m1.q, m1.r).find((t) => isPassable(s, t.q, t.r) && !cityAt(s, t.q, t.r) && !unitAt(s, t.q, t.r) && distance(t, spot) > 3);
+  mk(4, 1, m2.q, m2.r, 'archer', { hp: 1 });
+  foe.hp = 2; // unit 3 picks the weaker archer, unit 1 the warrior
+  updateExplored(s, 0);
+  w = turnWrapUp(s, 0);
+  assert.deepEqual(w.kills.map((x) => [x.unitId, x.targetId, x.moved]), [[3, 4, false], [1, 2, true]], 'from where it stands first');
+  assert.equal(killsLeftText(s, w.kills), `${WRAP_UP.killIcon} 2 enemies could still be destroyed`);
+  // enemies in the fog give nothing away, nor on the other side's turn
+  const seen = visibleTiles(s, 0);
+  const hidden = Object.values(s.tiles).find((t) => isPassable(s, t.q, t.r) && !cityAt(s, t.q, t.r) && !seen.has(`${t.q},${t.r}`));
+  s.units = s.units.filter((u) => u.owner === 0);
+  mk(5, 1, hidden.q, hidden.r, 'warrior', { hp: 1 });
+  assert.deepEqual(killsLeft(s, 0), []);
+  s.current = 1;
+  assert.deepEqual(killsLeft(s, 0), []);
+  assert.equal(killsLeftText(s, []), '');
+});
+
+test('end-of-turn forecast: sure kills left in real AI-vs-AI games – every named strike really destroys its target', () => {
+  let named = 0;
+  // without fog: an archer aiming from the fog could shoot the striker on the way, which no forecast can know
+  for (const seed of [3, 11, 7]) {
+    const g = createGame({ seed, fog: false, happenings: false });
+    for (let i = 0; i < 80 && g.winner === null; i++) {
+      runAITurn(g);
+      drainEvents(g);
+      if (g.current === 0 && g.winner === null) {
+        const seen = visibleTiles(g, 0);
+        const kills = turnWrapUp(g, 0).kills;
+        for (const k of kills) {
+          const copy = cloneState(g);
+          const u = getUnit(copy, k.unitId);
+          assert.equal(u.owner, 0);
+          assert.ok(seen.has(`${getUnit(g, k.targetId).q},${getUnit(g, k.targetId).r}`), 'only visible targets');
+          if (k.moved) assert.ok(moveUnit(copy, k.unitId, k.q, k.r), 'the move works');
+          else assert.deepEqual([u.q, u.r], [k.q, k.r]);
+          assert.ok(attack(copy, k.unitId, k.targetId), 'the strike works');
+          assert.equal(getUnit(copy, k.targetId), undefined, 'the target is destroyed');
+          assert.ok(getUnit(copy, k.unitId), 'the striker survives');
+          named++;
+        }
+        // every unit with a sure kill from where it stands is listed
+        for (const u of g.units.filter((x) => x.owner === 0)) {
+          const here = attackTargets(g, u).some((t) => seen.has(`${t.q},${t.r}`) && previewAttack(g, u, t).kills && !previewAttack(g, u, t).dies);
+          if (here) assert.ok(kills.some((k) => k.unitId === u.id && !k.moved), `unit ${u.id} is named`);
+        }
+      }
+      endTurn(g);
+      drainEvents(g);
+    }
+  }
+  assert.ok(named > 0, 'some kill was named');
 });

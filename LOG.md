@@ -2,6 +2,17 @@
 
 Newest entry on top. Format: date – what was done – test status – questions for Vladimír.
 
+## 2026-12-27 – Sure kills left (v0.123.0)
+- **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.123.0) is ahead of `main` (v0.37.0) – please merge it.
+- Starting state green (250 logic tests + smoke).
+- Phase 44 had no unchecked task left, so I added my own: the end-of-turn line warns about what you could lose, but not about a free kill you are about to leave on the table (the advisor's sure-kill hint names only one, and only from where a unit stands).
+- `WRAP_UP.killIcon` (🗡) and `killColor` in `rules.js`. In `game.js`: `killsLeft(state, player, seen)` – every own unit that hasn't struck (not on a forced march, not aiming) whose strike on a visible enemy kills it without the striker falling: first from where it stands, otherwise from any tile it can reach this turn (a ghost of the unit on that tile with the moves left, so the charge counts; HP minus the shots of aiming archers in sight on the path; never onto a foreign city, which the move would take). One entry per unit `{ unitId, targetId, q, r, moved, damage, counter }`, bounties first, then strikes without a move. `turnWrapUp` returns it as `kills`; `wrapUpParts` adds "🗡 an enemy Warrior could still be destroyed" / "🗡 2 enemies could still be destroyed" after the ⚑ part; `killLeftText` is the unit panel line. Max ~12 ms per call on a large map (cached with the forecast as before).
+- UI: the 🗡 part is a gold dashed button; clicks select those units in turn (`showEndangered` became `showUnits(ids)`); the unit panel line "🗡 Sure kill: it can destroy the enemy Warrior (1 HP) after a move to the marked tile (no blow back)."; the tile to move to gets a gold dashed outline with a small blade. Help text updated. No AI change, no state structure change.
+- Known limitation: an archer aiming from the fog can still shoot the striker on the way – the forecast only knows what the player sees (the real-games test therefore runs without fog).
+- Test adjusted (not weakened): the forecast test with healing, lessons and wall shots has units that haven't acted next to a 6-HP horseman, so the expected parts now start with the 🗡 line.
+- Tests: +2 logic (no enemy / a healthy one: nothing; a kill from where it stands with exact entry and texts; a kill after a move that really works when played; no moves left; two units and targets, order; fog and the other side's turn; state unchanged; real AI-vs-AI games without fog – every named move and strike works, the target dies and the striker lives, and every unit with a kill from where it stands is named). Smoke test: a 1-HP enemy two tiles from an own warrior shows the 🗡 part, the click selects a unit whose panel names the kill (`artifacts/screenshot-surekill.png`).
+- Status: `npm run check` green (252 logic tests + smoke).
+
 ## 2026-12-27 – Spare gold (v0.122.0)
 - **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.122.0) is ahead of `main` (v0.37.0) – please merge it.
 - Starting state green (248 logic tests + smoke).

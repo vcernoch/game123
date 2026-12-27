@@ -4967,7 +4967,80 @@ export function turnWrapUp(state, player = 0) {
     .map((e) => ({ cityId: e.cityId, unitId: e.unitId, damage: e.damage, hp: e.hp }));
   const explored = exploredTiles(state, player);
   const open = openGatesAfterTurn(copy, player, seen, explored);
-  return { heal, frost, lessons, volleys, hunts, danger: dangerAfterTurn(copy, player, seen, explored), open, spare: spareRecruits(state, player, open) };
+  return { heal, frost, lessons, volleys, hunts, danger: dangerAfterTurn(copy, player, seen, explored), open, spare: spareRecruits(state, player, open), kills: killsLeft(state, player, seen) };
+}
+
+// Sure kills left: the own units that could still destroy a visible enemy this turn and survive the blow back –
+// from where they stand, or after a move this turn (shots of aiming archers in sight on the way, the charge and
+// the terrain of the new tile counted; never onto a foreign city, which the move would take). One entry per unit,
+// its best strike: from where it stands before a move, a bounty first, then the weakest target, then the fewest
+// HP lost. Bounties first, then strikes from where the unit stands, then the lowest id:
+// [{ unitId, targetId, q, r, moved, damage, counter }] – (q, r) is where it strikes from. `seen` = tile keys
+// the player sees (default: computed). Changes nothing.
+export function killsLeft(state, player, seen = null) {
+  if (state.winner !== null || state.current !== player) return [];
+  seen = seen || visibleTiles(state, player);
+  const foes = state.units.filter((e) => e.owner !== player && seen.has(key(e.q, e.r)));
+  if (!foes.length) return [];
+  const aiming = foes.some((e) => e.overwatch);
+  const out = [];
+  for (const u of state.units) {
+    if (u.owner !== player || u.hasAttacked || u.marched || u.overwatch) continue;
+    let best = null;
+    const consider = (view, striker, moved) => {
+      const range = rangeAt(view, striker);
+      for (const t of foes) {
+        if (distance(t, striker) > range) continue;
+        const p = previewAttack(view, striker, t);
+        if (!p.kills || p.dies) continue;
+        const c = { unitId: u.id, targetId: t.id, q: striker.q, r: striker.r, moved, damage: p.damage, counter: p.counter, bounty: p.bounty, hp: t.hp };
+        if (!best || better(c, best)) best = c;
+      }
+    };
+    const better = (a, b) => (a.moved !== b.moved ? !a.moved : a.bounty !== b.bounty ? a.bounty > b.bounty
+      : a.hp !== b.hp ? a.hp < b.hp : a.counter !== b.counter ? a.counter < b.counter : a.targetId < b.targetId);
+    consider(state, u, false);
+    if (!best && u.movesLeft > 0) {
+      for (const [k, cost] of reachable(state, u)) {
+        const [q, r] = k.split(',').map(Number);
+        if (q === u.q && r === u.r) continue;
+        const city = cityAt(state, q, r);
+        if (city && city.owner !== player) continue;
+        if (!foes.some((t) => distance(t, { q, r }) <= rangeAt(state, u, { q, r }))) continue;
+        let hp = u.hp;
+        if (aiming) hp -= aimShots(state, u, pathTo(state, u, q, r), seen).reduce((n, s) => n + s.damage, 0);
+        const ghost = { ...u, q, r, hp, movesLeft: Math.max(0, u.movesLeft - cost), moved: true };
+        delete ghost.fortified;
+        delete ghost.sentry;
+        consider({ ...state, units: state.units.map((x) => (x.id === u.id ? ghost : x)) }, ghost, true);
+      }
+    }
+    if (best) out.push(best);
+  }
+  return out.sort((a, b) => b.bounty - a.bounty || a.moved - b.moved || a.unitId - b.unitId)
+    .map(({ bounty, hp, ...k }) => k);
+}
+
+// "🗡 an enemy Warrior could still be destroyed" / "🗡 2 enemies could still be destroyed", or '' when none.
+export function killsLeftText(state, kills) {
+  if (!kills?.length) return '';
+  const targets = [...new Set(kills.map((k) => k.targetId))];
+  if (targets.length > 1) return `${WRAP_UP.killIcon} ${targets.length} enemies could still be destroyed`;
+  const t = getUnit(state, targets[0]);
+  return `${WRAP_UP.killIcon} an enemy ${t ? UNIT_TYPES[t.type].name : 'unit'} could still be destroyed`;
+}
+
+// The unit panel line of a unit with a sure kill left: "🗡 Sure kill: it can destroy the enemy Warrior (3 HP)
+// from where it stands (−1 HP back)." / "… after a move to the marked tile …", or '' when it has none.
+export function killLeftText(state, kills, unitId) {
+  const k = kills?.find((x) => x.unitId === unitId);
+  if (!k) return '';
+  const t = getUnit(state, k.targetId);
+  if (!t) return '';
+  const what = t.name ? `hero ${t.name} the ${UNIT_TYPES[t.type].name}` : `enemy ${UNIT_TYPES[t.type].name}`;
+  const where = k.moved ? 'after a move to the marked tile' : 'from where it stands';
+  const back = k.counter ? ` (−${k.counter} HP back)` : ' (no blow back)';
+  return `${WRAP_UP.killIcon} Sure kill: it can destroy the ${what} (${t.hp} HP) ${where}${back}.`;
 }
 
 // Spare gold: the own cities that could still recruit a unit this turn – the city tile is free, there is no
@@ -5061,7 +5134,7 @@ function dangerAfterTurn(after, player, seen, explored) {
 }
 
 // Short parts for the end-turn line: "☠ 1 unit could fall next turn", "🚪 Oakford could be taken next turn",
-// "⚑ 31 gold unspent – Oakford can still recruit", "✚ 3 units heal (+5 HP)", "❄ 1 unit loses 1 HP to the frost", …; [] when
+// "⚑ 31 gold unspent – Oakford can still recruit", "🗡 2 enemies could still be destroyed", "✚ 3 units heal (+5 HP)", "❄ 1 unit loses 1 HP to the frost", …; [] when
 // ending the turn changes nothing worth saying.
 export function wrapUpParts(w, state = null) {
   if (!w) return [];
@@ -5071,6 +5144,10 @@ export function wrapUpParts(w, state = null) {
   if (w.danger?.length) parts.push(`${WRAP_UP.dangerIcon} ${units(w.danger.length)} could fall next turn`);
   if (w.open?.length) parts.push(state ? openGatesText(state, w.open) : `${WRAP_UP.openIcon} ${w.open.length} ${w.open.length === 1 ? 'city' : 'cities'} could be taken next turn`);
   if (w.spare?.length) parts.push(state ? spareGoldText(state, w.spare) : `${WRAP_UP.spareIcon} ${w.spare.length} ${w.spare.length === 1 ? 'city' : 'cities'} can still recruit`);
+  if (w.kills?.length) {
+    const n = new Set(w.kills.map((k) => k.targetId)).size;
+    parts.push(state ? killsLeftText(state, w.kills) : `${WRAP_UP.killIcon} ${n} ${n === 1 ? 'enemy' : 'enemies'} could still be destroyed`);
+  }
   if (w.heal.length) parts.push(`✚ ${units(w.heal.length)} ${w.heal.length === 1 ? 'heals' : 'heal'} (+${sum(w.heal)} HP)`);
   if (w.frost.length) parts.push(`❄ ${units(w.frost.length)} ${w.frost.length === 1 ? 'loses' : 'lose'} ${sum(w.frost)} HP to the frost`);
   if (w.lessons.length) {

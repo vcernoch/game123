@@ -1,6 +1,6 @@
 // Canvas rendering. No game logic, only drawing the state.
 import { hexToPixel, hexCorners, pixelToHex, key, neighbors, DIRS } from './hex.js';
-import { TERRAIN, UNIT_TYPES, PLAYERS, NEUTRAL_COLOR, RANKS, GROWTH, OUTLOOK, EXPOSURE, VANTAGE, COVER_SPOT, MINIMAP, PINS } from './rules.js';
+import { TERRAIN, UNIT_TYPES, PLAYERS, NEUTRAL_COLOR, RANKS, GROWTH, OUTLOOK, EXPOSURE, VANTAGE, COVER_SPOT, MINIMAP, PINS, WRAP_UP } from './rules.js';
 import { territoryMap, ruinBelieved, isPillaged, citySize, cityUnrest, focusOf, seasonAt, cityEncircled, cityViews } from './game.js';
 
 export const HEX_SIZE = 32;
@@ -108,6 +108,7 @@ function hexPath(ctx, cx, cy, size) {
 //          vantage: [{ q, r, kind }] reachable tiles with an ambush, high-ground or hilltop-reach strike (badge bottom-left, see VANTAGE),
 //          restSpot: { q, r } the best tile in reach for a wounded selected unit to heal (green outline + cross),
 //          coverSpot: { q, r } the wood or hill in reach where an exposed selected unit takes the lightest blows (blue outline + shield),
+//          killSpot: { q, r } the tile the selected unit has to move to for its sure kill left (gold outline + blade),
 //          outlook: Map(unitId -> 'kill'|'win'|'even'|'lose'|'die') expected result of attacking that target,
 //          flankers: Set(unitId) of own units flanking the hovered target (marked with a small ⚔ badge),
 //          visible/explored: Set of keys for fog of war (missing = everything visible), viewer: player at the screen }
@@ -191,6 +192,7 @@ export function render(ctx, state, view = {}) {
   if (view.exposure) drawExposureBadge(ctx, view.exposure);
   if (view.restSpot) drawRestSpot(ctx, view.restSpot);
   if (view.coverSpot) drawCoverSpot(ctx, view.coverSpot);
+  if (view.killSpot) drawKillSpot(ctx, view.killSpot);
   for (const t of view.siegeSpots || []) drawGateSpot(ctx, t);
 
   // rally points of own cities: a dashed line to the selected city's flag (or the tile being picked)
@@ -1195,6 +1197,43 @@ function drawRestSpot(ctx, spot) {
 
 // Cover spot of an exposed selected unit: a blue dashed outline just inside the tile and a small blue shield at
 // its top centre (clear of the rest spot's cross at the top-left and the outlook badge at the top-right).
+// Sure kill left: a gold dashed inner outline with a small blade at the top on the tile to strike from.
+function drawKillSpot(ctx, spot) {
+  const c = tileCenter(spot.q, spot.r);
+  ctx.save();
+  hexPath(ctx, c.x, c.y, HEX_SIZE - 6);
+  ctx.strokeStyle = WRAP_UP.killColor;
+  ctx.lineWidth = 2.5;
+  ctx.setLineDash([4, 3]);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  const s = HEX_SIZE * 0.2;
+  const x = c.x;
+  const y = c.y - HEX_SIZE * 0.62;
+  ctx.beginPath(); // the blade, point up
+  ctx.moveTo(x, y - s * 1.3);
+  ctx.lineTo(x + s * 0.35, y + s * 0.3);
+  ctx.lineTo(x - s * 0.35, y + s * 0.3);
+  ctx.closePath();
+  ctx.fillStyle = WRAP_UP.killColor;
+  ctx.fill();
+  ctx.strokeStyle = '#1a1a1a';
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
+  ctx.beginPath(); // cross guard and grip
+  ctx.moveTo(x - s * 0.8, y + s * 0.45);
+  ctx.lineTo(x + s * 0.8, y + s * 0.45);
+  ctx.moveTo(x, y + s * 0.45);
+  ctx.lineTo(x, y + s * 1.1);
+  ctx.strokeStyle = '#1a1a1a';
+  ctx.lineWidth = 2.5;
+  ctx.stroke();
+  ctx.strokeStyle = WRAP_UP.killColor;
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
+  ctx.restore();
+}
+
 function drawCoverSpot(ctx, spot) {
   const c = tileCenter(spot.q, spot.r);
   ctx.save();
