@@ -836,7 +836,7 @@ function updateHud() {
       <p class="growth">${sizeText(city)}</p>`;
     if (city.remembered) html += `<p class="hint remembered">🕰 Out of sight – ${rememberedText(city)}</p>`;
     if (city.owner === 0 && state.current === 0 && !busy()) {
-      const gate = openGateText(state, wrapUpNow().openList, city.id);
+      const gate = openGateText(state, wrapUpNow().openList, city.id, wrapUpNow().spareList);
       if (gate) html += `<p class="open-gate">${gate}</p>`;
     }
     if (city.owner === 0 && unrestText(state, city)) html += `<p class="unrest">✊ ${unrestText(state, city)}</p>`;
@@ -1825,20 +1825,21 @@ async function afterAction(before = null) {
 // End-turn button: shows how many units can still act; while armed it asks for confirmation.
 // End-of-turn forecast for the line under the buttons, recomputed only when units, cities or the turn change
 // (hovering the map redraws often).
-let wrapUpCache = { sig: null, parts: [], danger: [], open: [], openList: [] };
+let wrapUpCache = { sig: null, parts: [], danger: [], open: [], openList: [], spare: [], spareList: [] };
 function wrapUpNow() {
-  const sig = JSON.stringify([state.turn, state.current, state.winner, state.units, state.cities.map((c) => [c.owner, c.breach, c.buildings])]);
+  const sig = JSON.stringify([state.turn, state.current, state.winner, state.gold, state.units, state.cities.map((c) => [c.owner, c.breach, c.buildings, c.order])]);
   if (sig !== wrapUpCache.sig) {
     const w = turnWrapUp(state, 0);
-    wrapUpCache = { sig, parts: wrapUpParts(w, state), danger: w ? w.danger.map((d) => d.unitId) : [], open: w ? w.open.map((o) => o.cityId) : [], openList: w ? w.open : [] };
+    wrapUpCache = { sig, parts: wrapUpParts(w, state), danger: w ? w.danger.map((d) => d.unitId) : [], open: w ? w.open.map((o) => o.cityId) : [], openList: w ? w.open : [], spare: w ? w.spare.map((o) => o.cityId) : [], spareList: w ? w.spare : [] };
   }
   return wrapUpCache;
 }
 
 // The line under the buttons; the "☠ … could fall" part is a button that selects the endangered units in turn,
-// the "🚪 … could be taken" part one that selects the open cities in turn.
+// the "🚪 … could be taken" part one that selects the open cities in turn, the "⚑ … unspent" part one that
+// selects the cities that can still recruit.
 function updateWrapUp() {
-  const { parts, danger, open } = busy() ? { parts: [], danger: [], open: [] } : wrapUpNow();
+  const { parts, danger, open, spare } = busy() ? { parts: [], danger: [], open: [], spare: [] } : wrapUpNow();
   const el = $('wrap-up');
   el.hidden = !parts.length;
   const text = parts.length ? `${WRAP_UP.icon} End of turn: ${parts.join(' · ')}` : '';
@@ -1849,7 +1850,8 @@ function updateWrapUp() {
   // the warnings come first in the parts: the danger (if any), then the open gates (if any)
   const buttons = new Map();
   if (danger.length) buttons.set(0, { cls: 'wrap-danger', title: 'Visible enemies could destroy these units next turn where they stand – click to show them one by one', go: showEndangered });
-  if (open.length) buttons.set(danger.length ? 1 : 0, { cls: 'wrap-danger wrap-open', title: 'Nobody guards these cities and a visible enemy could walk in next turn – click to show them one by one', go: showOpenGates });
+  if (open.length) buttons.set(danger.length ? 1 : 0, { cls: 'wrap-danger wrap-open', title: 'Nobody guards these cities and a visible enemy could walk in next turn – click to show them one by one', go: () => showCities(wrapUpNow().open) });
+  if (spare.length) buttons.set((danger.length ? 1 : 0) + (open.length ? 1 : 0), { cls: 'wrap-spare', title: 'These cities could still recruit a unit this turn – click to show them one by one', go: () => showCities(wrapUpNow().spare) });
   el.append(`${WRAP_UP.icon} End of turn: `);
   parts.forEach((p, i) => {
     if (i) el.append(' · ');
@@ -1875,9 +1877,9 @@ function showEndangered() {
   selectFromArmy(ids[(at + 1) % ids.length]);
 }
 
-// Selects the next own city the forecast says an enemy could walk into next turn and brings it into view.
-function showOpenGates() {
-  const ids = wrapUpNow().open;
+// Selects the next city of `ids` (from the forecast: open gates or cities that can still recruit) after the
+// selected one and brings it into view.
+function showCities(ids) {
   if (busy() || !ids.length) return;
   const city = state.cities.find((c) => c.id === ids[(ids.indexOf(selectedCityId) + 1) % ids.length]);
   pending = null;

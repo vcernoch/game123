@@ -2,6 +2,16 @@
 
 Newest entry on top. Format: date – what was done – test status – questions for Vladimír.
 
+## 2026-12-27 – Spare gold (v0.122.0)
+- **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.122.0) is ahead of `main` (v0.37.0) – please merge it.
+- Starting state green (248 logic tests + smoke).
+- Phase 44 had no unchecked task left, so I added my own: the 🚪 warning says a city is open, but not that the gold to close it is right there. Now the end-of-turn line also says when gold would stay unspent while a city could still recruit.
+- `WRAP_UP.spareIcon` (⚑) in `rules.js`. In `game.js`: `turnWrapUp` also returns `spare` – `spareRecruits` lists own cities with a free city tile, no waiting recruit order (bought next turn anyway) and gold for the cheapest unit there; open gates first, then capitals, then id: `{ cityId, cost, guards }`. `spareGoldText` ("⚑ 31 gold unspent – Oakford and Ashby can still recruit", or "… could recruit a guard in Oakford" when every such city is an open gate); `openGateText` takes the spare list and adds "Recruiting a unit here would close the gate."
+- UI: the ⚑ part is a gold dashed button after the 🚪 one; clicks select those cities in turn (`showOpenGates` became `showCities(ids)`). The forecast cache now also keys on gold and recruit orders. Help text updated. No AI change, no state structure change.
+- Smoke test adjusted (not weakened): in the stockade step the click on the panel button can scroll the page, and the end-of-turn line now changes with the gold, so the tile position for the hover is measured again (with the board scrolled into view) instead of reusing the old coordinates.
+- Tests: +2 logic (no gold / too little: nothing; two cities, capital first, texts with and without names; unit in the city or a waiting order: nothing; open gate first with the panel hint; guard text; state unchanged; recruiting closes both warnings; real AI-vs-AI games – every named city really can buy its cheapest unit, no other own city without an order can buy anything). Smoke test: with 60 gold the ⚑ part names the open city, its panel has the hint, the click selects an empty own city (`artifacts/screenshot-sparegold.png`).
+- Status: `npm run check` green (250 logic tests + smoke).
+
 ## 2026-12-26 – Open gates (v0.121.0)
 - **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.121.0) is ahead of `main` (v0.37.0) – please merge it.
 - Starting state green (246 logic tests + smoke).

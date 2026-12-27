@@ -2534,7 +2534,20 @@ try {
     throw new Error(`stockade: ${JSON.stringify(raised)}`);
   }
   await page.keyboard.press('Escape');
-  await page.mouse.move(post.x, post.y);
+  // the end-of-turn line under the header can change with the gold (⚑ spare gold), so the board may have moved
+  const postAt = await page.evaluate(async (p) => {
+    const rnd = await import('./src/render.js');
+    const board = document.getElementById('board');
+    const at = () => {
+      const rect = board.getBoundingClientRect();
+      const k = rect.width / rnd.canvasSize(window.__game.getState()).w;
+      const c = rnd.tileCenter(p.q, p.r);
+      return { x: rect.left + c.x * k, y: rect.top + c.y * k };
+    };
+    window.scrollBy(0, at().y - window.innerHeight / 2); // the click on the panel button may have scrolled the page
+    return at();
+  }, post);
+  await page.mouse.move(postAt.x, postAt.y);
   const postTip = await page.textContent('#tooltip');
   if (!postTip.includes('stockade +25 %')) throw new Error(`stockade: the unit tooltip does not name it (${postTip})`);
   await page.screenshot({ path: 'artifacts/screenshot-stockade.png' });
@@ -3665,6 +3678,26 @@ try {
   if (gate.selected !== gate.id) throw new Error(`open gates: clicking selected city ${gate.selected}, not ${gate.id}`);
   if (!gate.panel.startsWith(`🚪 Nobody guards ${gate.name} once your turn ends – an enemy Warrior 1 tile away`)) throw new Error(`open gates: panel says "${gate.panel}"`);
   await page.screenshot({ path: 'artifacts/screenshot-opengate.png' });
+
+  // spare gold: with gold for a recruit the ⚑ part names the open city first, the city panel says a recruit would
+  // close the gate, and a click selects a city that can still recruit
+  const spare = await page.evaluate((gateId) => {
+    const st = window.__game.getState();
+    st.gold[0] = 60;
+    window.__game.refresh();
+    const btn = document.querySelector('#wrap-up .wrap-spare');
+    const text = btn?.textContent || '';
+    const panel = document.querySelector('#info .open-gate')?.textContent || '';
+    btn?.click();
+    const sel = st.cities.find((c) => c.id === window.__game.selectedCityId());
+    const empty = sel && sel.owner === 0 && !st.units.some((u) => u.q === sel.q && u.r === sel.r);
+    window.__game.refresh();
+    return { text, panel, empty, gateId };
+  }, gate.id);
+  if (!spare.text.startsWith(`⚑ 60 gold unspent – `) || !spare.text.includes(gate.name)) throw new Error(`spare gold: line says "${spare.text}"`);
+  if (!spare.panel.endsWith('Recruiting a unit here would close the gate.')) throw new Error(`spare gold: gate panel says "${spare.panel}"`);
+  if (!spare.empty) throw new Error('spare gold: the click did not select an own empty city');
+  await page.screenshot({ path: 'artifacts/screenshot-sparegold.png' });
 
   if (errors.length) throw new Error(errors.join('\n'));
   console.log(`SMOKE OK – turn ${turn}, screenshots in artifacts/`);

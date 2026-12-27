@@ -13265,3 +13265,81 @@ test('end-of-turn forecast: open gates in real AI-vs-AI games – the warned cit
   }
   assert.ok(warned > 0, 'some city was warned about');
 });
+
+import { spareGoldText } from '../src/game.js';
+
+test('end-of-turn forecast: spare gold – own empty cities without an order that could still recruit, open gates first', () => {
+  const { s, mk, capital, brookby } = advisorSetup({ fog: true });
+  brookby.owner = 0;
+  assert.deepEqual(turnWrapUp(s, 0).spare, [], 'no gold: nothing to spend');
+  const cheapest = (c) => Math.min(...Object.keys(UNIT_TYPES).map((t) => unitCost(s, c, t)));
+  s.gold[0] = cheapest(capital) - 1;
+  assert.deepEqual(turnWrapUp(s, 0).spare, [], 'not enough for the cheapest unit');
+  s.gold[0] = 31;
+  let w = turnWrapUp(s, 0);
+  assert.deepEqual(w.spare, [{ cityId: capital.id, cost: cheapest(capital), guards: false }, { cityId: brookby.id, cost: cheapest(brookby), guards: false }], 'capital first');
+  assert.deepEqual(wrapUpParts(w, s), [`${WRAP_UP.spareIcon} 31 gold unspent – ${capital.name} and ${brookby.name} can still recruit`]);
+  assert.deepEqual(wrapUpParts(w), [`${WRAP_UP.spareIcon} 2 cities can still recruit`]);
+  // a unit on the city tile or a waiting order: nothing to recruit there now
+  mk(1, 0, capital.q, capital.r, 'warrior', { movesLeft: 0, hasAttacked: true });
+  assert.ok(setRecruitOrder(s, brookby.id, 'catapult'));
+  assert.deepEqual(turnWrapUp(s, 0).spare, []);
+  delete brookby.order;
+  // an enemy warrior next to Brookby: recruiting there would close the open gate – it comes first and says so
+  s.units = [];
+  const free = (c) => neighbors(c.q, c.r).filter((n) => isPassable(s, n.q, n.r) && !cityAt(s, n.q, n.r));
+  const [b1, b2] = free(brookby);
+  mk(2, 0, b1.q, b1.r, 'warrior', { movesLeft: 0, hasAttacked: true });
+  mk(3, 1, b2.q, b2.r, 'warrior');
+  updateExplored(s, 0);
+  w = turnWrapUp(s, 0);
+  assert.deepEqual(w.open.map((o) => o.cityId), [brookby.id]);
+  assert.deepEqual(w.spare.map((x) => [x.cityId, x.guards]), [[brookby.id, true], [capital.id, false]], 'the open gate first');
+  assert.deepEqual(wrapUpParts(w, s), [
+    `${WRAP_UP.openIcon} ${brookby.name} could be taken next turn`,
+    `${WRAP_UP.spareIcon} 31 gold unspent – ${brookby.name} and ${capital.name} can still recruit`,
+  ]);
+  assert.ok(openGateText(s, w.open, brookby.id, w.spare).endsWith('could walk in next turn. Recruiting a unit here would close the gate.'));
+  assert.ok(openGateText(s, w.open, brookby.id).endsWith('could walk in next turn.'), 'without the spare list: no hint');
+  // only the open gate can recruit: the text asks for a guard there
+  mk(4, 0, capital.q, capital.r, 'warrior', { movesLeft: 0, hasAttacked: true });
+  w = turnWrapUp(s, 0);
+  assert.equal(spareGoldText(s, w.spare), `${WRAP_UP.spareIcon} 31 gold unspent – could recruit a guard in ${brookby.name}`);
+  // the forecast changes nothing; recruiting really works there and closes both warnings
+  const before = JSON.stringify(s);
+  turnWrapUp(s, 0);
+  assert.equal(JSON.stringify(s), before);
+  assert.ok(buyUnit(s, brookby.id, 'scout'));
+  w = turnWrapUp(s, 0);
+  assert.deepEqual(w.spare, []);
+  assert.deepEqual(w.open, []);
+  assert.equal(spareGoldText(s, []), '');
+});
+
+test('end-of-turn forecast: spare gold in real AI-vs-AI games – every named city really can recruit now', () => {
+  let named = 0;
+  for (const seed of [3, 11]) {
+    const g = createGame({ seed, happenings: false });
+    for (let i = 0; i < 60 && g.winner === null; i++) {
+      runAITurn(g);
+      drainEvents(g);
+      if (g.current === 0 && g.winner === null) {
+        const f = turnWrapUp(g, 0);
+        for (const x of f.spare) {
+          const copy = cloneState(g);
+          const c = copy.cities.find((y) => y.id === x.cityId);
+          const type = Object.keys(UNIT_TYPES).find((t) => unitCost(copy, c, t) === x.cost);
+          assert.ok(buyUnit(copy, c.id, type), `${c.name} can recruit a ${type}`);
+          named++;
+        }
+        // and no other own city could
+        for (const c of g.cities.filter((y) => y.owner === 0 && !y.order && !f.spare.some((x) => x.cityId === y.id))) {
+          for (const t of Object.keys(UNIT_TYPES)) assert.ok(!buyUnit(cloneState(g), c.id, t), `${c.name} can't recruit`);
+        }
+      }
+      endTurn(g);
+      drainEvents(g);
+    }
+  }
+  assert.ok(named > 0, 'some city was named');
+});

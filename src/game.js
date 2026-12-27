@@ -4966,7 +4966,35 @@ export function turnWrapUp(state, player = 0) {
   const volleys = copy.events.filter((e) => e.type === 'volley' && seen.has(key(e.q, e.r)))
     .map((e) => ({ cityId: e.cityId, unitId: e.unitId, damage: e.damage, hp: e.hp }));
   const explored = exploredTiles(state, player);
-  return { heal, frost, lessons, volleys, hunts, danger: dangerAfterTurn(copy, player, seen, explored), open: openGatesAfterTurn(copy, player, seen, explored) };
+  const open = openGatesAfterTurn(copy, player, seen, explored);
+  return { heal, frost, lessons, volleys, hunts, danger: dangerAfterTurn(copy, player, seen, explored), open, spare: spareRecruits(state, player, open) };
+}
+
+// Spare gold: the own cities that could still recruit a unit this turn – the city tile is free, there is no
+// waiting recruit order (that one is bought at the start of the next turn anyway) and the gold pays for at least
+// the cheapest unit there. Cities an enemy could walk into (`open`) first, then capitals, then the lowest id:
+// [{ cityId, cost, guards }] – cost = the cheapest recruit there, guards = recruiting would close an open gate.
+function spareRecruits(state, player, open = []) {
+  const gold = state.gold[player];
+  const gates = new Set(open.map((o) => o.cityId));
+  const out = [];
+  for (const c of state.cities) {
+    if (c.owner !== player || c.order || unitAt(state, c.q, c.r)) continue;
+    const cost = Math.min(...Object.keys(UNIT_TYPES).map((t) => unitCost(state, c, t)));
+    if (gold >= cost) out.push({ cityId: c.id, cost, guards: gates.has(c.id), capital: !!c.capital });
+  }
+  return out.sort((a, b) => b.guards - a.guards || b.capital - a.capital || a.cityId - b.cityId).map(({ capital, ...o }) => o);
+}
+
+// "⚑ 31 gold unspent – Oakford can still recruit" (names up to two cities, then a count; "… could guard Oakford"
+// when every such city is an open gate), or '' when no city can recruit.
+export function spareGoldText(state, spare) {
+  if (!spare?.length) return '';
+  const names = spare.map((s) => state.cities.find((c) => c.id === s.cityId).name);
+  const what = names.length === 1 ? names[0] : names.length === 2 ? `${names[0]} and ${names[1]}` : `${names.length} cities`;
+  const gold = state.gold[state.cities.find((c) => c.id === spare[0].cityId).owner];
+  const verb = spare.every((s) => s.guards) ? `could recruit a guard in ${what}` : `${what} can still recruit`;
+  return `${WRAP_UP.spareIcon} ${gold} gold unspent – ${verb}`;
 }
 
 // Open gates: the own cities with nobody inside once the turn is over (`after` = the board after closeTurn) that a
@@ -4990,14 +5018,15 @@ function openGatesAfterTurn(after, player, seen, explored) {
 
 // The city panel line of an open city: "🚪 Nobody guards Oakford once your turn ends – an enemy Horseman 2 tiles
 // away (and 1 more) could walk in next turn.", or '' when it isn't open.
-export function openGateText(state, open, cityId) {
+export function openGateText(state, open, cityId, spare = null) {
   const o = open?.find((x) => x.cityId === cityId);
   if (!o) return '';
+  const guard = spare?.some((s) => s.cityId === cityId) ? ' Recruiting a unit here would close the gate.' : '';
   const city = state.cities.find((c) => c.id === cityId);
   const e = getUnit(state, o.nearestId);
   const d = distance(e, city);
   const more = o.attackers > 1 ? ` (and ${o.attackers - 1} more)` : '';
-  return `${WRAP_UP.openIcon} Nobody guards ${city.name} once your turn ends – an enemy ${UNIT_TYPES[e.type].name} ${d} tile${d === 1 ? '' : 's'} away${more} could walk in next turn.`;
+  return `${WRAP_UP.openIcon} Nobody guards ${city.name} once your turn ends – an enemy ${UNIT_TYPES[e.type].name} ${d} tile${d === 1 ? '' : 's'} away${more} could walk in next turn.${guard}`;
 }
 
 // "🚪 Oakford could be taken next turn" (names up to two cities, then a count), or '' when none is open.
@@ -5031,7 +5060,8 @@ function dangerAfterTurn(after, player, seen, explored) {
   return out.sort((a, b) => b.cost - a.cost || a.unitId - b.unitId).map(({ cost, ...d }) => d);
 }
 
-// Short parts for the end-turn line: "☠ 1 unit could fall next turn", "🚪 Oakford could be taken next turn", "✚ 3 units heal (+5 HP)", "❄ 1 unit loses 1 HP to the frost", …; [] when
+// Short parts for the end-turn line: "☠ 1 unit could fall next turn", "🚪 Oakford could be taken next turn",
+// "⚑ 31 gold unspent – Oakford can still recruit", "✚ 3 units heal (+5 HP)", "❄ 1 unit loses 1 HP to the frost", …; [] when
 // ending the turn changes nothing worth saying.
 export function wrapUpParts(w, state = null) {
   if (!w) return [];
@@ -5040,6 +5070,7 @@ export function wrapUpParts(w, state = null) {
   const parts = [];
   if (w.danger?.length) parts.push(`${WRAP_UP.dangerIcon} ${units(w.danger.length)} could fall next turn`);
   if (w.open?.length) parts.push(state ? openGatesText(state, w.open) : `${WRAP_UP.openIcon} ${w.open.length} ${w.open.length === 1 ? 'city' : 'cities'} could be taken next turn`);
+  if (w.spare?.length) parts.push(state ? spareGoldText(state, w.spare) : `${WRAP_UP.spareIcon} ${w.spare.length} ${w.spare.length === 1 ? 'city' : 'cities'} can still recruit`);
   if (w.heal.length) parts.push(`✚ ${units(w.heal.length)} ${w.heal.length === 1 ? 'heals' : 'heal'} (+${sum(w.heal)} HP)`);
   if (w.frost.length) parts.push(`❄ ${units(w.frost.length)} ${w.frost.length === 1 ? 'loses' : 'lose'} ${sum(w.frost)} HP to the frost`);
   if (w.lessons.length) {
