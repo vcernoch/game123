@@ -893,7 +893,7 @@ try {
   await page.evaluate(async () => {
     const g = await import('./src/game.js');
     const ai = await import('./src/ai.js');
-    window.__game.newGame(7, { size: 'small', fog: false });
+    window.__game.newGame(3, { size: 'small', fog: false });
     const st = window.__game.getState();
     st.rival = { won: true, turn: 25, score: 500 }; // a friend's result to beat (as if pasted with the challenge)
     for (let i = 0; i < 400 && st.winner === null; i++) { ai.runAITurn(st); g.endTurn(st); }
@@ -992,7 +992,7 @@ try {
     };
   });
   if (!shared.value || shared.value !== shared.expected || !shared.visible || !shared.selected
-    || !/^Hex Realm v[\d.]+ – map 7\n🏆 Victory in round \d+/.test(shared.value) || !/[🟩🟨🟥]{2,}$/u.test(shared.value) || !/\n🎯 Play the same game: http:\/\/[^\n]+#play=HEX-7-[a-z]{4}\d[a-z]\n/.test(shared.value) || !/paste|Copy/.test(shared.status)) {
+    || !/^Hex Realm v[\d.]+ – map 3\n🏆 Victory in round \d+/.test(shared.value) || !/[🟩🟨🟥]{2,}$/u.test(shared.value) || !/\n🎯 Play the same game: http:\/\/[^\n]+#play=HEX-3-[a-z]{4}\d[a-z]\n/.test(shared.value) || !/paste|Copy/.test(shared.status)) {
     throw new Error(`share result: ${JSON.stringify(shared)}`);
   }
   // the friend's result: the banner, the statistics and the share text say how it went
@@ -1037,10 +1037,10 @@ try {
     const s = window.__game.getState();
     return { seed: s.seed, turn: s.turn, winner: s.winner, cols: s.cols, fog: s.fog, tiles: JSON.stringify(s.tiles), info: document.getElementById('info').textContent };
   });
-  if (again.seed !== 7 || again.turn !== 1 || again.winner !== null || again.cols !== 10 || again.fog !== false || again.tiles !== endTiles) {
+  if (again.seed !== 3 || again.turn !== 1 || again.winner !== null || again.cols !== 10 || again.fog !== false || again.tiles !== endTiles) {
     throw new Error(`same map again: ${JSON.stringify({ ...again, tiles: again.tiles === endTiles })}`);
   }
-  if (!again.info.includes('Map 7')) throw new Error(`map number not shown: ${again.info}`);
+  if (!again.info.includes('Map 3')) throw new Error(`map number not shown: ${again.info}`);
 
   // touch phone: zoomed map, tap = preview, second tap = move
   const touchCtx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });

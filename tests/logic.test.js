@@ -883,6 +883,7 @@ test('sounds: every event has a sound and the limiter prevents cacophony', () =>
   for (let i = 0; i < 40 && s.winner === null; i++) {
     runAITurn(s);
     for (const ev of drainEvents(s)) {
+      if (['levy', 'order'].includes(ev.type)) { assert.equal(soundFor(ev), null, 'the spawn right after it plays'); continue; }
       const name = soundFor(ev);
       assert.ok(name && SOUND_NAMES.includes(name), `event ${ev.type} has no sound`);
     }
@@ -2978,7 +2979,17 @@ test('pillage: who can, gold, lost income and discount, the event replays, recov
   assert.equal(migrateState(old).version, STATE_VERSION);
 });
 
-test('pillage: the AI raids enemy resources it stands on or walks to, but not pillaged ones', () => {
+import { DIFFICULTY as GATE_DIFFICULTY } from '../src/rules.js';
+// AI open gates off for one test (restored afterwards): scenarios that test another AI behaviour next to an empty
+// player city would otherwise see the AI simply walk into the city.
+function gatesOff(t) {
+  const before = Object.fromEntries(Object.entries(GATE_DIFFICULTY).map(([k, d]) => [k, d.gates]));
+  for (const d of Object.values(GATE_DIFFICULTY)) d.gates = false;
+  t.after(() => { for (const [k, v] of Object.entries(before)) GATE_DIFFICULTY[k].gates = v; });
+}
+
+test('pillage: the AI raids enemy resources it stands on or walks to, but not pillaged ones', (ctx) => {
+  gatesOff(ctx); // the scenario leaves a player city empty within the AI's reach – AI open gates would take it first
   // an AI horseman standing on the player's gold mine with nothing to attack pillages it
   let { s, u, tile } = pillageSetup(1, 'gold');
   u.movesLeft = 4;
@@ -4550,7 +4561,8 @@ test('trade routes: the advisor points at a visible enemy on the road, never at 
   assert.deepEqual([seenTip.q, seenTip.r, seenTip.cityId], [spot.q, spot.r, linked.id]);
 });
 
-test('trade routes: the AI walks onto enemy roads to cut working routes, one blockader per route, melee only', () => {
+test('trade routes: the AI walks onto enemy roads to cut working routes, one blockader per route, melee only', (ctx) => {
+  gatesOff(ctx); // the scenario leaves a player city empty within the AI's reach – AI open gates would take it first
   const s = createGame({ seed: 2, fog: false, happenings: false });
   s.units = [];
   const city = s.cities.find((c) => c.id === 5);
@@ -6713,7 +6725,8 @@ test('burning farms: a raider burns an enemy farm for gold, it is gone for good,
   assert.equal(stateProblem(cloneState(s)), null);
 });
 
-test('burning farms: who can\'t, and the AI raids farms it can see but not ones hidden in the fog', () => {
+test('burning farms: who can\'t, and the AI raids farms it can see but not ones hidden in the fog', (ctx) => {
+  gatesOff(ctx); // the scenario leaves a player city empty within the AI's reach – AI open gates would take it first
   const t = burnSetup();
   const cases = [
     ['scout', (s, u) => { u.type = 'scout'; }],
@@ -8411,7 +8424,8 @@ test('stockade: who can\'t raise one, and the AI raises one where its unit faces
   assert.equal(raiseStockade(s, 1, know), null, 'one per unit and tile');
 });
 
-test('stockade: an enemy raider burns it down before a farm; replay, report, the AI burns the player\'s', () => {
+test('stockade: an enemy raider burns it down before a farm; replay, report, the AI burns the player\'s', (ctx) => {
+  gatesOff(ctx); // the scenario leaves a player city empty within the AI's reach – AI open gates would take it first
   const { s, cap, tile, u } = burnSetup();
   tile.stockade = true;
   assert.equal(pillageKind(s, u), 'stockade');
@@ -11124,7 +11138,8 @@ test('screen: an archer or catapult with an own melee unit next to it defends be
   assert.equal(guardName({ type: 'warrior', name: 'Aldric' }), 'Aldric');
 });
 
-test('AI escorts: a melee unit keeps next to a catapult or archer near the enemy; Easy does not', async () => {
+test('AI escorts: a melee unit keeps next to a catapult or archer near the enemy; Easy does not', async (ctx) => {
+  gatesOff(ctx); // the scenario leaves a player city empty within the AI's reach – AI open gates would take it first
   const { escortPairs, escortTile, aiKnowledge: know } = await import('../src/ai.js');
   const { screenGuard } = await import('../src/game.js');
   const { AI_ESCORT, DIFFICULTY: D } = await import('../src/rules.js');
@@ -13561,4 +13576,101 @@ test('AI mop-up in real AI-vs-AI games: the AI leaves fewer sure kills on the ta
   }
   assert.ok(turns > 30);
   assert.ok(left <= turns * 0.05, `few kills left: ${left} in ${turns} AI turns`);
+});
+
+import { takeOpenGates, openGateTargets } from '../src/ai.js';
+
+test('AI open gates: an empty foreign city in reach is walked into before anything else; capitals and enemy cities first, the cheapest way in; garrisons, scouts, Easy and the other side\'s turn stay out', async () => {
+  const { DIFFICULTY: D, AI_FOCUS } = await import('../src/rules.js');
+  // Brookby (neutral, 6,4) is two plains tiles from an AI warrior at (8,4)
+  const setup = () => {
+    const { s, mk, capital, brookby } = advisorSetup();
+    s.current = 1;
+    const enemyCap = s.cities.find((c) => c.id === 2);
+    mk(9, 1, enemyCap.q, enemyCap.r, 'warrior'); // the AI capital is held
+    return { s, mk, capital, brookby };
+  };
+  let { s, mk, capital, brookby } = setup();
+  const w = mk(1, 1, 8, 4, 'warrior');
+  assert.equal(reachable(s, w).get(`${brookby.q},${brookby.r}`), 2);
+  assert.deepEqual(openGateTargets(s, 1), [{ cityId: 4, unitId: 1, cost: 2 }]);
+  let before = JSON.stringify(s);
+  assert.equal(openGateTargets(s, 1).length, 1);
+  assert.equal(JSON.stringify(s), before, 'asking changes nothing');
+  const garrisons = new Map();
+  assert.equal(takeOpenGates(s, 1, undefined, garrisons), 1);
+  assert.equal(brookby.owner, 1, 'taken');
+  assert.deepEqual([getUnit(s, 1).q, getUnit(s, 1).r], [brookby.q, brookby.r]);
+  assert.equal(garrisons.size, 0, 'the new holder is no garrison – it acts as usual afterwards');
+  assert.deepEqual(openGateTargets(s, 1), [], 'nothing left');
+  before = JSON.stringify(s);
+  assert.equal(takeOpenGates(s, 1), 0);
+  assert.equal(JSON.stringify(s), before);
+  // an occupied city is no gate, nor is one out of sight
+  ({ s, mk, brookby } = setup());
+  mk(1, 1, 8, 4, 'warrior');
+  mk(2, 0, brookby.q, brookby.r, 'warrior');
+  assert.deepEqual(openGateTargets(s, 1), []);
+  ({ s, mk, brookby } = setup());
+  mk(1, 1, 8, 4, 'warrior');
+  assert.deepEqual(openGateTargets(s, 1, { sees: () => false, knows: () => true }), [], 'fog-safe');
+  // garrisons stay home, scouts can't capture
+  assert.deepEqual(openGateTargets(s, 1, undefined, new Map([[1, { id: 2 }]])), []);
+  ({ s, mk, brookby } = setup());
+  mk(1, 1, 8, 4, 'scout');
+  assert.deepEqual(openGateTargets(s, 1), []);
+  // the cheapest way in goes, then the cheaper unit; every unit once
+  ({ s, mk, brookby } = setup());
+  mk(1, 1, 8, 4, 'horseman');
+  mk(2, 1, 7, 4, 'spearman');
+  mk(3, 1, 7, 3, 'warrior');
+  assert.deepEqual(openGateTargets(s, 1).map((t) => t.unitId), [3], 'one step, and the warrior is cheaper than the spearman');
+  // the player's capital comes before a neutral city
+  ({ s, mk, capital, brookby } = setup());
+  mk(1, 1, capital.q + 1, capital.r, 'horseman');
+  mk(2, 1, 7, 4, 'warrior');
+  assert.deepEqual(openGateTargets(s, 1).map((t) => [t.cityId, t.unitId]), [[1, 1], [4, 2]]);
+  assert.ok(takeOpenGates(s, 1) >= 1);
+  assert.equal(capital.owner, 1);
+  assert.equal(s.winner, 1, 'the last player city fell – the game is over');
+  assert.equal(brookby.owner, null, 'and nothing moves after the end');
+  // Easy doesn't, Normal and Hard do; not on the other side's turn
+  ({ s, mk, brookby } = setup());
+  mk(1, 1, 8, 4, 'warrior');
+  s.difficulty = 'easy';
+  assert.equal(D.easy.gates, false);
+  assert.equal(takeOpenGates(s, 1), 0);
+  assert.equal(brookby.owner, null);
+  s.current = 0;
+  s.difficulty = 'hard';
+  assert.equal(takeOpenGates(s, 1), 0);
+  assert.deepEqual(openGateTargets(s, 1), []);
+  s.current = 1;
+  assert.equal(takeOpenGates(s, 1), 1);
+  assert.ok(D.normal.gates && D.hard.gates && AI_FOCUS.maxGates >= 1);
+  // a real AI turn: the warrior takes the city
+  ({ s, mk, brookby } = setup());
+  mk(1, 1, 8, 4, 'warrior');
+  runAITurn(s);
+  assert.equal(brookby.owner, 1, 'taken in a real AI turn');
+});
+
+test('AI open gates in real AI-vs-AI games: every empty city in sight that a free unit could walk into at the start of the AI turn is taken', () => {
+  let chances = 0, taken = 0;
+  for (const seed of [2, 5, 9]) {
+    const g = createGame({ seed, happenings: false });
+    for (let i = 0; i < 120 && g.winner === null; i++) {
+      const me = g.current;
+      const gates = openGateTargets(g, me, undefined, assignGarrisons(g, me));
+      runAITurn(g);
+      drainEvents(g);
+      chances += gates.length;
+      taken += gates.filter((t) => g.cities.find((c) => c.id === t.cityId).owner === me).length;
+      if (g.winner !== null) break;
+      endTurn(g);
+      drainEvents(g);
+    }
+  }
+  assert.ok(chances > 0, 'some gate stood open');
+  assert.ok(taken >= chances * 0.9, `taken ${taken} of ${chances}`);
 });

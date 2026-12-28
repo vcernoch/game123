@@ -37,6 +37,8 @@ export function runAITurn(state) {
   const danger = dangerMap(state, me, know);
   focusFire(state, me, know, garrisons);
   if (state.winner !== null) return;
+  takeOpenGates(state, me, know, garrisons); // empty foreign cities in reach – before anyone strikes elsewhere
+  if (state.winner !== null) return;
   const escorts = escortPairs(state, me, know, garrisons); // escort id -> charge id
   // archers and catapults go first so melee units can finish weakened targets (focus fire)
   const ids = state.units
@@ -207,6 +209,55 @@ export function mopUp(state, me, garrisons = new Map()) {
     if (attack(state, u.id, foe.id) && !getUnit(state, foe.id)) kills++;
   }
   return kills;
+}
+
+// The foreign cities in sight with nobody inside that an AI unit can walk into this turn – the player's open-gate
+// warning seen from the other side. Capitals first, then enemy cities, then neutral ones, then the lowest id; for
+// each the unit with the cheapest way in (then the cheaper unit type, then the lowest id), every unit once:
+// [{ cityId, unitId, cost }]. Garrisons (`garrisons`) stay home, scouts can't capture. Fog-safe: only cities the AI
+// sees now. Changes nothing.
+export function openGateTargets(state, me, know = aiKnowledge(state, me), garrisons = new Map()) {
+  if (state.winner !== null || state.current !== me) return [];
+  const cities = state.cities.filter((c) => c.owner !== me && know.sees(c.q, c.r) && !unitAt(state, c.q, c.r))
+    .sort((a, b) => (b.owner !== null && !!b.capital) - (a.owner !== null && !!a.capital)
+      || (b.owner !== null) - (a.owner !== null) || a.id - b.id);
+  if (!cities.length) return [];
+  const walkers = state.units.filter((u) => u.owner === me && !garrisons.has(u.id) && !UNIT_TYPES[u.type].noCapture && u.movesLeft > 0)
+    .map((u) => ({ u, reach: reachable(state, u) }));
+  const used = new Set();
+  const out = [];
+  for (const c of cities) {
+    const k = key(c.q, c.r);
+    let best = null;
+    for (const { u, reach } of walkers) {
+      if (used.has(u.id) || !reach.has(k)) continue;
+      const cand = { u, cost: reach.get(k), price: UNIT_TYPES[u.type].cost };
+      if (!best || cand.cost < best.cost || (cand.cost === best.cost && (cand.price < best.price || (cand.price === best.price && u.id < best.u.id)))) best = cand;
+    }
+    if (!best) continue;
+    used.add(best.u.id);
+    out.push({ cityId: c.id, unitId: best.u.id, cost: best.cost });
+  }
+  return out;
+}
+
+// AI open gates: up to AI_FOCUS.maxGates of openGateTargets are walked into. The new holder then acts as usual with
+// the moves it has left (measured: keeping it in the city for the turn played worse than letting it go on). The
+// targets are asked again after every capture, since a move changes the board (a capital taken may even end the
+// game). Returns how many cities were taken. Off on Easy and on the other side's turn.
+export function takeOpenGates(state, me, know = aiKnowledge(state, me), garrisons = new Map()) {
+  if (!difficultyOf(state, me).gates || state.winner !== null || state.current !== me) return 0;
+  let taken = 0;
+  const tried = new Set();
+  for (let i = 0; i < AI_FOCUS.maxGates && state.winner === null; i++) {
+    const t = openGateTargets(state, me, know, garrisons).find((x) => !tried.has(x.cityId));
+    if (!t) break;
+    tried.add(t.cityId);
+    const city = state.cities.find((c) => c.id === t.cityId);
+    if (!moveUnit(state, t.unitId, city.q, city.r) || city.owner !== me) continue;
+    taken++;
+  }
+  return taken;
 }
 
 // Evading a gang-up: the player's gang-up warning from the AI's side. Up to AI_FOCUS.maxEvades times, the priciest

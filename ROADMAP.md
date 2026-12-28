@@ -258,6 +258,7 @@ Check off `[x]` when done. Add new ideas to the end of the relevant phase or to 
 
 ## Phase 45 – the enemy learns from your tools (own improvements)
 - [x] AI mop-up (🗡): on Normal and Hard, after its planned strikes the AI runs the player's "sure kills left" check from its own side and carries out up to 4 of them – a unit that hasn't struck destroys a visible enemy and survives the blow back, from where it stands or after a move; garrisons and wounded units only strike from where they stand; hit and run and pursuit follow as usual
+- [x] AI open gates (🚪): on Normal and Hard, before its units act one by one, the AI looks for foreign cities in sight with nobody inside that one of its units can walk into this turn – the player's open-gate warning from the other side – and walks in (up to 3: capitals, then enemy cities, then neutral ones; the cheapest way in, then the cheaper unit); garrisons stay home, scouts can't capture, the new holder then acts as usual
 
 ## Ideas (unordered)
 - Diplomacy with multiple AIs

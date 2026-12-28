@@ -2,6 +2,18 @@
 
 Newest entry on top. Format: date – what was done – test status – questions for Vladimír.
 
+## 2026-12-28 – AI open gates (v0.125.0)
+- **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.125.0) is ahead of `main` (v0.37.0) – please merge it.
+- Starting state green (254 logic tests + smoke).
+- Phase 45 (the enemy learns from your tools, own improvement), second task. First I measured the 🚪 check from the AI's own side: in 20 AI-vs-AI games (Medium, Normal) only 8 of 1307 AI turns ended with an own city open to the enemy, so the AI already guards its gates well (recruiting fills empty cities). The other direction was weak: of 82 times an AI unit could walk into an empty foreign city at the start of its turn, only 53 were taken – 17 of the misses were units that struck something else instead (mostly next to a free neutral city).
+- `DIFFICULTY.*.gates` (Easy off, Normal/Hard on) and `AI_FOCUS.maxGates` (3) in `rules.js`. In `ai.js`: `openGateTargets(state, me, know, garrisons)` – foreign cities the AI sees now with nobody inside, capitals first, then enemy cities, then neutral ones; for each the unit with the cheapest way in (then the cheaper type, then the lowest id), every unit once; garrisons and scouts left out; pure. `takeOpenGates` walks in, right after focus fire and before the per-unit loop, asking again after each capture (a capital taken can end the game).
+- Two variants measured over 120 games each (60 seeds × both sides, against an opponent without it): keeping the new holder in the city for the turn 52 : 63 wins (worse – the unit is stuck), letting it act as usual afterwards 62 : 55 (kept). Taken chances 53/82 → 56/65. Max AI turn ~220 ms (was ~190 ms).
+- Help text: the 🚪 paragraph says the AI on Normal and Hard walks into empty cities it can see. No UI or state structure change.
+- Tests adjusted (not weakened): five scenario tests of other AI behaviour (pillage, trade blockade, burning farms, stockade raid, escorts) leave a player city empty within the AI's reach, and the AI now rightly walks in instead; they turn `gates` off while they run (`gatesOff`, restored afterwards). The sound test's AI game now happens to produce a `levy` event, which is silent on purpose (the spawn right after it plays the recruit sound) – the test accepts the two deliberately silent events (`levy`, `order`) and checks they stay silent.
+- Smoke test adjusted (not weakened): the game-over step plays a small map out AI against AI and expects the player's side to win; on map 7 the AI side now wins in round 13, so the step uses map 3 (player wins in round 11) – all its checks (share text, rival, medals, career, same map again, map number) are unchanged.
+- Tests: +2 logic (a neutral city in reach is taken, nothing left and no change afterwards; occupied, out of sight, garrison and scout: no target; the cheapest way in and the cheaper unit; the player's capital before a neutral city and nothing after the game ends; Easy / Hard / the other side's turn; a real AI turn; three real AI-vs-AI games: at least 90 % of the gates open at the start of an AI turn are taken).
+- Status: `npm run check` green (256 logic tests + smoke).
+
 ## 2026-12-28 – AI mop-up (v0.124.0)
 - **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.124.0) is ahead of `main` (v0.37.0) – please merge it.
 - Starting state green (252 logic tests + smoke).
