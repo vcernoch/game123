@@ -20,13 +20,13 @@ import {
   enemyIntel, intelText, intelSummary, intelRowText, rangeAt, hilltopAt, renameHero, heroNameProblem, turnWrapUp, wrapUpParts, openGateText, killLeftText,
 } from './game.js';
 import { createAnimator } from './anim.js';
-import { decideTap } from './input.js';
+import { decideTap, cursorStep, cursorStart } from './input.js';
 import { createSound, soundFor } from './sound.js';
 import { chartSvg, summaryRows, hallOfFameHtml, timelineHtml } from './stats.js';
 import { GAME_VERSION, GAME_DATE } from './version.js';
 import { runAITurn } from './ai.js';
 import { SHORTCUTS, keyAction, recruitKey } from './keys.js';
-import { render, renderMinimap, canvasSize, boardScale, pickHex, tileCenter, drawKeySample } from './render.js';
+import { render, renderMinimap, canvasSize, boardScale, pickHex, tileCenter, drawKeySample, HEX_SIZE } from './render.js';
 import { key, neighbors, distance } from './hex.js';
 import {
   UNIT_TYPES, TERRAIN, WRAP_UP, PLAYERS, DIFFICULTY, BUILDINGS, RANKS, FACTIONS, MAP_SIZES, MINIMAP, RIVER, HAPPENINGS, FORTIFY, FORCED_MARCH, TERRITORY, ECONOMY, RESOURCES, HIGH_GROUND, HILLTOP, AMBUSH, VENGEANCE, TANGLE, CHARGE, INSPIRE, RUINS, PILLAGE, REPAIR, ROADWORK, TIMBER, PLANTING, FARMS, STOCKADE, BEACON, SENTRY, FOCUS, LEVY, PERKS, SEASONS, LEDGER, OUTLOOK, BREACH, OVERWATCH, COVER, SCREEN, SAVE_SLOTS, PINS, HEROES,
@@ -48,6 +48,7 @@ let state = load() || createGame({ seed: randomSeed() });
 let selectedId = null;
 let selectedCityId = null;
 let hover = null;
+let cursor = null;         // keyboard map cursor {q,r} (arrow keys), null while the mouse is in charge
 let aiRunning = false;
 let pending = null;        // touch: target awaiting confirmation by a second tap
 let rallyPick = null;      // id of the city whose rally point the player is picking on the map
@@ -571,6 +572,7 @@ function drawBoard() {
     targets: mine ? new Set(attackTargets(state, u).map((t) => t.id)) : null,
     outlook: mine ? new Map(attackOutlooks(state, u, visibleTiles(state, 0)).map((o) => [o.id, o.kind])) : null,
     hover,
+    cursor,
     flankers: mine ? flankView(u) : null,
     inspired: u && u.owner === 0 && !busy() ? new Set(inspiredUnits(state, u).map((o) => o.id)) : null,
     swaps: mine && swapPick === u.id ? new Set(swapPartners(state, u).map((o) => o.id)) : null,
@@ -1636,8 +1638,12 @@ function onClick(ev) {
   if (busy()) { anim.skip(); return; }
   if (state.winner !== null) return;
   const p = canvasPoint(ev);
-  const hex = pickHex(p.x, p.y);
-  const touch = lastPointer === 'touch' || lastPointer === 'pen';
+  cursor = null; // a click takes over from the keyboard cursor
+  tapHex(pickHex(p.x, p.y), lastPointer === 'touch' || lastPointer === 'pen');
+}
+
+// What a click (or Space on the keyboard cursor) on a tile does; touch = wait for a confirming second tap.
+function tapHex(hex, touch) {
   const act = decideTap(state, { selectedId, pending, viewer: 0, confirm: touch, rallyCityId: rallyPick, swapUnitId: swapPick, pinKind: pinMode, patrolUnitId: patrolPick, followUnitId: followPick }, hex.q, hex.r);
   pending = null;
   if (act.type === 'none') return;
@@ -1721,7 +1727,56 @@ function onClick(ev) {
   draw();
 }
 
+// ---------- keyboard cursor ----------
+// Screen point (client coordinates) of a tile's centre, for placing the tooltip next to the cursor.
+function tileClientPoint(q, r) {
+  const c = tileCenter(q, r);
+  const rect = canvas.getBoundingClientRect();
+  const k = rect.width / canvasSize(state).w;
+  return { clientX: rect.left + c.x * k, clientY: rect.top + c.y * k };
+}
+
+// Keeps the cursor tile on screen: scrolls the zoomed map (phones) or the page when it left the view.
+function keepCursorInView(q, r) {
+  const wrap = canvas.parentElement;
+  const p = tileClientPoint(q, r);
+  const box = wrap.getBoundingClientRect();
+  const out = p.clientX < box.left || p.clientX > box.right || p.clientY < box.top || p.clientY > box.bottom
+    || p.clientY < 0 || p.clientY > window.innerHeight;
+  if (out) bringIntoView(q, r);
+}
+
+// Shows the cursor tile like a mouse hover: outline, path, tooltip.
+function showCursor() {
+  lastPointer = 'keyboard';
+  hover = cursor;
+  draw();
+  keepCursorInView(cursor.q, cursor.r);
+  // the tooltip goes below the tile, so the cursor ring and the unit stay visible
+  const p = tileClientPoint(cursor.q, cursor.r);
+  const k = canvas.getBoundingClientRect().width / canvasSize(state).w;
+  showTooltip({ clientX: p.clientX - 12 - HEX_SIZE * k * 0.5, clientY: p.clientY - 12 + HEX_SIZE * k * 0.9 }, hover);
+}
+
+function moveCursor(dir) {
+  if (busy()) return;
+  cursor = cursor ? cursorStep(state, cursor, dir) : cursorStart(state, { selectedId, selectedCityId, viewer: 0 });
+  showCursor();
+}
+
+function cursorTap() {
+  if (busy()) { anim.skip(); return; }
+  if (state.winner !== null) return;
+  if (!cursor) { moveCursor(null); return; } // the first Space only shows where the cursor is
+  const at = { ...cursor };
+  tapHex(at, false);
+  if (!cursor) return;
+  cursor = at;
+  if (!busy()) showCursor(); else hover = cursor;
+}
+
 function onMove(ev) {
+  if (cursor) { cursor = null; draw(); } // the mouse takes over from the keyboard cursor
   const p = canvasPoint(ev);
   const hex = pickHex(p.x, p.y);
   const prev = hover;
@@ -1743,7 +1798,7 @@ function placeTip(tip, ev) {
 
 function showTooltip(ev, hex) {
   const tip = $('tooltip');
-  if (lastPointer !== 'mouse') { tip.hidden = true; return; } // on touch the preview is in the panel
+  if (lastPointer !== 'mouse' && lastPointer !== 'keyboard') { tip.hidden = true; return; } // on touch the preview is in the panel
   const sel = selectedUnit();
   const target = hex && seenUnitAt(hex.q, hex.r);
   if (sel && target && sel.owner === state.current && attackTargets(state, sel).includes(target)) {
@@ -2208,6 +2263,7 @@ function startNewGame(options) {
   undoStack = [];
   enemyReplay = null;
   showNotice([]);
+  cursor = null;
   selectedId = null;
   selectedCityId = null;
   save();
@@ -2571,8 +2627,12 @@ window.addEventListener('keydown', (ev) => {
     if (act.type === 'help') $('keys-dialog').close(); // Esc is handled by the dialog itself
     return;
   }
+  // arrows and Space belong to a focused button, field or list when there is one
+  if ((act.type === 'cursor' || act.type === 'cursorTap') && ev.target.closest?.('button, input, select, textarea, summary, a, [contenteditable]')) return;
   if (act.type !== 'endTurn' && act.type !== 'escape') ev.preventDefault();
-  if (act.type === 'endTurn') doEndTurn(act.force);
+  if (act.type === 'cursor') moveCursor(act.dir);
+  else if (act.type === 'cursorTap') cursorTap();
+  else if (act.type === 'endTurn') doEndTurn(act.force);
   else if (act.type === 'nextUnit') selectNextUnit();
   else if (act.type === 'undo') undoMove();
   else if (act.type === 'restart') restartTurn();
@@ -2614,6 +2674,7 @@ window.addEventListener('keydown', (ev) => {
     if (patrolPick !== null) { patrolPick = null; followPick = null; draw(); return; }
     if (followPick !== null) { followPick = null; draw(); return; }
     if (rallyPick !== null) { rallyPick = null; draw(); return; }
+    if (cursor) { cursor = null; hover = null; $('tooltip').hidden = true; }
     selectedId = null; selectedCityId = null; pending = null; draw();
   }
 });
@@ -2725,6 +2786,7 @@ function selectNextUnit() {
   selectedId = next ? next.id : null;
   const city = next && cityAt(state, next.q, next.r);
   selectedCityId = city ? city.id : null;
+  if (cursor && next) { cursor = { q: next.q, r: next.r }; showCursor(); return; } // the keyboard cursor comes along
   draw();
 }
 
@@ -3145,6 +3207,7 @@ window.__game = {
   canUndo: () => undoStack.length > 0,
   nextUnit: selectNextUnit,
   selectedId: () => selectedId,
+  cursor: () => cursor,
   selectedCityId: () => selectedCityId,
   rallyPicking: () => rallyPick,
   swapPicking: () => swapPick,

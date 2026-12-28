@@ -2,6 +2,17 @@
 
 Newest entry on top. Format: date – what was done – test status – questions for Vladimír.
 
+## 2026-12-28 – Keyboard map cursor (v0.127.0)
+- **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.127.0) is ahead of `main` (v0.37.0) – please merge it.
+- Starting state green (257 logic tests + smoke).
+- Phase 46 had no unchecked task left, so I opened phase 47 (own improvement). Almost every command has a key, but choosing a tile still needed the mouse or a tap – with the board now large and sticky on desktop, the game could be played from the keyboard except for the one thing you do most.
+- `input.js` (pure): `CURSOR_DIRS`, `cursorStep(state, from, dir)` – one step along the odd-r offset grid, so Up / Down keep the column the player sees; stays put at the map edge; `cursorStart(state, { selectedId, selectedCityId, viewer })` – the selected unit, the selected city, the own capital (another own city, an own unit), else the middle of the map.
+- `keys.js`: arrow keys → `{ type: 'cursor', dir }`, Space → `{ type: 'cursorTap' }` (both listed in the `?` overlay).
+- `main.js`: `onClick` now only picks the hex and calls `tapHex(hex, touch)`, which Space reuses (no touch confirmation – the tooltip already shows the estimate). The cursor sets `hover`, so the path, attack estimate, exposure and every other hover view work unchanged; the tooltip is placed below the cursor tile; a zoomed (phone) map or the page scrolls when the cursor leaves the view. Tab moves a shown cursor onto the next unit. Moving the mouse over the board or a click hands control back, Esc hides the cursor, a new game resets it. With a button, field or `<summary>` focused, arrows and Space keep their usual meaning. `window.__game.cursor()` for tests.
+- `render.js`: `view.cursor` – a gold dashed ring on the cursor tile. Help text mentions the cursor. No state structure change.
+- Tests: +1 logic (key table, start order incl. a missing unit, another viewer, no own pieces → map middle; each direction and back, Up/Down keeps the column over odd and even rows, edges and corners, a row walk visits every column, unknown direction, purity; Space's tap is a move). Smoke test (wide page): the first arrow shows the cursor on the selected unit, the second steps, the tooltip shows, Space moves the unit there and the cursor stays, Tab brings it to the next unit, Esc hides it (`artifacts/screenshot-cursor.png`).
+- Status: `npm run check` green (258 logic tests + smoke).
+
 ## 2026-12-28 – Fitted board on big screens (v0.126.0)
 - **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.126.0) is ahead of `main` (v0.37.0) – please merge it.
 - Starting state green (256 logic tests + smoke).

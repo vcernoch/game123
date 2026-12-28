@@ -107,7 +107,7 @@ function hexPath(ctx, cx, cy, size) {
   ctx.closePath();
 }
 
-// view = { selectedId, reachable: Map, targets: Set(unitId), hover: {q,r}, path: [{q,r}],
+// view = { selectedId, reachable: Map, targets: Set(unitId), hover: {q,r}, cursor: {q,r} (keyboard), path: [{q,r}],
 //          unitPos: Map(unitId -> {x,y}) for animations, floaters: [{x,y,text,color,age}],
 //          swaps: Set(unitId) of own units the selected unit can swap places with (while picking),
 //          inspired: Set(unitId) of own units inspired by the selected hero (small gold chevron badge),
@@ -186,6 +186,17 @@ export function render(ctx, state, view = {}) {
     ctx.strokeStyle = 'rgba(255,255,255,0.8)';
     ctx.lineWidth = 2;
     ctx.stroke();
+  }
+  // the keyboard cursor: a gold dashed ring, easy to follow while stepping with the arrows
+  if (view.cursor && state.tiles[key(view.cursor.q, view.cursor.r)]) {
+    const c = tileCenter(view.cursor.q, view.cursor.r);
+    ctx.save();
+    hexPath(ctx, c.x, c.y, HEX_SIZE - 3);
+    ctx.setLineDash([6, 4]);
+    ctx.strokeStyle = '#ffd45e';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    ctx.restore();
   }
 
   for (const city of cities) if (known(city.q, city.r)) drawCity(ctx, city);

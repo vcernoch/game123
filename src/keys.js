@@ -3,6 +3,7 @@
 import { UNIT_TYPES, FORCED_MARCH } from './rules.js';
 
 const RECRUIT_TYPES = Object.keys(UNIT_TYPES);
+const ARROWS = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down' };
 
 // keys: what is shown in the overlay; match(key, shift) decides whether a keydown belongs to the entry.
 export const SHORTCUTS = [
@@ -71,6 +72,10 @@ export const SHORTCUTS = [
   { keys: `1–${RECRUIT_TYPES.length}`, text: `recruit in the selected city (${RECRUIT_TYPES.map((t, i) => `${i + 1} ${UNIT_TYPES[t].name}`).join(', ')}); without gold or room it orders the unit for the start of a later turn`,
     action: (k) => ({ type: 'recruit', unitType: RECRUIT_TYPES[Number(k) - 1] }),
     match: (k) => /^[1-9]$/.test(k) && Number(k) <= RECRUIT_TYPES.length },
+  { keys: '← ↑ → ↓', text: 'move the map cursor one tile (it starts on the selected unit or city, or your capital); the tile shows its tooltip and path like the mouse would',
+    action: (k) => ({ type: 'cursor', dir: ARROWS[k] }), match: (k) => k in ARROWS },
+  { keys: 'Space', text: 'act on the cursor tile like a click: select, move there, attack, march', action: () => ({ type: 'cursorTap' }),
+    match: (k) => k === ' ' || k === 'Spacebar' },
   { keys: 'Esc', text: 'cancel the selection, skip an animation, close this help', action: () => ({ type: 'escape' }), match: (k) => k === 'Escape' },
   { keys: '?', text: 'show or hide this list', action: () => ({ type: 'help' }), match: (k) => k === '?' },
 ];

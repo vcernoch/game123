@@ -1,7 +1,7 @@
 // Decides what a tap/click on a tile means. Pure function without DOM so it can be tested.
 // On a touch screen (confirm = true) the first tap on a target only shows a preview
 // and only a second tap on the same tile performs the action.
-import { key } from './hex.js';
+import { key, axialToOffset, offsetToAxial } from './hex.js';
 import {
   getUnit, unitAt, cityAt, reachable, attackTargets, visibleTiles, exploredTiles, planRoute, canRally, canSwap, patrolProblem, followProblem,
 } from './game.js';
@@ -72,4 +72,37 @@ export function decideTap(state, ctx, q, r) {
     }
   }
   return { type: 'select', unitId: seen ? seen.id : null, cityId: city ? city.id : null };
+}
+
+// ---------- keyboard cursor ----------
+// The arrow keys move a cursor over the board one tile at a time; Space then acts on it like a click.
+// Steps go along the offset grid (the rows the player sees), so Up / Down keep to the same column.
+export const CURSOR_DIRS = { left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1] };
+
+// The tile one step from `from` in direction dir ('left' | 'right' | 'up' | 'down'); at the map edge
+// the cursor stays where it is.
+export function cursorStep(state, from, dir) {
+  const d = CURSOR_DIRS[dir];
+  if (!d || !from) return from;
+  const { col, row } = axialToOffset(from.q, from.r);
+  const to = offsetToAxial(col + d[0], row + d[1]);
+  return state.tiles[key(to.q, to.r)] ? to : { q: from.q, r: from.r };
+}
+
+// Where the cursor appears on the first arrow press: on the selected unit, else on the selected city,
+// else on the viewer's capital (or any city of theirs, or a unit of theirs), else in the middle of the map.
+export function cursorStart(state, { selectedId = null, selectedCityId = null, viewer = 0 } = {}) {
+  const at = (o) => ({ q: o.q, r: o.r });
+  const sel = selectedId !== null ? getUnit(state, selectedId) : null;
+  if (sel) return at(sel);
+  const city = selectedCityId !== null ? state.cities.find((c) => c.id === selectedCityId) : null;
+  if (city) return at(city);
+  const own = state.cities.filter((c) => c.owner === viewer);
+  const home = own.find((c) => c.capital) || own[0] || state.units.find((u) => u.owner === viewer);
+  if (home) return at(home);
+  const tiles = Object.values(state.tiles);
+  const rows = Math.max(...tiles.map((t) => t.r)) + 1;
+  const cols = Math.max(...tiles.map((t) => axialToOffset(t.q, t.r).col)) + 1;
+  const mid = offsetToAxial(Math.floor(cols / 2), Math.floor(rows / 2));
+  return state.tiles[key(mid.q, mid.r)] ? mid : at(tiles[0]);
 }

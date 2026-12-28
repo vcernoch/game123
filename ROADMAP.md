@@ -263,6 +263,9 @@ Check off `[x]` when done. Add new ideas to the end of the relevant phase or to 
 ## Phase 46 – the board on big screens (own improvements)
 - [x] Fitted board: on screens wider than a phone the map grows to fill its column as far as the window height allows (no fixed 900 px cap – the whole map always fits on screen), stays in view while the side panel scrolls (sticky), and gets a finer backing store when shown larger than its natural size, so it stays sharp
 
+## Phase 47 – playing by keyboard (own improvements)
+- [x] Keyboard map cursor: the arrow keys move a gold dashed cursor over the board one tile at a time along the rows you see (it starts on the selected unit or city, or your capital, stays put at the edge); the tile shows its tooltip, path and attack estimate like a mouse hover, and Space acts on it like a click (select, move, attack, march), Tab brings it to the next unit; the mouse or Esc takes over again; a focused button or field keeps its own arrows and Space
+
 ## Ideas (unordered)
 - AI last look / doomed strikes – measured, not shipped (see LOG 2026-12-28, v0.126.0)
 - Diplomacy with multiple AIs

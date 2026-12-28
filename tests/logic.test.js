@@ -36,7 +36,8 @@ import {
   relieveWounded, RELIEF_MIN_HP, layRoad, blockadeGoals, BLOCKADE_DETOUR, pickFocus, setFocuses, shouldLevy, withdraw, pursue,
   pickPerk, learnPerks, fellTimber, plantSaplings, layFarm, farmGoals,
 } from '../src/ai.js';
-import { decideTap } from '../src/input.js';
+import { axialToOffset as cursorOffset } from '../src/hex.js';
+import { decideTap, cursorStep, cursorStart, CURSOR_DIRS } from '../src/input.js';
 import { setPatrol, patrolProblem, onPatrol } from '../src/game.js';
 import { digInProblem, canDigIn, digIn, setHold, plainMarch } from '../src/game.js';
 import { setFollow, followProblem, followingId, followersOf, escortSpot, followLeader, moveFollowers } from '../src/game.js';
@@ -1620,6 +1621,90 @@ test('keyboard shortcuts: one table for keys and the overlay', () => {
     assert.equal(SHORTCUTS.filter((sc) => sc.match(k, shift)).length, 1, `${k}${shift ? '+shift' : ''}`);
   }
 });
+
+test('keyboard cursor: arrow keys step over the board, Space taps the cursor tile', () => {
+  // the shortcut table
+  assert.deepEqual(keyAction('ArrowLeft'), { type: 'cursor', dir: 'left' });
+  assert.deepEqual(keyAction('ArrowRight'), { type: 'cursor', dir: 'right' });
+  assert.deepEqual(keyAction('ArrowUp'), { type: 'cursor', dir: 'up' });
+  assert.deepEqual(keyAction('ArrowDown'), { type: 'cursor', dir: 'down' });
+  assert.deepEqual(keyAction(' '), { type: 'cursorTap' });
+  for (const k of ['ArrowLeft', 'ArrowUp', ' ']) assert.equal(SHORTCUTS.filter((sc) => sc.match(k, false)).length, 1, k);
+  assert.deepEqual(Object.keys(CURSOR_DIRS).sort(), ['down', 'left', 'right', 'up']);
+
+  const s = createGame({ seed: 3, fog: true });
+  const snapshot = JSON.stringify(s);
+  const tiles = Object.values(s.tiles);
+  const off = (p) => cursorOffset(p.q, p.r);
+  const rows = Math.max(...tiles.map((t) => off(t).row)) + 1;
+  const cols = Math.max(...tiles.map((t) => off(t).col)) + 1;
+  // the start: the selected unit, then the selected city, then the own capital
+  const me = s.units.find((u) => u.owner === 0);
+  const cap = s.cities.find((c) => c.owner === 0 && c.capital);
+  const town = s.cities.find((c) => c.owner === null);
+  assert.deepEqual(cursorStart(s, { selectedId: me.id }), { q: me.q, r: me.r });
+  assert.deepEqual(cursorStart(s, { selectedCityId: town.id }), { q: town.q, r: town.r });
+  assert.deepEqual(cursorStart(s, {}), { q: cap.q, r: cap.r });
+  assert.deepEqual(cursorStart(s, { selectedId: 99999 }), { q: cap.q, r: cap.r }); // a unit that is gone
+  const enemyCap = s.cities.find((c) => c.owner === 1 && c.capital);
+  assert.deepEqual(cursorStart(s, { viewer: 1 }), { q: enemyCap.q, r: enemyCap.r });
+  // nothing of the viewer's left: a tile in the middle of the map
+  const empty = cloneState(s);
+  empty.cities.forEach((c) => { c.owner = 1; });
+  empty.units = empty.units.filter((u) => u.owner !== 0);
+  const mid = cursorStart(empty, { viewer: 0 });
+  assert.ok(empty.tiles[`${mid.q},${mid.r}`]);
+  assert.deepEqual(off(mid), { col: Math.floor(cols / 2), row: Math.floor(rows / 2) });
+
+  // each step moves one column or row on the grid the player sees; a step back returns
+  const from = offsetTile(s, 3, 4);
+  const back = { left: 'right', right: 'left', up: 'down', down: 'up' };
+  for (const [dir, [dc, dr]] of Object.entries(CURSOR_DIRS)) {
+    const to = cursorStep(s, from, dir);
+    assert.deepEqual(off(to), { col: off(from).col + dc, row: off(from).row + dr }, dir);
+    assert.ok(tiles.some((t) => t.q === to.q && t.r === to.r));
+    assert.deepEqual(cursorStep(s, to, back[dir]), from, `${dir} and back`);
+  }
+  // Up / Down keep the column even across odd and even rows
+  let p = offsetTile(s, 5, 0);
+  for (let i = 1; i < rows; i++) { p = cursorStep(s, p, 'down'); assert.equal(off(p).col, 5); assert.equal(off(p).row, i); }
+  // at the edge the cursor stays put (also on the last row and column)
+  assert.deepEqual(cursorStep(s, p, 'down'), p);
+  const corner = offsetTile(s, 0, 0);
+  assert.deepEqual(cursorStep(s, corner, 'left'), corner);
+  assert.deepEqual(cursorStep(s, corner, 'up'), corner);
+  const far = offsetTile(s, cols - 1, rows - 1);
+  assert.deepEqual(cursorStep(s, far, 'right'), far);
+  // the whole board is reachable: walking right across a row visits every column
+  let w = offsetTile(s, 0, 2);
+  const seen = new Set([w.q]);
+  for (let i = 0; i < cols + 3; i++) { w = cursorStep(s, w, 'right'); seen.add(w.q); }
+  assert.equal(seen.size, cols);
+  // an unknown direction or no cursor changes nothing
+  assert.deepEqual(cursorStep(s, from, 'sideways'), from);
+  assert.equal(cursorStep(s, null, 'left'), null);
+  // pure: the state is untouched
+  assert.equal(JSON.stringify(s), snapshot);
+
+  // Space on the cursor acts like a mouse click (no touch confirmation): a step right moves the unit there
+  const g = createGame({ seed: 3, fog: false });
+  const u = g.units.find((x) => x.owner === 0);
+  const reach = reachable(g, u);
+  const dir = Object.keys(CURSOR_DIRS).find((d) => {
+    const t = cursorStep(g, u, d);
+    return reach.has(`${t.q},${t.r}`) && !unitAt(g, t.q, t.r) && !cityAt(g, t.q, t.r);
+  });
+  assert.ok(dir, 'some cursor step from the first unit is a move');
+  const t = cursorStep(g, u, dir);
+  assert.deepEqual(decideTap(g, { selectedId: u.id, viewer: 0, confirm: false }, t.q, t.r), { type: 'move', unitId: u.id, q: t.q, r: t.r });
+});
+
+// The axial tile at offset column / row (odd-r), as the keyboard cursor sees the grid.
+function offsetTile(s, col, row) {
+  const t = Object.values(s.tiles).find((x) => cursorOffset(x.q, x.r).col === col && x.r === row);
+  assert.ok(t, `tile at ${col},${row}`);
+  return { q: t.q, r: t.r };
+}
 
 test('zone of control: entering a tile next to a visible enemy stops the unit', () => {
   const s = createGame({ seed: 3, fog: false });

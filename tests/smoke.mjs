@@ -132,6 +132,49 @@ try {
     if (stuck.scrolled < 200) throw new Error('the page is too short to test the sticky board');
     if (stuck.top < 0 || stuck.bottom > stuck.vh) throw new Error(`board scrolled away: ${JSON.stringify(stuck)}`);
     await wide.screenshot({ path: 'artifacts/screenshot-wide.png' });
+    // keyboard cursor: the arrows start on the selected unit and step, Space moves the unit to the cursor tile
+    const kb = await wide.evaluate(async () => {
+      const inp = await import('./src/input.js');
+      const g = await import('./src/game.js');
+      const st = window.__game.getState();
+      const u = g.getUnit(st, window.__game.selectedId());
+      const reach = g.reachable(st, u);
+      const keys = { left: 'ArrowLeft', right: 'ArrowRight', up: 'ArrowUp', down: 'ArrowDown' };
+      const dir = Object.keys(keys).find((d) => {
+        const t = inp.cursorStep(st, u, d);
+        return reach.has(`${t.q},${t.r}`) && !g.unitAt(st, t.q, t.r) && !g.cityAt(st, t.q, t.r);
+      });
+      return { key: keys[dir], to: dir && inp.cursorStep(st, u, dir), id: u.id, from: { q: u.q, r: u.r } };
+    });
+    if (!kb.key) throw new Error('no free tile next to the unit for the keyboard cursor test');
+    await wide.keyboard.press(kb.key);
+    const first = await wide.evaluate(() => window.__game.cursor());
+    if (!first || first.q !== kb.from.q || first.r !== kb.from.r) throw new Error(`cursor didn't start on the selected unit: ${JSON.stringify(first)}`);
+    await wide.keyboard.press(kb.key);
+    const second = await wide.evaluate(() => window.__game.cursor());
+    if (!second || second.q !== kb.to.q || second.r !== kb.to.r) throw new Error(`cursor didn't step: ${JSON.stringify(second)}`);
+    if (await wide.evaluate(() => document.getElementById('tooltip').hidden)) throw new Error('no tooltip at the keyboard cursor');
+    await wide.screenshot({ path: 'artifacts/screenshot-cursor.png' });
+    await wide.keyboard.press(' ');
+    await wide.waitForFunction(([id, q, r]) => {
+      const u = window.__game.getState().units.find((x) => x.id === id);
+      return u && u.q === q && u.r === r;
+    }, [kb.id, kb.to.q, kb.to.r], { timeout: 5000 }).catch(() => {});
+    await wide.waitForTimeout(600); // the walk animation ends
+    const moved = await wide.evaluate((id) => window.__game.getState().units.find((x) => x.id === id), kb.id);
+    if (!moved || moved.q !== kb.to.q || moved.r !== kb.to.r) throw new Error(`Space didn't move the unit to the cursor: ${JSON.stringify(moved && { q: moved.q, r: moved.r })}`);
+    const kept = await wide.evaluate(() => window.__game.cursor());
+    if (!kept || kept.q !== kb.to.q) throw new Error('the cursor left its tile after Space');
+    // Tab brings the cursor along to the next unit
+    await wide.keyboard.press('Tab');
+    const tabbed = await wide.evaluate(() => {
+      const st = window.__game.getState();
+      const u = st.units.find((x) => x.id === window.__game.selectedId());
+      return { u: u && { q: u.q, r: u.r }, c: window.__game.cursor() };
+    });
+    if (tabbed.u && (!tabbed.c || tabbed.c.q !== tabbed.u.q || tabbed.c.r !== tabbed.u.r)) throw new Error(`Tab left the cursor behind: ${JSON.stringify(tabbed)}`);
+    await wide.keyboard.press('Escape');
+    if (await wide.evaluate(() => window.__game.cursor())) throw new Error('Esc did not hide the keyboard cursor');
     await wide.close();
   }
 
