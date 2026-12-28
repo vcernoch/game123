@@ -260,5 +260,9 @@ Check off `[x]` when done. Add new ideas to the end of the relevant phase or to 
 - [x] AI mop-up (🗡): on Normal and Hard, after its planned strikes the AI runs the player's "sure kills left" check from its own side and carries out up to 4 of them – a unit that hasn't struck destroys a visible enemy and survives the blow back, from where it stands or after a move; garrisons and wounded units only strike from where they stand; hit and run and pursuit follow as usual
 - [x] AI open gates (🚪): on Normal and Hard, before its units act one by one, the AI looks for foreign cities in sight with nobody inside that one of its units can walk into this turn – the player's open-gate warning from the other side – and walks in (up to 3: capitals, then enemy cities, then neutral ones; the cheapest way in, then the cheaper unit); garrisons stay home, scouts can't capture, the new holder then acts as usual
 
+## Phase 46 – the board on big screens (own improvements)
+- [x] Fitted board: on screens wider than a phone the map grows to fill its column as far as the window height allows (no fixed 900 px cap – the whole map always fits on screen), stays in view while the side panel scrolls (sticky), and gets a finer backing store when shown larger than its natural size, so it stays sharp
+
 ## Ideas (unordered)
+- AI last look / doomed strikes – measured, not shipped (see LOG 2026-12-28, v0.126.0)
 - Diplomacy with multiple AIs

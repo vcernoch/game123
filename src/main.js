@@ -26,7 +26,7 @@ import { chartSvg, summaryRows, hallOfFameHtml, timelineHtml } from './stats.js'
 import { GAME_VERSION, GAME_DATE } from './version.js';
 import { runAITurn } from './ai.js';
 import { SHORTCUTS, keyAction, recruitKey } from './keys.js';
-import { render, renderMinimap, canvasSize, pickHex, tileCenter, drawKeySample } from './render.js';
+import { render, renderMinimap, canvasSize, boardScale, pickHex, tileCenter, drawKeySample } from './render.js';
 import { key, neighbors, distance } from './hex.js';
 import {
   UNIT_TYPES, TERRAIN, WRAP_UP, PLAYERS, DIFFICULTY, BUILDINGS, RANKS, FACTIONS, MAP_SIZES, MINIMAP, RIVER, HAPPENINGS, FORTIFY, FORCED_MARCH, TERRITORY, ECONOMY, RESOURCES, HIGH_GROUND, HILLTOP, AMBUSH, VENGEANCE, TANGLE, CHARGE, INSPIRE, RUINS, PILLAGE, REPAIR, ROADWORK, TIMBER, PLANTING, FARMS, STOCKADE, BEACON, SENTRY, FOCUS, LEVY, PERKS, SEASONS, LEDGER, OUTLOOK, BREACH, OVERWATCH, COVER, SCREEN, SAVE_SLOTS, PINS, HEROES,
@@ -123,12 +123,26 @@ function load() {
 
 function resize() {
   const { w, h } = canvasSize(state);
-  const dpr = window.devicePixelRatio || 1;
-  canvas.width = w * dpr;
-  canvas.height = h * dpr;
+  // a map shown larger than its natural size (wide screens) gets a finer backing store, so it stays sharp
+  const scale = (window.devicePixelRatio || 1) * boardScale(canvas.clientWidth, w);
+  canvas.width = Math.round(w * scale);
+  canvas.height = Math.round(h * scale);
   canvas.style.aspectRatio = `${w} / ${h}`;
+  canvas.style.setProperty('--map-ratio', (w / h).toFixed(4)); // the CSS fits the map into the window height
   canvas.style.setProperty('--zoom-w', `${Math.round(w)}px`); // zoomed map at natural size
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.setTransform(scale, 0, 0, scale, 0, 0);
+}
+
+// The board's displayed size changes with the window (and with the map size): sharpen the backing store again.
+let shownWidth = 0;
+if (typeof ResizeObserver === 'function') {
+  new ResizeObserver(() => {
+    const cw = canvas.clientWidth;
+    if (!cw || Math.abs(cw - shownWidth) < 1) return;
+    shownWidth = cw;
+    resize();
+    draw();
+  }).observe(canvas);
 }
 
 // Escapes text for innerHTML (unit names may come from an imported save file).

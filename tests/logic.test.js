@@ -13674,3 +13674,16 @@ test('AI open gates in real AI-vs-AI games: every empty city in sight that a fre
   assert.ok(chances > 0, 'some gate stood open');
   assert.ok(taken >= chances * 0.9, `taken ${taken} of ${chances}`);
 });
+
+import { boardScale, BOARD_MAX_SCALE } from '../src/render.js';
+
+test('board scale: a board shown larger than its natural size gets a finer backing store, in quarter steps', () => {
+  assert.equal(boardScale(800, 900), 1); // shown smaller (phones, narrow windows): natural resolution
+  assert.equal(boardScale(900, 900), 1);
+  assert.equal(boardScale(910, 900), 1.25); // a little larger: the next quarter step, never blurry
+  assert.equal(boardScale(1125, 900), 1.25);
+  assert.equal(boardScale(1126, 900), 1.5);
+  assert.equal(boardScale(9000, 900), BOARD_MAX_SCALE); // capped – a huge screen doesn't make a huge canvas
+  // not laid out yet (hidden, 0 px) or nonsense: natural resolution
+  for (const [d, n] of [[0, 900], [800, 0], [NaN, 900], [undefined, 900]]) assert.equal(boardScale(d, n), 1);
+});

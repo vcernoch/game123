@@ -68,6 +68,12 @@ main {
 .breakdown { display: block; margin-top: 3px; font-size: 11px; line-height: 1.35; color: var(--muted); font-weight: normal; white-space: normal; }
 #info .breakdown { margin: -4px 0 6px; }
 canvas { width: 100%; max-width: 900px; height: auto; display: block; border-radius: 8px; background: #2a5f8f; }
+/* wide screens: the board stays in view while the side panel scrolls, and grows to fill the column as far as the
+   window height allows (the whole map always fits on screen) */
+@media (min-width: 761px) {
+  .board-wrap { position: sticky; top: 12px; align-self: start; }
+  #board { max-width: min(100%, calc((100vh - 24px) * var(--map-ratio, 1.6))); margin: 0 auto; }
+}
 aside section, aside details {
   background: var(--panel);
   border-radius: 8px;

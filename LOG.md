@@ -2,6 +2,19 @@
 
 Newest entry on top. Format: date – what was done – test status – questions for Vladimír.
 
+## 2026-12-28 – Fitted board on big screens (v0.126.0)
+- **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.126.0) is ahead of `main` (v0.37.0) – please merge it.
+- Starting state green (256 logic tests + smoke).
+- Phase 45 had no unchecked task left. I first tried two more AI ideas in its spirit and measured both against an opponent without them (120 games each, 60 seeds × both sides, Medium, Normal) – neither shipped:
+  - *AI last look*: the gang-up evasion extended to units a single visible enemy could destroy (step back or fortify). Of the units the ☠ check flags at the end of AI turns, only ~14 % can still move (most already struck), and it halved those – but wins 56 : 58 and units lost 3119 vs 3079: no effect. A stricter variant (only to fully safe tiles) gave the same.
+  - *Doomed strikes*: strike candidates in `planStrike` that leave the striker where it could be destroyed next turn lose score. Wins 57 : 57 / 57 : 59 for two weights, units lost −3 %, and the share of AI turns ending with a doomed striker didn't change (most of those strikes come from other paths). Not worth the extra code.
+  Both are noted under Ideas.
+- So I opened phase 46 (own improvement) with a UI problem visible in the desktop screenshot: the map was capped at 900 px and scrolled away with the page, while the side panel (unit + city panels) is ~3000 px long – to recruit or build you scroll the board out of sight.
+- `style.css`: above the phone breakpoint `.board-wrap` is `position: sticky` (top 12 px) and `#board` is `max-width: min(100%, (100vh − 24px) × map ratio)`, centred – it fills the column but never gets taller than the window. Phones (≤ 760 px) are unchanged (zoom and minimap as before).
+- `render.js`: `boardScale(displayed, natural)` – pure, 1 … `BOARD_MAX_SCALE` (2.5) in quarter steps. `main.js`: `resize()` sizes the backing store by device pixel ratio × that scale (and sets `--map-ratio`); a `ResizeObserver` on the board calls `resize()` + `draw()` when its shown width changes. Click/hover mapping already used the displayed rectangle, so nothing else changed. No state structure change.
+- Tests: +1 logic (scale steps, cap, not laid out). Smoke test: a 1600×900 page with a small and a large map – the board fills its room, is never taller than the window, is shown larger than natural with a matching backing store, a click on the enlarged board selects the unit, and scrolled to the bottom of the side panel the whole board is still on screen (`artifacts/screenshot-wide.png`).
+- Status: `npm run check` green (257 logic tests + smoke).
+
 ## 2026-12-28 – AI open gates (v0.125.0)
 - **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.125.0) is ahead of `main` (v0.37.0) – please merge it.
 - Starting state green (254 logic tests + smoke).

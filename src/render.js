@@ -12,6 +12,15 @@ export function canvasSize(state) {
   return { w: Math.ceil(w), h: Math.ceil(h) };
 }
 
+// How much larger than its natural size the board is shown (displayed CSS width / natural width), for a sharp
+// backing store: never below 1, at most BOARD_MAX_SCALE, in quarter steps so small window changes don't redraw.
+export const BOARD_MAX_SCALE = 2.5;
+export function boardScale(displayed, natural) {
+  if (!(displayed > 0) || !(natural > 0)) return 1;
+  const k = Math.ceil((displayed / natural) * 4) / 4;
+  return Math.min(BOARD_MAX_SCALE, Math.max(1, k));
+}
+
 function origin() {
   return { x: (Math.sqrt(3) / 2) * HEX_SIZE + PAD, y: HEX_SIZE + PAD };
 }

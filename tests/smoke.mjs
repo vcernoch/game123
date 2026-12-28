@@ -86,6 +86,55 @@ try {
   await mkdir('artifacts', { recursive: true });
   await page.screenshot({ path: 'artifacts/screenshot.png', fullPage: true });
 
+  // wide screen: the board fills the column as far as the window height allows, stays sharp and stays in view
+  // while the side panel scrolls (a separate page, so the game above is untouched)
+  {
+    const wide = await browser.newPage({ viewport: { width: 1600, height: 900 }, deviceScaleFactor: 1 });
+    wide.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
+    await wide.goto(url);
+    await wide.waitForFunction(() => window.__game);
+    await wide.evaluate(() => { document.getElementById('new-game-dialog').close(); window.__game.newGame(54321); });
+    for (const size of ['small', 'large']) {
+      await wide.evaluate((sz) => window.__game.newGame(54321, { size: sz }), size);
+      await wide.waitForTimeout(150); // the resize observer sharpens the backing store
+      const m = await wide.evaluate(async () => {
+        const rnd = await import('./src/render.js');
+        const b = document.getElementById('board');
+        const { w, h } = rnd.canvasSize(window.__game.getState());
+        const r = b.getBoundingClientRect();
+        return { w, h, cw: r.width, ch: r.height, bw: b.width, col: b.parentElement.clientWidth, vh: window.innerHeight,
+          scale: rnd.boardScale(r.width, w) };
+      });
+      if (m.ch > m.vh - 20) throw new Error(`${size} map taller than the window: ${m.ch}px of ${m.vh}px`);
+      if (m.cw < Math.min(m.col, (m.vh - 24) * (m.w / m.h)) - 2) throw new Error(`${size} map doesn't fill the room it has: ${m.cw}px`);
+      if (m.cw <= m.w) throw new Error(`${size} map not shown larger on a wide screen: ${m.cw}px for ${m.w}px`);
+      if (m.bw !== Math.round(m.w * m.scale)) throw new Error(`${size} map backing store not sharpened: ${m.bw} for ${m.w} × ${m.scale}`);
+    }
+    // a click on the enlarged board still lands on the right tile (the unit panel then makes the page long)
+    const hit = await wide.evaluate(async () => {
+      const rnd = await import('./src/render.js');
+      const st = window.__game.getState();
+      const u = st.units.find((x) => x.owner === 0);
+      const c = rnd.tileCenter(u.q, u.r);
+      const r = document.getElementById('board').getBoundingClientRect();
+      const k = r.width / rnd.canvasSize(st).w;
+      return { x: r.left + c.x * k, y: r.top + c.y * k, id: u.id };
+    });
+    await wide.mouse.click(hit.x, hit.y);
+    if ((await wide.evaluate(() => window.__game.selectedId())) !== hit.id) throw new Error('click on the enlarged board missed the unit');
+    // scrolled to the bottom of the side panel, the whole board is still on screen
+    await wide.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    await wide.waitForTimeout(100);
+    const stuck = await wide.evaluate(() => {
+      const r = document.getElementById('board').getBoundingClientRect();
+      return { top: r.top, bottom: r.bottom, vh: window.innerHeight, scrolled: window.scrollY };
+    });
+    if (stuck.scrolled < 200) throw new Error('the page is too short to test the sticky board');
+    if (stuck.top < 0 || stuck.bottom > stuck.vh) throw new Error(`board scrolled away: ${JSON.stringify(stuck)}`);
+    await wide.screenshot({ path: 'artifacts/screenshot-wide.png' });
+    await wide.close();
+  }
+
   // hovering a city shows a tooltip with its income
   const cityPt = await page.evaluate(async () => {
     const rnd = await import('./src/render.js');
