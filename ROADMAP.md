@@ -256,5 +256,8 @@ Check off `[x]` when done. Add new ideas to the end of the relevant phase or to 
 - [x] Spare gold (⚑): the end-of-turn line says how much gold would stay unspent while own cities could still recruit (empty city tile, no waiting recruit order, gold for the cheapest unit there) – open gates first, then the capital; a gold dashed button selects those cities one by one, and the 🚪 city panel line adds that recruiting there would close the gate (own improvement)
 - [x] Sure kills left (🗡): the end-of-turn line says when visible enemies could still be destroyed this turn by an own unit that survives the blow back – from where it stands or after a move (aiming archers in sight, the charge and the new tile counted, never onto a foreign city); a gold dashed button selects those units one by one, the unit panel names the target and where to strike from, a tile to move to first gets a gold outline with a blade (own improvement)
 
+## Phase 45 – the enemy learns from your tools (own improvements)
+- [x] AI mop-up (🗡): on Normal and Hard, after its planned strikes the AI runs the player's "sure kills left" check from its own side and carries out up to 4 of them – a unit that hasn't struck destroys a visible enemy and survives the blow back, from where it stands or after a move; garrisons and wounded units only strike from where they stand; hit and run and pursuit follow as usual
+
 ## Ideas (unordered)
 - Diplomacy with multiple AIs

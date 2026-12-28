@@ -100,9 +100,9 @@ export const NO_FACTION = { name: '—', desc: '' };
 // seesAll: AI ignores the fog of war; incomeBonus: extra gold per turn; startGold: extra gold at the start;
 // caution: how much the AI hesitates to attack (higher = more cautious, plays worse).
 export const DIFFICULTY = {
-  easy:   { name: 'Easy',      seesAll: false, incomeBonus: -2, startGold: -10, caution: 1.6, focusFire: false, evade: false, escort: false },
-  normal: { name: 'Normal',    seesAll: false, incomeBonus: 0,  startGold: 0,   caution: 1,   focusFire: true,  evade: true,  escort: true },
-  hard:   { name: 'Hard',      seesAll: true,  incomeBonus: 3,  startGold: 10,  caution: 0.8, focusFire: true,  evade: true,  escort: true },
+  easy:   { name: 'Easy',      seesAll: false, incomeBonus: -2, startGold: -10, caution: 1.6, focusFire: false, evade: false, escort: false, mopUp: false },
+  normal: { name: 'Normal',    seesAll: false, incomeBonus: 0,  startGold: 0,   caution: 1,   focusFire: true,  evade: true,  escort: true,  mopUp: true },
+  hard:   { name: 'Hard',      seesAll: true,  incomeBonus: 3,  startGold: 10,  caution: 0.8, focusFire: true,  evade: true,  escort: true,  mopUp: true },
 };
 // AI focus fire (difficulty `focusFire`): before its units act one by one, the AI looks for visible enemy units
 // that 2 to ADVISOR.focusMax of its units can destroy together this turn without losing one (the player's strike
@@ -113,7 +113,11 @@ export const DIFFICULTY = {
 // strikes, up to `maxEvades` AI units outside own cities that still have moves left and stand where the enemy
 // could destroy them together (the player's gang-up warning) step back to its refuge tile, or fortify when that
 // alone keeps them alive.
-export const AI_FOCUS = { maxKills: 3, maxEvades: 3, evadeTries: 4 };
+// AI mop-up (difficulty `mopUp`): after its planned strikes the AI asks the player's "sure kills left" check
+// (killsLeft) from its own side and carries out up to `maxMopUps` of them – a unit that hasn't struck yet destroys a
+// visible enemy and survives the blow back, from where it stands or after a move. Garrisons and wounded units only
+// strike from where they stand.
+export const AI_FOCUS = { maxKills: 3, maxEvades: 3, evadeTries: 4, maxMopUps: 4 };
 // AI escorts (difficulty `escort`): before its units act, the AI pairs each of its catapults and archers that
 // stands outside its own cities with a visible enemy within `danger` tiles with its nearest fit melee unit (not a
 // scout, a garrison or a wounded unit) within `reach` tiles – catapults first, at most `max` pairs a turn. The

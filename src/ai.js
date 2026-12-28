@@ -6,7 +6,7 @@ import {
   threatTiles, cityAt, upgradeOptions, upgradeUnit, ruinBelieved, canPillage, pillage, isPillaged, repair, pillageTurnsLeft, territoryOwner,
   swapPartners, swapUnits, canBuildRoad, buildRoad, roadLinks, canFell, fellForest, canPlant, plantForest, canFarm, buildFarm, farmCities, growthRate, citySize, tradeTargets, cutsAt, cityUnrest,
   focusOf, setFocus, citySieged, gateSpots, encirclers, cityEncircled, isPassable, canLevy, levy, marchReach, forceMarch, canWithdraw, pursuitTile, perkOptions, learnPerk, frostBound, campSaves, bountyFor, restHp, wallsStand, canStockade, buildStockade, canBeacon, lightBeacon, beaconReveals,
-  canAim, takeAim, tangledIn, focusTarget, carryOutStrikes, gangUpRisk, moveExposure, wallRepairCost, repairWalls, escortSpot, screenable,
+  canAim, takeAim, killsLeft, tangledIn, focusTarget, carryOutStrikes, gangUpRisk, moveExposure, wallRepairCost, repairWalls, escortSpot, screenable,
 } from './game.js';
 export { gateSpots }; // the siege planner shares it with the player's view
 import { UNIT_TYPES, TERRAIN, ROADWORK, TIMBER, PLANTING, FARMS, GROWTH, FOCUS, LEVY, FORCED_MARCH, PURSUIT, PERKS, SEASONS, SIEGE, BREACH, STOCKADE, BEACON, TERRITORY, OVERWATCH, AI_FOCUS, AI_ESCORT } from './rules.js';
@@ -70,6 +70,8 @@ export function runAITurn(state) {
     }
   }
   strikeLinedUp(state, lined);
+  if (state.winner !== null) return;
+  mopUp(state, me, garrisons); // sure kills nobody took on the way
   if (state.winner !== null) return;
   // hit and run: skirmishers that struck this turn pull back out of reach
   for (const u of state.units.filter((x) => x.owner === me && x.raided)) withdraw(state, u, danger.get());
@@ -180,6 +182,29 @@ export function focusFire(state, me, know = aiKnowledge(state, me), garrisons = 
     tried.add(f.target.id);
     const res = carryOutStrikes(state, f.target.id, me, visible, exclude);
     if (res && res.destroyed) kills++;
+  }
+  return kills;
+}
+
+// Mop-up: the player's "sure kills left" check (killsLeft) from the AI's side, after its units acted. Up to
+// AI_FOCUS.maxMopUps times the first sure kill left is carried out – the unit moves to the tile first if needed
+// (garrisons and wounded units never move for it) and strikes only if the blow back still can't destroy it there
+// (an aimed shot on the way may have changed that). Asked again after every strike, since each changes the board.
+// Returns the number of enemy units destroyed.
+export function mopUp(state, me, garrisons = new Map()) {
+  if (!difficultyOf(state, me).mopUp || state.winner !== null || state.current !== me) return 0;
+  const tried = new Set();
+  let kills = 0;
+  for (let i = 0; i < AI_FOCUS.maxMopUps && state.winner === null; i++) {
+    const k = killsLeft(state, me).find((x) => !tried.has(x.unitId)
+      && !(x.moved && (garrisons.has(x.unitId) || isWounded(getUnit(state, x.unitId)))));
+    if (!k) break;
+    tried.add(k.unitId);
+    if (k.moved && !moveUnit(state, k.unitId, k.q, k.r)) continue;
+    const u = getUnit(state, k.unitId);
+    const foe = getUnit(state, k.targetId);
+    if (!u || !foe || !attackTargets(state, u).includes(foe) || previewAttack(state, u, foe).dies) continue;
+    if (attack(state, u.id, foe.id) && !getUnit(state, foe.id)) kills++;
   }
   return kills;
 }

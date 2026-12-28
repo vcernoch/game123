@@ -2,6 +2,17 @@
 
 Newest entry on top. Format: date – what was done – test status – questions for Vladimír.
 
+## 2026-12-28 – AI mop-up (v0.124.0)
+- **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.124.0) is ahead of `main` (v0.37.0) – please merge it.
+- Starting state green (252 logic tests + smoke).
+- Phase 44 was done, so I opened phase 45 (own improvement). The new 🗡 check showed that the AI itself leaves sure kills on the table: in 20 AI-vs-AI games (Medium, Normal) 50 of 1170 AI turns ended with a kill that a unit could still have made safely, almost all after a move (units that walked to their goal first, or never got a strike chance in the per-unit loop).
+- `DIFFICULTY.*.mopUp` (Easy off, Normal/Hard on) and `AI_FOCUS.maxMopUps` (4) in `rules.js`. `mopUp(state, me, garrisons)` in `ai.js`: right after the lined-up melee strikes, asks `killsLeft` for the AI, takes the first entry (a garrison or a wounded unit only when it needn't move), moves if needed, re-checks that the target is still in reach and the blow back can't kill (an aimed shot on the way may change that), strikes; asked again after every strike. Hit and run, pursuit and gang-up evasion run after it, so they also apply to mop-up strikers.
+- Result (same 20 games): turns with a kill left 50 → 23 (the rest are garrison/wounded moves the AI deliberately doesn't make); max AI turn 161 → 191 ms. Balance against a non-mopping opponent (40 games): wins 19 → 18, cities held 118 → 118 – neutral; the AI is mainly less forgiving of a unit left with a few HP.
+- Help text: the 🗡 paragraph says the AI on Normal and Hard takes such kills too. No UI or state structure change.
+- Test adjusted (not weakened): "sure kills left in real AI-vs-AI games" plays player 0 as a Normal AI to get forecasts to check; with its own mop-up nothing would be left to check, so that test turns `mopUp` off for Normal while it runs (and back on in `finally`).
+- Tests: +2 logic (a kill after a move from the planned tile, nothing left and no change afterwards, garrison and wounded don't move but strike from where they stand, a healthy enemy is no kill, two kills in one call, Easy / Hard / the other side's turn, a real AI turn; three real AI-vs-AI games: no kill from where a unit stands is ever left and at most 5 % of AI turns leave one).
+- Status: `npm run check` green (254 logic tests + smoke).
+
 ## 2026-12-27 – Sure kills left (v0.123.0)
 - **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.123.0) is ahead of `main` (v0.37.0) – please merge it.
 - Starting state green (250 logic tests + smoke).
