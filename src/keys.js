@@ -8,6 +8,8 @@ const ARROWS = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDow
 // keys: what is shown in the overlay; match(key, shift) decides whether a keydown belongs to the entry.
 export const SHORTCUTS = [
   { keys: 'Tab', text: 'select the next unit that can still act', action: () => ({ type: 'nextUnit' }), match: (k) => k === 'Tab' },
+  { keys: '] / [', text: 'select the next / previous city of yours (capital first) – then the number keys recruit there and C, G, L work on it',
+    action: (k) => ({ type: 'nextCity', dir: k === '[' ? -1 : 1 }), match: (k) => k === ']' || k === '[' },
   { keys: 'Enter / E', text: 'end the turn (press twice if units can still act)', action: () => ({ type: 'endTurn', force: false }),
     match: (k, shift) => (k === 'Enter' || k === 'e' || k === 'E') && !shift },
   { keys: 'Shift + Enter', text: 'end the turn right away', action: () => ({ type: 'endTurn', force: true }),

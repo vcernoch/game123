@@ -18,6 +18,7 @@ import {
   dailyWeek, dailyWeekTip, dailyStreak, dailyStreakText, shareText,
   challengeOf, challengeCode, parseChallenge, challengeLink, challengeText, parseRival, rivalText, rivalOutcome, rivalLine,
   enemyIntel, intelText, intelSummary, intelRowText, rangeAt, hilltopAt, renameHero, heroNameProblem, turnWrapUp, wrapUpParts, openGateText, killLeftText,
+  cycleCity,
 } from './game.js';
 import { createAnimator } from './anim.js';
 import { decideTap, cursorStep, cursorStart } from './input.js';
@@ -1975,7 +1976,21 @@ function showUnits(ids) {
 // selected one and brings it into view.
 function showCities(ids) {
   if (busy() || !ids.length) return;
-  const city = state.cities.find((c) => c.id === ids[(ids.indexOf(selectedCityId) + 1) % ids.length]);
+  focusCity(state.cities.find((c) => c.id === ids[(ids.indexOf(selectedCityId) + 1) % ids.length]));
+}
+
+// ] / [: selects the next / previous own city (capital first); a shown keyboard cursor moves onto it.
+function selectNextCity(dir) {
+  if (busy()) return;
+  const id = cycleCity(state, 0, selectedCityId, dir);
+  if (id === null) return;
+  const city = state.cities.find((c) => c.id === id);
+  focusCity(city);
+  if (cursor) { cursor = { q: city.q, r: city.r }; showCursor(); }
+}
+
+// Selects a city on its own (no unit), so its panel and recruit keys apply, and brings it into view.
+function focusCity(city) {
   pending = null;
   rallyPick = null;
   swapPick = null; patrolPick = null; followPick = null;
@@ -2634,6 +2649,7 @@ window.addEventListener('keydown', (ev) => {
   else if (act.type === 'cursorTap') cursorTap();
   else if (act.type === 'endTurn') doEndTurn(act.force);
   else if (act.type === 'nextUnit') selectNextUnit();
+  else if (act.type === 'nextCity') selectNextCity(act.dir);
   else if (act.type === 'undo') undoMove();
   else if (act.type === 'restart') restartTurn();
   else if (act.type === 'fortify') fortifySelected();

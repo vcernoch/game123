@@ -2,6 +2,15 @@
 
 Newest entry on top. Format: date – what was done – test status – questions for Vladimír.
 
+## 2026-12-29 – City keys (v0.128.0)
+- **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.128.0) is ahead of `main` (v0.37.0) – please merge it.
+- Starting state green (258 logic tests + smoke).
+- Phase 47 (playing by keyboard), second own improvement. Tab reaches every unit, but a city could only be selected by clicking it, from the cities panel or with the ⚑ / 🚪 buttons – so recruiting or building from the keyboard still needed the mouse. All 26 letters already have a job, so the brackets take it.
+- `game.js`: `cycleCity(state, player, fromId, dir)` – pure; own cities in the cities panel order (capital first, then by id), the next or previous one wrapping around; with no own city selected (nothing, or an enemy city) `]` starts at the first, `[` at the last; null without cities.
+- `keys.js`: `]` / `[` → `{ type: 'nextCity', dir }` (listed in the `?` overlay). `main.js`: `selectNextCity(dir)` selects the city alone (no unit, so the number keys recruit there) via the new `focusCity`, which `showCities` (⚑ / 🚪 buttons) now shares; a shown keyboard cursor moves onto the city. Help text mentions the keys. No state structure change.
+- Tests: +1 logic (key table, capital-first order, full walk forward and back, wrap, an enemy city counts as nothing selected, the other side, a single city, no city, purity). Smoke test (wide page): with a second city `]` selects the capital alone and the info panel shows it, `]` the other city, `[` back; with the cursor shown `[` moves it onto the city (`artifacts/screenshot-citykeys.png`).
+- Status: `npm run check` green (259 logic tests + smoke).
+
 ## 2026-12-28 – Keyboard map cursor (v0.127.0)
 - **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.127.0) is ahead of `main` (v0.37.0) – please merge it.
 - Starting state green (257 logic tests + smoke).

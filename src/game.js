@@ -5043,6 +5043,19 @@ export function killLeftText(state, kills, unitId) {
   return `${WRAP_UP.killIcon} Sure kill: it can destroy the ${what} (${t.hp} HP) ${where}${back}.`;
 }
 
+// Keyboard city cycling (] / [): the id of the own city after (dir > 0) or before (dir < 0) `fromId` in the
+// cities panel order – capitals first, then by id – wrapping around. When `fromId` is no own city (nothing
+// selected, an enemy city), ] starts at the first and [ at the last. null when the player holds no city.
+export function cycleCity(state, player, fromId, dir = 1) {
+  const own = state.cities.filter((c) => c.owner === player)
+    .sort((a, b) => (!!b.capital - !!a.capital) || a.id - b.id);
+  if (!own.length) return null;
+  const step = dir < 0 ? -1 : 1;
+  const at = own.findIndex((c) => c.id === fromId);
+  const i = at < 0 ? (step > 0 ? 0 : own.length - 1) : (at + step + own.length) % own.length;
+  return own[i].id;
+}
+
 // Spare gold: the own cities that could still recruit a unit this turn – the city tile is free, there is no
 // waiting recruit order (that one is bought at the start of the next turn anyway) and the gold pays for at least
 // the cheapest unit there. Cities an enemy could walk into (`open`) first, then capitals, then the lowest id:

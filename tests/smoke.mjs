@@ -175,6 +175,29 @@ try {
     if (tabbed.u && (!tabbed.c || tabbed.c.q !== tabbed.u.q || tabbed.c.r !== tabbed.u.r)) throw new Error(`Tab left the cursor behind: ${JSON.stringify(tabbed)}`);
     await wide.keyboard.press('Escape');
     if (await wide.evaluate(() => window.__game.cursor())) throw new Error('Esc did not hide the keyboard cursor');
+    // ] / [ step through own cities (capital first); a shown cursor follows
+    const towns = await wide.evaluate(() => {
+      const st = window.__game.getState();
+      const extra = st.cities.find((c) => c.owner === null);
+      extra.owner = 0;
+      window.__game.refresh();
+      return { cap: st.cities.find((c) => c.owner === 0 && c.capital).id, extra: { id: extra.id, q: extra.q, r: extra.r } };
+    });
+    await wide.keyboard.press(']');
+    let pickedCity = await wide.evaluate(() => ({ c: window.__game.selectedCityId(), u: window.__game.selectedId() }));
+    if (pickedCity.c !== towns.cap || pickedCity.u !== null) throw new Error(`] didn't select the capital alone: ${JSON.stringify(pickedCity)}`);
+    const capName = await wide.evaluate((id) => window.__game.getState().cities.find((c) => c.id === id).name, towns.cap);
+    if (!(await wide.evaluate(() => document.getElementById('info').textContent)).includes(capName)) throw new Error('the info panel doesn\'t show the city after ]');
+    await wide.keyboard.press(']');
+    if (await wide.evaluate(() => window.__game.selectedCityId()) !== towns.extra.id) throw new Error('the second ] didn\'t select the next city');
+    await wide.keyboard.press('[');
+    if (await wide.evaluate(() => window.__game.selectedCityId()) !== towns.cap) throw new Error('[ didn\'t go back to the capital');
+    await wide.keyboard.press('ArrowLeft'); // shows the cursor on the selected city
+    await wide.keyboard.press('[');
+    const curCity = await wide.evaluate(() => window.__game.cursor());
+    if (!curCity || curCity.q !== towns.extra.q || curCity.r !== towns.extra.r) throw new Error(`the cursor didn't follow [: ${JSON.stringify(curCity)}`);
+    await wide.screenshot({ path: 'artifacts/screenshot-citykeys.png' });
+    await wide.keyboard.press('Escape');
     await wide.close();
   }
 

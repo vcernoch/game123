@@ -1622,6 +1622,46 @@ test('keyboard shortcuts: one table for keys and the overlay', () => {
   }
 });
 
+import { cycleCity } from '../src/game.js';
+test('city cycling: ] and [ step through own cities, capital first, wrapping around', () => {
+  assert.deepEqual(keyAction(']'), { type: 'nextCity', dir: 1 });
+  assert.deepEqual(keyAction('['), { type: 'nextCity', dir: -1 });
+  for (const k of [']', '[']) assert.equal(SHORTCUTS.filter((sc) => sc.match(k, false)).length, 1, k);
+
+  const s = createGame({ seed: 3, fog: true });
+  const cap = s.cities.find((c) => c.owner === 0 && c.capital);
+  const others = s.cities.filter((c) => c.owner === null).slice(0, 3);
+  // three more cities for player 0, given high and low ids so the capital-first order is visible
+  for (const c of others) c.owner = 0;
+  const order = [cap.id, ...others.map((c) => c.id).sort((a, b) => a - b)];
+  const snapshot = JSON.stringify(s);
+  // nothing selected: ] starts at the capital, [ at the last city
+  assert.equal(cycleCity(s, 0, null, 1), order[0]);
+  assert.equal(cycleCity(s, 0, null, -1), order[order.length - 1]);
+  // a walk forward visits every own city once and comes back; backward is the reverse
+  let id = null;
+  const fwd = [];
+  for (let i = 0; i < order.length; i++) { id = cycleCity(s, 0, id, 1); fwd.push(id); }
+  assert.deepEqual(fwd, order);
+  assert.equal(cycleCity(s, 0, id, 1), order[0]);
+  assert.equal(cycleCity(s, 0, order[0], -1), order[order.length - 1]);
+  assert.equal(cycleCity(s, 0, order[2], -1), order[1]);
+  // an enemy city selected counts as nothing selected
+  const enemy = s.cities.find((c) => c.owner === 1);
+  assert.equal(cycleCity(s, 0, enemy.id, 1), order[0]);
+  // the other side gets its own cities only
+  const theirs = cycleCity(s, 1, null, 1);
+  assert.equal(s.cities.find((c) => c.id === theirs).owner, 1);
+  // a single city: both keys stay on it; no city: null
+  const lone = createGame({ seed: 3 });
+  const only = lone.cities.find((c) => c.owner === 0);
+  assert.equal(cycleCity(lone, 0, only.id, 1), only.id);
+  assert.equal(cycleCity(lone, 0, only.id, -1), only.id);
+  for (const c of lone.cities) if (c.owner === 0) c.owner = null;
+  assert.equal(cycleCity(lone, 0, null, 1), null);
+  assert.equal(JSON.stringify(s), snapshot, 'cycling changes nothing');
+});
+
 test('keyboard cursor: arrow keys step over the board, Space taps the cursor tile', () => {
   // the shortcut table
   assert.deepEqual(keyAction('ArrowLeft'), { type: 'cursor', dir: 'left' });

@@ -265,6 +265,7 @@ Check off `[x]` when done. Add new ideas to the end of the relevant phase or to 
 
 ## Phase 47 – playing by keyboard (own improvements)
 - [x] Keyboard map cursor: the arrow keys move a gold dashed cursor over the board one tile at a time along the rows you see (it starts on the selected unit or city, or your capital, stays put at the edge); the tile shows its tooltip, path and attack estimate like a mouse hover, and Space acts on it like a click (select, move, attack, march), Tab brings it to the next unit; the mouse or Esc takes over again; a focused button or field keeps its own arrows and Space
+- [x] City keys (] / [): `]` selects the next own city and `[` the previous one (capital first, then by id, wrapping around; with no own city selected `]` starts at the capital, `[` at the last), on its own without a unit, so the number keys recruit there and C, G, L work on it; the city comes into view and a shown map cursor moves onto it (own improvement)
 
 ## Ideas (unordered)
 - AI last look / doomed strikes – measured, not shipped (see LOG 2026-12-28, v0.126.0)
