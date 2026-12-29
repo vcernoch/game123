@@ -197,6 +197,24 @@ try {
     const curCity = await wide.evaluate(() => window.__game.cursor());
     if (!curCity || curCity.q !== towns.extra.q || curCity.r !== towns.extra.r) throw new Error(`the cursor didn't follow [: ${JSON.stringify(curCity)}`);
     await wide.screenshot({ path: 'artifacts/screenshot-citykeys.png' });
+    // / selects the nearest visible enemy unit (the cursor follows), \ steps back
+    const foe = await wide.evaluate(() => {
+      const st = window.__game.getState();
+      const mine = st.units.find((u) => u.owner === 0);
+      const e = st.units.find((u) => u.owner === 1);
+      const busy = (q, r) => st.units.some((u) => u.q === q && u.r === r) || st.cities.some((c) => c.q === q && c.r === r);
+      const dirs = [[1, 0], [1, -1], [0, -1], [-1, 0], [-1, 1], [0, 1]];
+      const spot = dirs.map(([dq, dr]) => ({ q: mine.q + dq, r: mine.r + dr }))
+        .find((t) => st.tiles[`${t.q},${t.r}`] && !['water', 'mountains'].includes(st.tiles[`${t.q},${t.r}`].terrain) && !busy(t.q, t.r));
+      Object.assign(e, spot);
+      window.__game.refresh();
+      return { id: e.id, q: e.q, r: e.r };
+    });
+    await wide.keyboard.press('/');
+    const foeSel = await wide.evaluate(() => ({ u: window.__game.selectedId(), c: window.__game.cursor() }));
+    if (foeSel.u !== foe.id) throw new Error(`/ didn't select the nearest enemy: ${JSON.stringify({ foe, foeSel })}`);
+    if (!foeSel.c || foeSel.c.q !== foe.q || foeSel.c.r !== foe.r) throw new Error(`the cursor didn't follow /: ${JSON.stringify(foeSel)}`);
+    await wide.screenshot({ path: 'artifacts/screenshot-enemykeys.png' });
     await wide.keyboard.press('Escape');
     await wide.close();
   }

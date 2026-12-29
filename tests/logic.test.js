@@ -1613,7 +1613,7 @@ test('keyboard shortcuts: one table for keys and the overlay', () => {
   });
   assert.equal(keyAction(String(types.length + 1)), null);
   assert.equal(keyAction('q').type, 'strikePlan');
-  assert.equal(keyAction('/'), null); // ';' (once the sample of an unused key) now starts a patrol, and every letter has a job
+  assert.equal(keyAction('`'), null); // ';' and later '/' (once samples of an unused key) now have jobs, and so does every letter
   assert.deepEqual(keyAction(';'), { type: 'patrol' });
   // every entry has overlay text, and no key is claimed by two entries
   for (const sc of SHORTCUTS) assert.ok(sc.keys && sc.text);
@@ -1660,6 +1660,50 @@ test('city cycling: ] and [ step through own cities, capital first, wrapping aro
   for (const c of lone.cities) if (c.owner === 0) c.owner = null;
   assert.equal(cycleCity(lone, 0, null, 1), null);
   assert.equal(JSON.stringify(s), snapshot, 'cycling changes nothing');
+});
+
+import { cycleEnemy, visibleEnemies } from '../src/game.js';
+test('enemy cycling: / and \\ step through visible enemy units, nearest to the own army first', () => {
+  assert.deepEqual(keyAction('/'), { type: 'nextEnemy', dir: 1 });
+  assert.deepEqual(keyAction('\\'), { type: 'nextEnemy', dir: -1 });
+  for (const k of ['/', '\\']) assert.equal(SHORTCUTS.filter((sc) => sc.match(k, false)).length, 1, k);
+
+  const s = createGame({ seed: 3, fog: true });
+  const mine = s.units.find((u) => u.owner === 0);
+  for (const u of s.units.filter((x) => x !== mine && x.owner === 0)) s.units.splice(s.units.indexOf(u), 1);
+  // free tiles at distance 1, 2 (twice) and 9 from the own unit; enemies on them get ids out of distance order
+  const free = (d) => Object.values(s.tiles).filter((t) => distance(t, mine) === d && t.terrain !== 'water' && t.terrain !== 'mountains'
+    && !s.units.some((u) => u.q === t.q && u.r === t.r) && !s.cities.some((c) => c.q === t.q && c.r === t.r));
+  const enemy = s.units.find((u) => u.owner === 1);
+  s.units = s.units.filter((x) => x.owner !== 1); // only the placed enemies below
+  const [t1] = free(1); const [t2a, t2b] = free(2); const [far] = free(9);
+  const put = (t, id) => { const e = { ...enemy, id, q: t.q, r: t.r }; s.units.push(e); return e; };
+  const eFar = put(far, 900); const e2b = put(t2b, 801); const e1 = put(t1, 950); const e2a = put(t2a, 800);
+  const seen = visibleTiles(s, 0);
+  assert.ok(!seen.has(`${far.q},${far.r}`), 'the far enemy is in the fog');
+  const order = [e1.id, e2a.id, e2b.id];
+  assert.deepEqual(visibleEnemies(s, 0).map((e) => e.id), order, 'nearest first, ties by id, nothing in the fog');
+  const snapshot = JSON.stringify(s);
+  // nothing (or an own unit) selected: / starts at the nearest, \\ at the farthest
+  assert.equal(cycleEnemy(s, 0, null, 1), order[0]);
+  assert.equal(cycleEnemy(s, 0, mine.id, 1), order[0]);
+  assert.equal(cycleEnemy(s, 0, null, -1), order[2]);
+  // a full walk forward visits each once and wraps; backward is the reverse
+  let id = null; const fwd = [];
+  for (let i = 0; i < order.length; i++) { id = cycleEnemy(s, 0, id, 1); fwd.push(id); }
+  assert.deepEqual(fwd, order);
+  assert.equal(cycleEnemy(s, 0, id, 1), order[0]);
+  assert.equal(cycleEnemy(s, 0, order[0], -1), order[2]);
+  assert.equal(cycleEnemy(s, 0, order[2], -1), order[1]);
+  // a unit gone into the fog counts as nothing selected
+  assert.equal(cycleEnemy(s, 0, eFar.id, 1), order[0]);
+  // the other side sees player 0's unit
+  assert.equal(cycleEnemy(s, 1, null, 1), mine.id);
+  // nobody in sight: null
+  assert.equal(JSON.stringify(s), snapshot, 'cycling changes nothing');
+  const empty = createGame({ seed: 3, fog: true });
+  empty.units = empty.units.filter((x) => x.owner !== 1);
+  assert.equal(cycleEnemy(empty, 0, null, 1), null);
 });
 
 test('keyboard cursor: arrow keys step over the board, Space taps the cursor tile', () => {

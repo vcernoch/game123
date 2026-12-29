@@ -18,7 +18,7 @@ import {
   dailyWeek, dailyWeekTip, dailyStreak, dailyStreakText, shareText,
   challengeOf, challengeCode, parseChallenge, challengeLink, challengeText, parseRival, rivalText, rivalOutcome, rivalLine,
   enemyIntel, intelText, intelSummary, intelRowText, rangeAt, hilltopAt, renameHero, heroNameProblem, turnWrapUp, wrapUpParts, openGateText, killLeftText,
-  cycleCity,
+  cycleCity, cycleEnemy,
 } from './game.js';
 import { createAnimator } from './anim.js';
 import { decideTap, cursorStep, cursorStart } from './input.js';
@@ -1989,6 +1989,25 @@ function selectNextCity(dir) {
   if (cursor) { cursor = { q: city.q, r: city.r }; showCursor(); }
 }
 
+// / and \ select the next / previous visible enemy unit (nearest to the own army first): its panel shows its
+// reach and the strike plan against it, so Q works without the mouse; a shown keyboard cursor moves onto it.
+function selectNextEnemy(dir) {
+  if (busy() || state.winner !== null) return;
+  const cur = selectedUnit();
+  const id = cycleEnemy(state, 0, cur && cur.owner !== 0 ? cur.id : null, dir);
+  if (id === null) return;
+  const e = state.units.find((u) => u.id === id);
+  pending = null;
+  rallyPick = null;
+  swapPick = null; patrolPick = null; followPick = null;
+  selectedId = e.id;
+  selectedCityId = null;
+  sound.play('click');
+  if (cursor) { cursor = { q: e.q, r: e.r }; showCursor(); }
+  else draw();
+  bringIntoView(e.q, e.r);
+}
+
 // Selects a city on its own (no unit), so its panel and recruit keys apply, and brings it into view.
 function focusCity(city) {
   pending = null;
@@ -2650,6 +2669,7 @@ window.addEventListener('keydown', (ev) => {
   else if (act.type === 'endTurn') doEndTurn(act.force);
   else if (act.type === 'nextUnit') selectNextUnit();
   else if (act.type === 'nextCity') selectNextCity(act.dir);
+  else if (act.type === 'nextEnemy') selectNextEnemy(act.dir);
   else if (act.type === 'undo') undoMove();
   else if (act.type === 'restart') restartTurn();
   else if (act.type === 'fortify') fortifySelected();

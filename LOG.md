@@ -2,6 +2,15 @@
 
 Newest entry on top. Format: date – what was done – test status – questions for Vladimír.
 
+## 2026-12-29 – Enemy keys (v0.129.0)
+- **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.129.0) is ahead of `main` (v0.37.0) – please merge it.
+- Starting state green (259 logic tests + smoke).
+- Phase 47 (playing by keyboard), third own improvement. Tab reaches own units and `]` / `[` own cities, but an enemy unit could only be selected with the mouse (or by walking the cursor onto it) – and Q, the strike plan, works on a selected enemy. Now the keyboard reaches the enemy too.
+- `game.js`: `visibleEnemies(state, player)` – enemy units on tiles the player sees, nearest to any own unit first (to the own capital when the army is gone), then by id; `cycleEnemy(state, player, fromId, dir)` – the next / previous one, wrapping around; anything else selected starts at the first (or last); null with nobody in sight. Pure.
+- `keys.js`: `/` / `\` → `{ type: 'nextEnemy', dir }` (in the `?` overlay). `main.js`: `selectNextEnemy(dir)` selects the enemy alone, brings it into view, a shown cursor moves onto it. Help text mentions the keys. No state structure change.
+- Tests: +1 logic (key table, nearest-first order with an id tie, a unit in the fog left out, full walk forward and back, wrap, an own unit or a fogged enemy counts as nothing selected, the other side, nobody in sight, purity). The shortcut-table test used `/` as its sample of an unused key – it now uses `` ` `` (the key got a job, the check is the same). Smoke test (wide page): an enemy placed next to an own unit, `/` selects it and the cursor follows (`artifacts/screenshot-enemykeys.png`).
+- Status: `npm run check` green (260 logic tests + smoke).
+
 ## 2026-12-29 – City keys (v0.128.0)
 - **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.128.0) is ahead of `main` (v0.37.0) – please merge it.
 - Starting state green (258 logic tests + smoke).

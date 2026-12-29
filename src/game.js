@@ -5056,6 +5056,31 @@ export function cycleCity(state, player, fromId, dir = 1) {
   return own[i].id;
 }
 
+// Enemy cycling (/ forward, \ back): the enemy units the player sees right now, nearest to
+// any own unit first (to the own capital when the army is gone), then by id – so a walk starts with the closest
+// danger. Returns the id after (or before) `fromId`, wrapping around; anything not in the list starts at the
+// first (or the last). Null when no enemy is in sight. Pure.
+export function visibleEnemies(state, player) {
+  const seen = visibleTiles(state, player);
+  const own = state.units.filter((u) => u.owner === player);
+  const anchors = own.length ? own : state.cities.filter((c) => c.owner === player && c.capital);
+  const near = (e) => (anchors.length ? Math.min(...anchors.map((a) => distance(a, e))) : 0);
+  return state.units
+    .filter((e) => e.owner !== player && seen.has(key(e.q, e.r)))
+    .map((e) => ({ e, d: near(e) }))
+    .sort((a, b) => a.d - b.d || a.e.id - b.e.id)
+    .map(({ e }) => e);
+}
+
+export function cycleEnemy(state, player, fromId, dir = 1) {
+  const list = visibleEnemies(state, player);
+  if (!list.length) return null;
+  const step = dir < 0 ? -1 : 1;
+  const at = list.findIndex((e) => e.id === fromId);
+  const i = at < 0 ? (step > 0 ? 0 : list.length - 1) : (at + step + list.length) % list.length;
+  return list[i].id;
+}
+
 // Spare gold: the own cities that could still recruit a unit this turn – the city tile is free, there is no
 // waiting recruit order (that one is bought at the start of the next turn anyway) and the gold pays for at least
 // the cheapest unit there. Cities an enemy could walk into (`open`) first, then capitals, then the lowest id:
