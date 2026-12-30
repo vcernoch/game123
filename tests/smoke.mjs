@@ -216,6 +216,14 @@ try {
     if (!foeSel.c || foeSel.c.q !== foe.q || foeSel.c.r !== foe.r) throw new Error(`the cursor didn't follow /: ${JSON.stringify(foeSel)}`);
     await wide.screenshot({ path: 'artifacts/screenshot-enemykeys.png' });
     await wide.keyboard.press('Escape');
+    // Shift + Tab goes back to the unit Tab came from
+    await wide.keyboard.press('Tab');
+    const tabA = await wide.evaluate(() => window.__game.selectedId());
+    await wide.keyboard.press('Tab');
+    await wide.keyboard.press('Shift+Tab');
+    const tabBack = await wide.evaluate(() => window.__game.selectedId());
+    if (tabA === null || tabBack !== tabA) throw new Error(`Shift + Tab didn't go back to the previous unit: ${JSON.stringify({ tabA, tabBack })}`);
+    await wide.keyboard.press('Escape');
     await wide.close();
   }
 

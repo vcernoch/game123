@@ -2,6 +2,15 @@
 
 Newest entry on top. Format: date – what was done – test status – questions for Vladimír.
 
+## 2026-12-30 – Previous unit (v0.130.0)
+- **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.130.0) is ahead of `main` (v0.37.0) – please merge it.
+- Starting state green (260 logic tests + smoke).
+- Phase 47 (playing by keyboard), fourth own improvement. `]` / `[` and `/` / `\` go both ways, but Tab only went forward – a unit you skipped meant cycling through the whole army again, and Shift + Tab simply did the same as Tab.
+- `game.js`: `nextActiveUnit(state, player, afterId, dir = 1)` – with `dir` -1 the active unit with the highest id below `afterId`, wrapping to the highest; with nothing selected it starts at the highest. Pure, forward behaviour unchanged.
+- `keys.js`: Tab now matches only without Shift; new entry `Shift + Tab` → `{ type: 'nextUnit', dir: -1 }` (in the `?` overlay). `main.js`: `selectNextUnit(dir)` – the "Next unit" button's click event still counts as forward; a shown cursor follows as before. Help text and button title mention it. No state structure change.
+- Tests: +1 logic (key table, backward order and wrap, forward-then-back, a finished unit counts by its id, ids in between, single unit, nobody, purity). Smoke test (wide page): Tab, Tab, Shift + Tab returns to the first unit.
+- Status: `npm run check` green (261 logic tests + smoke).
+
 ## 2026-12-29 – Enemy keys (v0.129.0)
 - **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.129.0) is ahead of `main` (v0.37.0) – please merge it.
 - Starting state green (259 logic tests + smoke).

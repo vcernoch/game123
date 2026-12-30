@@ -7,7 +7,9 @@ const ARROWS = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDow
 
 // keys: what is shown in the overlay; match(key, shift) decides whether a keydown belongs to the entry.
 export const SHORTCUTS = [
-  { keys: 'Tab', text: 'select the next unit that can still act', action: () => ({ type: 'nextUnit' }), match: (k) => k === 'Tab' },
+  { keys: 'Tab', text: 'select the next unit that can still act', action: () => ({ type: 'nextUnit' }), match: (k, shift) => k === 'Tab' && !shift },
+  { keys: 'Shift + Tab', text: 'select the previous unit that can still act (back to one you skipped)', action: () => ({ type: 'nextUnit', dir: -1 }),
+    match: (k, shift) => k === 'Tab' && shift },
   { keys: '] / [', text: 'select the next / previous city of yours (capital first) – then the number keys recruit there and C, G, L work on it',
     action: (k) => ({ type: 'nextCity', dir: k === '[' ? -1 : 1 }), match: (k) => k === ']' || k === '[' },
   { keys: '/ / \\', text: 'select the next / previous enemy unit in sight (nearest to your army first) – its panel shows what it can do, Q plans a strike on it',

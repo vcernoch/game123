@@ -215,6 +215,42 @@ test('Tab cycles through units that can still act', () => {
   assert.equal(nextActiveUnit(s, 0), null);
 });
 
+test('Shift + Tab cycles backwards through units that can still act', () => {
+  assert.deepEqual(keyAction('Tab', true), { type: 'nextUnit', dir: -1 });
+  assert.deepEqual(keyAction('Tab', false), { type: 'nextUnit' });
+  for (const shift of [false, true]) assert.equal(SHORTCUTS.filter((sc) => sc.match('Tab', shift)).length, 1, `Tab${shift ? '+shift' : ''}`);
+  const s = createGame({ seed: 5 });
+  const base = s.units.find((u) => u.owner === 0);
+  // three own units with ids 10, 20, 30 on the same tile is fine for cycling (only ids and moves matter)
+  s.units = s.units.filter((u) => u.owner !== 0);
+  const [a, b, c] = [10, 20, 30].map((id) => { const u = { ...base, id }; s.units.push(u); return u; });
+  const snapshot = JSON.stringify(s);
+  // nothing selected: backwards starts at the highest id
+  assert.equal(nextActiveUnit(s, 0, null, -1).id, c.id);
+  // a full walk backwards is the reverse of forwards and wraps
+  const back = []; let id = null;
+  for (let i = 0; i < 3; i++) { id = nextActiveUnit(s, 0, id, -1).id; back.push(id); }
+  assert.deepEqual(back, [30, 20, 10]);
+  assert.equal(nextActiveUnit(s, 0, a.id, -1).id, c.id);
+  // forward then back returns to the start
+  assert.equal(nextActiveUnit(s, 0, nextActiveUnit(s, 0, a.id).id, -1).id, a.id);
+  // a unit that can no longer act still counts by its id: back from it is the one before
+  b.movesLeft = 0; b.hasAttacked = true;
+  assert.equal(nextActiveUnit(s, 0, b.id, -1).id, a.id);
+  assert.equal(nextActiveUnit(s, 0, c.id, -1).id, a.id, 'skips the unit that is done');
+  // an id between or beyond the units works too
+  assert.equal(nextActiveUnit(s, 0, 25, -1).id, a.id);
+  assert.equal(nextActiveUnit(s, 0, 5, -1).id, c.id);
+  // a single active unit: always itself
+  a.movesLeft = 0; a.hasAttacked = true;
+  assert.equal(nextActiveUnit(s, 0, c.id, -1).id, c.id);
+  // nobody can act: null
+  c.movesLeft = 0; c.hasAttacked = true;
+  assert.equal(nextActiveUnit(s, 0, null, -1), null);
+  a.movesLeft = b.movesLeft = c.movesLeft = base.movesLeft; a.hasAttacked = b.hasAttacked = c.hasAttacked = base.hasAttacked;
+  assert.equal(JSON.stringify(s), snapshot, 'cycling changes nothing');
+});
+
 test('city info matches income and defense', () => {
   const s = createGame({ seed: 9 });
   const sum = s.cities.filter((c) => c.owner === 0).reduce((a, c) => a + cityInfo(s, c).income, 0);

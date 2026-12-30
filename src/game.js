@@ -2857,11 +2857,17 @@ export function activeUnits(state, player) {
   return state.units.filter((u) => u.owner === player && canAct(u)).sort((a, b) => a.id - b.id);
 }
 
-// The next own unit that can still move or attack (for the Tab key).
-// Cycles by id after unit afterId; returns null if there is none.
-export function nextActiveUnit(state, player, afterId = null) {
+// The next own unit that can still move or attack (Tab), or with dir -1 the previous one (Shift + Tab).
+// Cycles by id after (before) unit afterId, wrapping around; with afterId null Tab starts at the lowest id
+// and Shift + Tab at the highest. afterId need not be an active unit (a unit that just finished counts by
+// its id, so Shift + Tab goes to the one before it). Returns null if no unit can act.
+export function nextActiveUnit(state, player, afterId = null, dir = 1) {
   const mine = activeUnits(state, player);
   if (!mine.length) return null;
+  if (dir < 0) {
+    const before = mine.filter((u) => afterId === null || u.id < afterId);
+    return before.length ? before[before.length - 1] : mine[mine.length - 1];
+  }
   return mine.find((u) => afterId === null || u.id > afterId) || mine[0];
 }
 

@@ -2667,7 +2667,7 @@ window.addEventListener('keydown', (ev) => {
   if (act.type === 'cursor') moveCursor(act.dir);
   else if (act.type === 'cursorTap') cursorTap();
   else if (act.type === 'endTurn') doEndTurn(act.force);
-  else if (act.type === 'nextUnit') selectNextUnit();
+  else if (act.type === 'nextUnit') selectNextUnit(act.dir);
   else if (act.type === 'nextCity') selectNextCity(act.dir);
   else if (act.type === 'nextEnemy') selectNextEnemy(act.dir);
   else if (act.type === 'undo') undoMove();
@@ -2811,14 +2811,15 @@ function recruitOrderSelected(type) {
   draw();
 }
 
-// Selects the next unit that can still act (Tab / button).
-function selectNextUnit() {
+// Selects the next unit that can still act (Tab / button), or the previous one with dir -1 (Shift + Tab).
+// The button passes a click event, which counts as forward.
+function selectNextUnit(dir = 1) {
   if (busy() || state.winner !== null) return;
   pending = null;
   rallyPick = null;
   swapPick = null; patrolPick = null; followPick = null;
   const cur = selectedUnit();
-  const next = nextActiveUnit(state, 0, cur && cur.owner === 0 ? cur.id : null);
+  const next = nextActiveUnit(state, 0, cur && cur.owner === 0 ? cur.id : null, dir === -1 ? -1 : 1);
   selectedId = next ? next.id : null;
   const city = next && cityAt(state, next.q, next.r);
   selectedCityId = city ? city.id : null;
