@@ -1,6 +1,7 @@
 // Keyboard shortcuts: one table drives both the key handling and the `?` overlay, so they can't
 // disagree. Pure module without DOM.
 import { UNIT_TYPES, FORCED_MARCH } from './rules.js';
+import { CURSOR_JUMP } from './input.js';
 
 const RECRUIT_TYPES = Object.keys(UNIT_TYPES);
 const ARROWS = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down' };
@@ -79,7 +80,9 @@ export const SHORTCUTS = [
     action: (k) => ({ type: 'recruit', unitType: RECRUIT_TYPES[Number(k) - 1] }),
     match: (k) => /^[1-9]$/.test(k) && Number(k) <= RECRUIT_TYPES.length },
   { keys: '← ↑ → ↓', text: 'move the map cursor one tile (it starts on the selected unit or city, or your capital); the tile shows its tooltip and path like the mouse would',
-    action: (k) => ({ type: 'cursor', dir: ARROWS[k] }), match: (k) => k in ARROWS },
+    action: (k) => ({ type: 'cursor', dir: ARROWS[k] }), match: (k, shift) => k in ARROWS && !shift },
+  { keys: 'Shift + ← ↑ → ↓', text: `move the map cursor ${CURSOR_JUMP} tiles at once (it stops at the map edge)`,
+    action: (k) => ({ type: 'cursor', dir: ARROWS[k], steps: CURSOR_JUMP }), match: (k, shift) => k in ARROWS && shift },
   { keys: 'Space', text: 'act on the cursor tile like a click: select, move there, attack, march', action: () => ({ type: 'cursorTap' }),
     match: (k) => k === ' ' || k === 'Spacebar' },
   { keys: 'Esc', text: 'cancel the selection, skip an animation, close this help', action: () => ({ type: 'escape' }), match: (k) => k === 'Escape' },

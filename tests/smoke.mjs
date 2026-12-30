@@ -173,6 +173,15 @@ try {
       return { u: u && { q: u.q, r: u.r }, c: window.__game.cursor() };
     });
     if (tabbed.u && (!tabbed.c || tabbed.c.q !== tabbed.u.q || tabbed.c.r !== tabbed.u.r)) throw new Error(`Tab left the cursor behind: ${JSON.stringify(tabbed)}`);
+    // Shift + arrow jumps the cursor several tiles at once (stopping at the map edge)
+    let jumpFrom = await wide.evaluate(() => window.__game.cursor());
+    if (!jumpFrom) { await wide.keyboard.press('ArrowLeft'); jumpFrom = await wide.evaluate(() => window.__game.cursor()); }
+    await wide.keyboard.press('Shift+ArrowRight');
+    const jump = await wide.evaluate(async ({ from }) => {
+      const inp = await import('./src/input.js');
+      return { want: inp.cursorStep(window.__game.getState(), from, 'right', inp.CURSOR_JUMP), got: window.__game.cursor() };
+    }, { from: jumpFrom });
+    if (!jump.got || jump.got.q !== jump.want.q || jump.got.r !== jump.want.r) throw new Error(`Shift + arrow didn't jump the cursor: ${JSON.stringify(jump)}`);
     await wide.keyboard.press('Escape');
     if (await wide.evaluate(() => window.__game.cursor())) throw new Error('Esc did not hide the keyboard cursor');
     // ] / [ step through own cities (capital first); a shown cursor follows

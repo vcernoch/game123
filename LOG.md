@@ -2,6 +2,15 @@
 
 Newest entry on top. Format: date – what was done – test status – questions for Vladimír.
 
+## 2026-12-30 – Cursor jump (v0.131.0)
+- **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.131.0) is ahead of `main` (v0.37.0) – please merge it.
+- Starting state green (261 logic tests + smoke).
+- Phase 47 (playing by keyboard) had no unchecked task left, so I added a fifth own improvement to it. The map cursor moved one tile per press; on a large map getting from your capital to the front took a dozen presses, and Shift + arrow just did the same as the arrow.
+- `input.js`: `CURSOR_JUMP` (3); `cursorStep(state, from, dir, steps = 1)` walks up to `steps` tiles and stops on the last tile at the edge (a single step is unchanged). Pure.
+- `keys.js`: the arrow entry now matches only without Shift; new entry `Shift + ← ↑ → ↓` → `{ type: 'cursor', dir, steps: 3 }` (in the `?` overlay). `main.js`: `moveCursor(dir, steps)`. Help text mentions it. No state structure change.
+- Tests: +1 logic (key table with and without Shift, a jump equals three steps in every direction, there and back, Down keeps the column, stops at the top / right / bottom edge, bad step count, null start, purity). Smoke test (wide page): Shift + → moves the shown cursor three tiles.
+- Status: `npm run check` green (262 logic tests + smoke).
+
 ## 2026-12-30 – Previous unit (v0.130.0)
 - **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.130.0) is ahead of `main` (v0.37.0) – please merge it.
 - Starting state green (260 logic tests + smoke).

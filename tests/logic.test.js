@@ -37,7 +37,7 @@ import {
   pickPerk, learnPerks, fellTimber, plantSaplings, layFarm, farmGoals,
 } from '../src/ai.js';
 import { axialToOffset as cursorOffset } from '../src/hex.js';
-import { decideTap, cursorStep, cursorStart, CURSOR_DIRS } from '../src/input.js';
+import { decideTap, cursorStep, cursorStart, CURSOR_DIRS, CURSOR_JUMP } from '../src/input.js';
 import { setPatrol, patrolProblem, onPatrol } from '../src/game.js';
 import { digInProblem, canDigIn, digIn, setHold, plainMarch } from '../src/game.js';
 import { setFollow, followProblem, followingId, followersOf, escortSpot, followLeader, moveFollowers } from '../src/game.js';
@@ -1825,6 +1825,43 @@ function offsetTile(s, col, row) {
   assert.ok(t, `tile at ${col},${row}`);
   return { q: t.q, r: t.r };
 }
+
+test('Shift + arrow jumps the keyboard cursor several tiles and stops at the map edge', () => {
+  assert.equal(CURSOR_JUMP, 3);
+  assert.deepEqual(keyAction('ArrowLeft', true), { type: 'cursor', dir: 'left', steps: CURSOR_JUMP });
+  assert.deepEqual(keyAction('ArrowDown', true), { type: 'cursor', dir: 'down', steps: CURSOR_JUMP });
+  assert.deepEqual(keyAction('ArrowRight', false), { type: 'cursor', dir: 'right' });
+  for (const k of ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown']) {
+    for (const shift of [false, true]) assert.equal(SHORTCUTS.filter((sc) => sc.match(k, shift)).length, 1, `${k}${shift ? '+shift' : ''}`);
+  }
+  const s = createGame({ seed: 3, fog: true });
+  const snapshot = JSON.stringify(s);
+  const off = (p) => cursorOffset(p.q, p.r);
+  const tiles = Object.values(s.tiles);
+  const rows = Math.max(...tiles.map((t) => off(t).row)) + 1;
+  const cols = Math.max(...tiles.map((t) => off(t).col)) + 1;
+  const start = tiles.find((t) => off(t).col === 4 && off(t).row === 4);
+  // a jump equals that many single steps, in every direction
+  for (const dir of Object.keys(CURSOR_DIRS)) {
+    let p = start;
+    for (let i = 0; i < CURSOR_JUMP; i++) p = cursorStep(s, p, dir);
+    assert.deepEqual(cursorStep(s, start, dir, CURSOR_JUMP), { q: p.q, r: p.r }, dir);
+  }
+  // right 3 then left 3 is back home; down keeps the column
+  assert.deepEqual(cursorStep(s, cursorStep(s, start, 'right', 3), 'left', 3), { q: start.q, r: start.r });
+  const down = cursorStep(s, start, 'down', 3);
+  assert.equal(off(down).col, 4); assert.equal(off(down).row, 7);
+  // near the edge the jump stops on the last tile instead of staying put
+  const nearTop = tiles.find((t) => off(t).col === 2 && off(t).row === 1);
+  assert.equal(off(cursorStep(s, nearTop, 'up', 3)).row, 0);
+  const nearRight = tiles.find((t) => off(t).col === cols - 2 && off(t).row === rows - 1);
+  assert.equal(off(cursorStep(s, nearRight, 'right', 3)).col, cols - 1);
+  assert.equal(off(cursorStep(s, nearRight, 'down', 3)).row, rows - 1);
+  // odd step counts fall back to a single step; a missing start stays missing
+  assert.deepEqual(cursorStep(s, start, 'right', 0), cursorStep(s, start, 'right'));
+  assert.equal(cursorStep(s, null, 'right', 3), null);
+  assert.equal(JSON.stringify(s), snapshot);
+});
 
 test('zone of control: entering a tile next to a visible enemy stops the unit', () => {
   const s = createGame({ seed: 3, fog: false });

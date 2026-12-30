@@ -1759,9 +1759,9 @@ function showCursor() {
   showTooltip({ clientX: p.clientX - 12 - HEX_SIZE * k * 0.5, clientY: p.clientY - 12 + HEX_SIZE * k * 0.9 }, hover);
 }
 
-function moveCursor(dir) {
+function moveCursor(dir, steps = 1) {
   if (busy()) return;
-  cursor = cursor ? cursorStep(state, cursor, dir) : cursorStart(state, { selectedId, selectedCityId, viewer: 0 });
+  cursor = cursor ? cursorStep(state, cursor, dir, steps) : cursorStart(state, { selectedId, selectedCityId, viewer: 0 });
   showCursor();
 }
 
@@ -2664,7 +2664,7 @@ window.addEventListener('keydown', (ev) => {
   // arrows and Space belong to a focused button, field or list when there is one
   if ((act.type === 'cursor' || act.type === 'cursorTap') && ev.target.closest?.('button, input, select, textarea, summary, a, [contenteditable]')) return;
   if (act.type !== 'endTurn' && act.type !== 'escape') ev.preventDefault();
-  if (act.type === 'cursor') moveCursor(act.dir);
+  if (act.type === 'cursor') moveCursor(act.dir, act.steps);
   else if (act.type === 'cursorTap') cursorTap();
   else if (act.type === 'endTurn') doEndTurn(act.force);
   else if (act.type === 'nextUnit') selectNextUnit(act.dir);

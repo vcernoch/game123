@@ -78,15 +78,22 @@ export function decideTap(state, ctx, q, r) {
 // The arrow keys move a cursor over the board one tile at a time; Space then acts on it like a click.
 // Steps go along the offset grid (the rows the player sees), so Up / Down keep to the same column.
 export const CURSOR_DIRS = { left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1] };
+// Shift + arrow jumps this many tiles at once, so crossing a large map takes a few presses.
+export const CURSOR_JUMP = 3;
 
 // The tile one step from `from` in direction dir ('left' | 'right' | 'up' | 'down'); at the map edge
-// the cursor stays where it is.
-export function cursorStep(state, from, dir) {
+// the cursor stays where it is. With steps > 1 it walks that many tiles and stops at the edge.
+export function cursorStep(state, from, dir, steps = 1) {
   const d = CURSOR_DIRS[dir];
   if (!d || !from) return from;
-  const { col, row } = axialToOffset(from.q, from.r);
-  const to = offsetToAxial(col + d[0], row + d[1]);
-  return state.tiles[key(to.q, to.r)] ? to : { q: from.q, r: from.r };
+  let at = { q: from.q, r: from.r };
+  for (let i = 0; i < Math.max(1, Math.floor(steps) || 1); i++) {
+    const { col, row } = axialToOffset(at.q, at.r);
+    const to = offsetToAxial(col + d[0], row + d[1]);
+    if (!state.tiles[key(to.q, to.r)]) break;
+    at = to;
+  }
+  return at;
 }
 
 // Where the cursor appears on the first arrow press: on the selected unit, else on the selected city,
