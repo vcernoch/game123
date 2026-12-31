@@ -182,6 +182,19 @@ try {
       return { want: inp.cursorStep(window.__game.getState(), from, 'right', inp.CURSOR_JUMP), got: window.__game.cursor() };
     }, { from: jumpFrom });
     if (!jump.got || jump.got.q !== jump.want.q || jump.got.r !== jump.want.r) throw new Error(`Shift + arrow didn't jump the cursor: ${JSON.stringify(jump)}`);
+    // Home brings the cursor back to the selected unit, a second Home to the own capital
+    await wide.keyboard.press('Home');
+    const homed = await wide.evaluate(() => {
+      const st = window.__game.getState();
+      const u = st.units.find((x) => x.id === window.__game.selectedId());
+      const cap = st.cities.find((c) => c.owner === 0 && c.capital);
+      return { u: u && { q: u.q, r: u.r }, cap: { q: cap.q, r: cap.r }, c: window.__game.cursor() };
+    });
+    const want1 = homed.u || homed.cap;
+    if (!homed.c || homed.c.q !== want1.q || homed.c.r !== want1.r) throw new Error(`Home didn't bring the cursor to the selection: ${JSON.stringify(homed)}`);
+    await wide.keyboard.press('Home');
+    const homed2 = await wide.evaluate(() => window.__game.cursor());
+    if (!homed2 || homed2.q !== homed.cap.q || homed2.r !== homed.cap.r) throw new Error(`a second Home didn't go to the capital: ${JSON.stringify(homed2)}`);
     await wide.keyboard.press('Escape');
     if (await wide.evaluate(() => window.__game.cursor())) throw new Error('Esc did not hide the keyboard cursor');
     // ] / [ step through own cities (capital first); a shown cursor follows

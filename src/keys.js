@@ -83,6 +83,8 @@ export const SHORTCUTS = [
     action: (k) => ({ type: 'cursor', dir: ARROWS[k] }), match: (k, shift) => k in ARROWS && !shift },
   { keys: 'Shift + ← ↑ → ↓', text: `move the map cursor ${CURSOR_JUMP} tiles at once (it stops at the map edge)`,
     action: (k) => ({ type: 'cursor', dir: ARROWS[k], steps: CURSOR_JUMP }), match: (k, shift) => k in ARROWS && shift },
+  { keys: 'Home', text: 'bring the map cursor back to the selected unit or city – press again to go to your capital',
+    action: () => ({ type: 'cursorHome' }), match: (k) => k === 'Home' },
   { keys: 'Space', text: 'act on the cursor tile like a click: select, move there, attack, march', action: () => ({ type: 'cursorTap' }),
     match: (k) => k === ' ' || k === 'Spacebar' },
   { keys: 'Esc', text: 'cancel the selection, skip an animation, close this help', action: () => ({ type: 'escape' }), match: (k) => k === 'Escape' },

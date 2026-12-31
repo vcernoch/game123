@@ -96,6 +96,15 @@ export function cursorStep(state, from, dir, steps = 1) {
   return at;
 }
 
+// Home: where the cursor goes back to. To the selection (unit, else city) – or, when it is already
+// there or nothing is selected, to the viewer's capital (as cursorStart without a selection), so a
+// second press goes home. Pure.
+export function cursorHome(state, cursor, { selectedId = null, selectedCityId = null, viewer = 0 } = {}) {
+  const sel = cursorStart(state, { selectedId, selectedCityId, viewer });
+  const there = cursor && cursor.q === sel.q && cursor.r === sel.r;
+  return there ? cursorStart(state, { viewer }) : sel;
+}
+
 // Where the cursor appears on the first arrow press: on the selected unit, else on the selected city,
 // else on the viewer's capital (or any city of theirs, or a unit of theirs), else in the middle of the map.
 export function cursorStart(state, { selectedId = null, selectedCityId = null, viewer = 0 } = {}) {

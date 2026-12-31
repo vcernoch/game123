@@ -37,7 +37,7 @@ import {
   pickPerk, learnPerks, fellTimber, plantSaplings, layFarm, farmGoals,
 } from '../src/ai.js';
 import { axialToOffset as cursorOffset } from '../src/hex.js';
-import { decideTap, cursorStep, cursorStart, CURSOR_DIRS, CURSOR_JUMP } from '../src/input.js';
+import { decideTap, cursorStep, cursorStart, cursorHome, CURSOR_DIRS, CURSOR_JUMP } from '../src/input.js';
 import { setPatrol, patrolProblem, onPatrol } from '../src/game.js';
 import { digInProblem, canDigIn, digIn, setHold, plainMarch } from '../src/game.js';
 import { setFollow, followProblem, followingId, followersOf, escortSpot, followLeader, moveFollowers } from '../src/game.js';
@@ -13928,4 +13928,39 @@ test('board scale: a board shown larger than its natural size gets a finer backi
   assert.equal(boardScale(9000, 900), BOARD_MAX_SCALE); // capped – a huge screen doesn't make a huge canvas
   // not laid out yet (hidden, 0 px) or nonsense: natural resolution
   for (const [d, n] of [[0, 900], [800, 0], [NaN, 900], [undefined, 900]]) assert.equal(boardScale(d, n), 1);
+});
+
+test('Home brings the keyboard cursor back to the selection, a second Home to the capital', () => {
+  assert.deepEqual(keyAction('Home'), { type: 'cursorHome' });
+  assert.deepEqual(keyAction('Home', true), { type: 'cursorHome' });
+  assert.ok(SHORTCUTS.some((x) => x.keys === 'Home'));
+  const s = createGame({ seed: 5, fog: false });
+  const snapshot = JSON.stringify(s);
+  const me = s.units.find((u) => u.owner === 0);
+  const foe = s.units.find((u) => u.owner === 1);
+  const cap = { q: s.cities.find((c) => c.owner === 0 && c.capital).q, r: s.cities.find((c) => c.owner === 0 && c.capital).r };
+  const town = s.cities.find((c) => c.owner === null);
+  const away = Object.values(s.tiles).map((t) => ({ q: t.q, r: t.r }))
+    .find((t) => (t.q !== me.q || t.r !== me.r) && (t.q !== cap.q || t.r !== cap.r) && (t.q !== town.q || t.r !== town.r));
+  // away from the selection: back to the selected unit, then home to the capital, then the unit again
+  const sel = { selectedId: me.id };
+  const a = cursorHome(s, away, sel);
+  assert.deepEqual(a, { q: me.q, r: me.r });
+  const b = cursorHome(s, a, sel);
+  assert.deepEqual(b, cap);
+  assert.deepEqual(cursorHome(s, b, sel), { q: me.q, r: me.r });
+  // a selected city (no unit), a selected enemy unit
+  assert.deepEqual(cursorHome(s, away, { selectedCityId: town.id }), { q: town.q, r: town.r });
+  assert.deepEqual(cursorHome(s, { q: town.q, r: town.r }, { selectedCityId: town.id }), cap);
+  assert.deepEqual(cursorHome(s, away, { selectedId: foe.id }), { q: foe.q, r: foe.r });
+  // nothing selected or a unit that is gone: the capital, and it stays there
+  assert.deepEqual(cursorHome(s, away, {}), cap);
+  assert.deepEqual(cursorHome(s, cap, {}), cap);
+  assert.deepEqual(cursorHome(s, away, { selectedId: 99999 }), cap);
+  // a hidden cursor (null) acts like one that is away
+  assert.deepEqual(cursorHome(s, null, sel), { q: me.q, r: me.r });
+  // the other side goes to its own capital
+  const enemyCap = s.cities.find((c) => c.owner === 1 && c.capital);
+  assert.deepEqual(cursorHome(s, { q: foe.q, r: foe.r }, { selectedId: foe.id, viewer: 1 }), { q: enemyCap.q, r: enemyCap.r });
+  assert.equal(JSON.stringify(s), snapshot);
 });

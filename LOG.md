@@ -2,6 +2,15 @@
 
 Newest entry on top. Format: date – what was done – test status – questions for Vladimír.
 
+## 2026-12-31 – Cursor home (v0.132.0)
+- **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.132.0) is ahead of `main` (v0.37.0) – please merge it.
+- Starting state green (262 logic tests + smoke).
+- Phase 47 (playing by keyboard), sixth own improvement. After scouting the board with the cursor, getting it back to the selected unit meant walking back tile by tile (or Tab, which moves on to the *next* unit).
+- `input.js`: `cursorHome(state, cursor, { selectedId, selectedCityId, viewer })` – the selection's tile (unit, else city, as `cursorStart`); when the cursor is already there or nothing is selected, the viewer's capital. Pure.
+- `keys.js`: `Home` → `{ type: 'cursorHome' }` (in the `?` overlay). `main.js`: `cursorToHome()` shows the cursor there (also when it was hidden); a focused button or field keeps its Home key. Help text mentions it. No state structure change.
+- Tests: +1 logic (key table, back to the unit, then the capital, then the unit again; a selected city, an enemy unit, nothing selected, a gone unit, a hidden cursor, the other side, purity). Smoke test (wide page): after the Shift + arrow jump Home returns the cursor to the selected unit and a second Home to the capital.
+- Status: `npm run check` green (263 logic tests + smoke).
+
 ## 2026-12-30 – Cursor jump (v0.131.0)
 - **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.131.0) is ahead of `main` (v0.37.0) – please merge it.
 - Starting state green (261 logic tests + smoke).

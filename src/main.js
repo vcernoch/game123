@@ -21,7 +21,7 @@ import {
   cycleCity, cycleEnemy,
 } from './game.js';
 import { createAnimator } from './anim.js';
-import { decideTap, cursorStep, cursorStart } from './input.js';
+import { decideTap, cursorStep, cursorStart, cursorHome } from './input.js';
 import { createSound, soundFor } from './sound.js';
 import { chartSvg, summaryRows, hallOfFameHtml, timelineHtml } from './stats.js';
 import { GAME_VERSION, GAME_DATE } from './version.js';
@@ -1765,6 +1765,13 @@ function moveCursor(dir, steps = 1) {
   showCursor();
 }
 
+// Home: the cursor goes back to the selection, a second press to the own capital.
+function cursorToHome() {
+  if (busy()) return;
+  cursor = cursorHome(state, cursor, { selectedId, selectedCityId, viewer: 0 });
+  showCursor();
+}
+
 function cursorTap() {
   if (busy()) { anim.skip(); return; }
   if (state.winner !== null) return;
@@ -2662,10 +2669,11 @@ window.addEventListener('keydown', (ev) => {
     return;
   }
   // arrows and Space belong to a focused button, field or list when there is one
-  if ((act.type === 'cursor' || act.type === 'cursorTap') && ev.target.closest?.('button, input, select, textarea, summary, a, [contenteditable]')) return;
+  if ((act.type === 'cursor' || act.type === 'cursorTap' || act.type === 'cursorHome') && ev.target.closest?.('button, input, select, textarea, summary, a, [contenteditable]')) return;
   if (act.type !== 'endTurn' && act.type !== 'escape') ev.preventDefault();
   if (act.type === 'cursor') moveCursor(act.dir, act.steps);
   else if (act.type === 'cursorTap') cursorTap();
+  else if (act.type === 'cursorHome') cursorToHome();
   else if (act.type === 'endTurn') doEndTurn(act.force);
   else if (act.type === 'nextUnit') selectNextUnit(act.dir);
   else if (act.type === 'nextCity') selectNextCity(act.dir);

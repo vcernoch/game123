@@ -269,6 +269,7 @@ Check off `[x]` when done. Add new ideas to the end of the relevant phase or to 
 - [x] Enemy keys (/ / \): `/` selects the next enemy unit in sight and `\` the previous one (nearest to your army first, then by id, wrapping around; units in the fog are skipped), so its panel – reach, threats, the strike plan – shows and Q carries out the plan without the mouse; the unit comes into view and a shown map cursor moves onto it (own improvement)
 - [x] Previous unit (Shift + Tab): steps back through the units that can still act (highest id first with nothing selected, wrapping around), so a unit Tab went past is one key away; a unit that just finished counts by its id, so Shift + Tab lands on the one before it; a shown map cursor follows (own improvement)
 - [x] Cursor jump (Shift + arrow): the map cursor moves 3 tiles at once in that direction and stops on the last tile at the map edge, so crossing a large map takes a few presses instead of a dozen (own improvement)
+- [x] Cursor home (Home): brings the map cursor back to the selected unit (or city, or enemy) after wandering off, and a second press takes it to your capital, so you never walk it back tile by tile (own improvement)
 
 ## Ideas (unordered)
 - AI last look / doomed strikes – measured, not shipped (see LOG 2026-12-28, v0.126.0)
