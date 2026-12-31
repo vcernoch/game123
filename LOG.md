@@ -2,6 +2,17 @@
 
 Newest entry on top. Format: date – what was done – test status – questions for Vladimír.
 
+## 2026-12-31 – Skip this turn (v0.133.0)
+- **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.133.0) is ahead of `main` (v0.37.0) – please merge it.
+- Starting state green (263 logic tests + smoke).
+- Phase 47 (playing by keyboard) had no unchecked task left, so I added a seventh own improvement. A unit you want to leave idle this turn (but not put on watch for many turns) kept coming back on every Tab and made the end-turn button ask twice; the only ways out were sentry (stays asleep until an enemy shows up) or fortify (ends its turn).
+- `game.js`: `canSkip`, `skipUnit` (toggle, returns 'skipped' / 'unskipped' / null) – `unit.skip = true`; `activeUnits` (Tab, Shift + Tab, end-turn reminder) leaves it out, `unitStatus` gives the new army status `skipped` (between "on watch" and "done"), `unitSummary.skipped`. `closeTurn` clears it for the player ending the turn; `moveUnit`, the replayed move event and `cancelOrder` clear it too. `stateProblem` accepts only `true` on units of the side whose turn it is.
+- `keys.js`: `Backspace` → `{ type: 'skip' }` (in the `?` overlay). `main.js`: "💤 Skip this turn" panel button, a "💤 Skipped this turn" line with "✖ Don't skip", tooltip tag; after skipping the next unit is selected; moves that can still be undone keep the choice (like a rename). Help text updated.
+- State structure: `state.version` 53 (optional `unit.skip`), trivial migration. `package-lock.json` version brought in line (it was left at 0.129.0).
+- Test adjusted (not weakened): the army overview test compares the exact status counts and now includes `skipped: 0`.
+- Tests: +1 logic (skip and Tab / Shift + Tab around it, army order and counts, summary, no events, save, toggle back, cleared at turn end and by a move or cancel, not for spent / foreign / fortified / watching units or after the game, bad values, migration, key). Smoke test (wide page): Tab, the panel has the Skip button, Backspace skips the unit and Tab moves on.
+- Status: `npm run check` green (264 logic tests + smoke).
+
 ## 2026-12-31 – Cursor home (v0.132.0)
 - **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.132.0) is ahead of `main` (v0.37.0) – please merge it.
 - Starting state green (262 logic tests + smoke).

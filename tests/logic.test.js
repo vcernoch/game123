@@ -17,7 +17,7 @@ import {
   armyOverview, unitStatus, unitWhere, ARMY_STATUS, ruinBelieved, ruinKind, exploreRuin,
   exploreTarget, canExplore, setExplore, followExplore, canPillage, pillageKind, pillage, isPillaged, pillageTurnsLeft, cityAt, canRepair, repair,
   rallyPath, rallyTarget, canRally, setRally, clearRally, canSwap, swapPartners, swapUnits,
-  canBuildRoad, buildRoad, roadLinks, canFell, fellForest, canPlant, plantForest, saplingRoundsLeft, canFarm, buildFarm, cityFarms, workingFarms, growthRate, farmCities, canSentry, sentry, checkSentries, SENTRY_TEXT, volleyTarget, cityVolleys, animSpeedOf, nextAnimSpeed,
+  canBuildRoad, buildRoad, roadLinks, canFell, fellForest, canPlant, plantForest, saplingRoundsLeft, canFarm, buildFarm, cityFarms, workingFarms, growthRate, farmCities, canSentry, sentry, checkSentries, canSkip, skipUnit, SENTRY_TEXT, volleyTarget, cityVolleys, animSpeedOf, nextAnimSpeed,
   unitTitle, heroName, hallOfFame, inspiredBy, inspireBonus, inspiredUnits, timelineFor, leadChanges, whose, adviseTurn, suggestRecruit,
   citySize, growthLeft, citySieged, growthText, growCities, tradeRoute, tradeText, cutRoutes, routesCutBy,
   cityUnrest, unrestCalm, unrestTurnsLeft, unrestText, calmCities, focusOf, cityFocus, setFocus, focusText,
@@ -2780,7 +2780,7 @@ test('army overview lists own units by status with a fog-safe location', async (
   assert.equal(unitStatus(s, d), 'ready');
   ov = armyOverview(s, 0);
   assert.deepEqual(ov.rows.map((r) => r.id), [d.id, c.id, a.id, b.id], 'ready → marching → fortified → done');
-  assert.deepEqual(ov.counts, { ready: 1, marching: 1, fortified: 1, patrol: 0, follow: 0, sentry: 0, done: 1 });
+  assert.deepEqual(ov.counts, { ready: 1, marching: 1, fortified: 1, patrol: 0, follow: 0, sentry: 0, skipped: 0, done: 1 });
   // the ready list agrees with Tab
   assert.deepEqual(ov.rows.filter((r) => r.status === 'ready').map((r) => r.id), activeUnits(s, 0).map((u) => u.id));
   const row = ov.rows.find((r) => r.id === c.id);
@@ -13963,4 +13963,75 @@ test('Home brings the keyboard cursor back to the selection, a second Home to th
   const enemyCap = s.cities.find((c) => c.owner === 1 && c.capital);
   assert.deepEqual(cursorHome(s, { q: foe.q, r: foe.r }, { selectedId: foe.id, viewer: 1 }), { q: enemyCap.q, r: enemyCap.r });
   assert.equal(JSON.stringify(s), snapshot);
+});
+
+test('skip: a skipped unit is left alone for the rest of the turn and is back next turn', () => {
+  const { s, me, foe } = farDuel(6);
+  const other = Object.values(s.tiles).find((t) => isPassable(s, t.q, t.r) && t.terrain !== 'water' && !unitAt(s, t.q, t.r)
+    && !s.cities.some((c) => c.q === t.q && c.r === t.r) && distance(t, foe) > 3);
+  const mate = { id: 950, type: 'archer', owner: 0, q: other.q, r: other.r, hp: UNIT_TYPES.archer.hp, movesLeft: 2, hasAttacked: false, xp: 0 };
+  s.units.push(mate);
+  assert.deepEqual(activeUnits(s, 0).map((u) => u.id), [me.id, mate.id]);
+  assert.ok(canSkip(s, me));
+  assert.equal(skipUnit(s, me.id), 'skipped');
+  assert.equal(me.movesLeft, 2, 'skipping costs no moves');
+  assert.ok(!canSkip(s, me), 'not twice');
+  assert.deepEqual(activeUnits(s, 0).map((u) => u.id), [mate.id], 'Tab and the end-turn reminder pass it by');
+  assert.equal(nextActiveUnit(s, 0, null).id, mate.id);
+  assert.equal(nextActiveUnit(s, 0, mate.id).id, mate.id, 'Tab wraps past it');
+  assert.equal(nextActiveUnit(s, 0, mate.id, -1).id, mate.id, 'Shift + Tab too');
+  assert.equal(unitStatus(s, me), 'skipped');
+  const ov = armyOverview(s, 0);
+  assert.equal(ov.counts.skipped, 1);
+  assert.equal(ov.counts.ready, 1);
+  assert.deepEqual(ov.rows.map((r) => r.status), ['ready', 'skipped'], 'skipped units come after the ready ones');
+  assert.equal(unitSummary(s, me).skipped, true);
+  assert.equal(unitSummary(s, mate).skipped, false);
+  assert.deepEqual(drainEvents(s), [], 'nothing to animate');
+  assert.equal(stateProblem(JSON.parse(JSON.stringify(s))), null, 'a skip survives a save');
+  // pressing again takes the skip back
+  assert.equal(skipUnit(s, me.id), 'unskipped');
+  assert.deepEqual(activeUnits(s, 0).map((u) => u.id), [me.id, mate.id]);
+  // the end of the turn clears it: next turn the unit is back by itself
+  skipUnit(s, me.id);
+  endTurn(s);
+  assert.ok(!me.skip, 'cleared when its owner ends the turn');
+  assert.equal(stateProblem(JSON.parse(JSON.stringify(s))), null);
+  endTurn(s);
+  assert.deepEqual(activeUnits(s, 0).map((u) => u.id), [me.id, mate.id]);
+  // moving it, or a cancelled order, takes the skip back; a skipped unit can still move
+  skipUnit(s, me.id);
+  const [k] = reachable(s, me).keys();
+  const [q, r] = k.split(',').map(Number);
+  assert.ok(moveUnit(s, me.id, q, r));
+  assert.ok(!me.skip, 'a move clears it');
+  if (me.movesLeft > 0) { skipUnit(s, me.id); cancelOrder(s, me.id); assert.ok(!me.skip, 'cancel clears it'); }
+  // who can't be skipped: a unit that can't act, a foreign unit, the other side's turn, after the game
+  const spent = duel(6);
+  spent.me.movesLeft = 0; spent.me.hasAttacked = true;
+  assert.ok(!canSkip(spent.s, spent.me));
+  assert.equal(skipUnit(spent.s, spent.me.id), null);
+  assert.equal(unitStatus(spent.s, spent.me), 'done');
+  assert.equal(skipUnit(spent.s, spent.foe.id), null, 'not a foreign unit on my turn');
+  const fort = farDuel(6);
+  fortify(fort.s, fort.me.id);
+  assert.ok(!canSkip(fort.s, fort.me), 'a fortified unit is left alone already');
+  const sen = farDuel(6);
+  sentry(sen.s, sen.me.id);
+  assert.ok(!canSkip(sen.s, sen.me), 'so is one on watch');
+  const over = farDuel(6);
+  over.s.winner = 0;
+  assert.equal(skipUnit(over.s, over.me.id), null);
+  // saves: a bad skip is refused, an older game migrates without skips
+  const bad = JSON.parse(JSON.stringify(farDuel(6).s));
+  bad.units[0].skip = 'yes';
+  assert.match(stateProblem(bad), /bad skip/);
+  const other2 = JSON.parse(JSON.stringify(farDuel(6).s));
+  other2.units.find((u) => u.owner === 1).skip = true;
+  assert.match(stateProblem(other2), /bad skip/, 'only the side whose turn it is can have skipped units');
+  const old = JSON.parse(JSON.stringify(farDuel(6).s));
+  old.version = 52;
+  assert.equal(migrateState(old).version, STATE_VERSION);
+  // keyboard
+  assert.equal(keyAction('Backspace').type, 'skip');
 });

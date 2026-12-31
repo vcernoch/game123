@@ -137,7 +137,7 @@ function countStat(state, name, player) {
   state.stats[name][player]++;
 }
 
-export const STATE_VERSION = 52;
+export const STATE_VERSION = 53;
 
 // Converts a saved state of an older version to the current one; returns null for an unknown format.
 export function migrateState(s) {
@@ -360,6 +360,10 @@ export function migrateState(s) {
   if (s.version === 51) {
     // vengeance marks arrived in version 52: no unit of an older game is hunted
     s.version = 52;
+  }
+  if (s.version === 52) {
+    // skipping a unit for the turn arrived in version 53: no unit of an older game is skipped
+    s.version = 53;
   }
   return s.version === STATE_VERSION ? s : null;
 }
@@ -1074,7 +1078,7 @@ export function applyEvent(state, ev) {
   if (ev.type === 'move') {
     const u = getUnit(state, ev.unitId);
     const end = ev.path[ev.path.length - 1];
-    if (u) { u.q = end.q; u.r = end.r; delete u.fortified; delete u.sentry; delete u.pursuit; }
+    if (u) { u.q = end.q; u.r = end.r; delete u.fortified; delete u.sentry; delete u.pursuit; delete u.skip; }
   } else if (ev.type === 'attack') {
     const a = getUnit(state, ev.attackerId);
     const d = getUnit(state, ev.defenderId);
@@ -2442,7 +2446,7 @@ export function setHold(state, unitId, on) {
 
 export function cancelOrder(state, unitId) {
   const unit = getUnit(state, unitId);
-  if (unit) { delete unit.goto; delete unit.explore; delete unit.sentry; }
+  if (unit) { delete unit.goto; delete unit.explore; delete unit.sentry; delete unit.skip; }
 }
 
 // Visible enemy units within `radius` of the unit (used to interrupt move orders).
@@ -2853,7 +2857,7 @@ export function followExplore(state, unit) {
 // Own units that can still move or attack, sorted by id. Fortified units and units on watch are left
 // alone (like sleeping units); they can still be selected by clicking. Used by Tab and by the end-turn reminder.
 export function activeUnits(state, player) {
-  const canAct = (u) => !u.fortified && !u.sentry && !onPatrol(u) && followingId(u) === null && (u.movesLeft > 0 || attackTargets(state, u).length > 0);
+  const canAct = (u) => !u.fortified && !u.sentry && !u.skip && !onPatrol(u) && followingId(u) === null && (u.movesLeft > 0 || attackTargets(state, u).length > 0);
   return state.units.filter((u) => u.owner === player && canAct(u)).sort((a, b) => a.id - b.id);
 }
 
@@ -2880,7 +2884,8 @@ export const ARMY_STATUS = {
   patrol:    { order: 3, label: 'on patrol' },
   follow:    { order: 4, label: 'following' },
   sentry:    { order: 5, label: 'on watch' },
-  done:      { order: 6, label: 'done' },
+  skipped:   { order: 6, label: 'skipped' },
+  done:      { order: 7, label: 'done' },
 };
 
 // What a unit is doing this turn: ready (can still move or attack), marching (has a move order and no
@@ -2890,7 +2895,7 @@ export function unitStatus(state, unit) {
   if (unit.sentry) return 'sentry';
   if (onPatrol(unit)) return 'patrol';
   if (followingId(unit) !== null) return 'follow';
-  if (unit.movesLeft > 0 || attackTargets(state, unit).length > 0) return 'ready'; // same rule as activeUnits / Tab
+  if (unit.movesLeft > 0 || attackTargets(state, unit).length > 0) return unit.skip ? 'skipped' : 'ready'; // same rule as activeUnits / Tab
   return unit.goto || unit.explore ? 'marching' : 'done';
 }
 
@@ -2952,6 +2957,28 @@ export function isUndoableMove(before, after, events, viewer) {
     if ((u && u.owner !== viewer) || (c && c.owner !== viewer)) return false;
   }
   return true;
+}
+
+// ---------- skip for this turn ----------
+// unit.skip = true: the player leaves the unit be for the rest of this turn – Tab, Shift + Tab, the end-turn
+// reminder and the army's "ready" count pass it by, unlike sentry it wakes by itself when the turn ends
+// (closeTurn clears it). It keeps its moves and can still be clicked and moved; moving it clears the skip.
+
+// Can the unit be skipped? An own unit of the current player that could still act and isn't left alone already.
+export function canSkip(state, unit) {
+  return !!unit && unit.owner === state.current && state.winner === null && !unit.skip
+    && activeUnits(state, unit.owner).some((u) => u.id === unit.id);
+}
+
+// Skips the unit for this turn, or – when it is skipped already – takes it back (a key toggles).
+// Returns 'skipped' | 'unskipped' | null.
+export function skipUnit(state, unitId) {
+  const unit = getUnit(state, unitId);
+  if (!unit || unit.owner !== state.current || state.winner !== null) return null;
+  if (unit.skip) { delete unit.skip; return 'unskipped'; }
+  if (!canSkip(state, unit)) return null;
+  unit.skip = true;
+  return 'skipped';
 }
 
 // ---------- sentry ----------
@@ -3747,6 +3774,7 @@ export function unitSummary(state, unit) {
     following: followingId(unit),
     exploring: !!unit.explore,
     sentry: unit.sentry || null,
+    skipped: !!unit.skip,
     aiming: !!unit.overwatch,
     perks: perksOf(unit),
     perkChoices: perkChoices(unit),
@@ -4428,6 +4456,7 @@ export function moveUnit(state, unitId, q, r) {
   unit.moved = true;
   delete unit.fortified;
   delete unit.sentry;
+  delete unit.skip; // moving a skipped unit means it is wanted after all
   delete unit.goto; // a manual move cancels a move order (followOrder puts it back)
   delete unit.explore; // … and an explore order (followExplore puts it back)
   delete unit.pursuit; // a pursuit is a single step (or lost once the unit moves otherwise)
@@ -4907,6 +4936,7 @@ function closeTurn(state) {
     delete u.marched; // a forced march lasts only for the turn it was made in
     delete u.raided; // … and so does a hit and run
     delete u.pursuit; // … and a pursuit
+    delete u.skip; // … and skipping it
   }
   expireVengeance(state, state.current);
   if (frozen.length) {
@@ -7597,6 +7627,7 @@ export function stateProblem(s) {
       && (u.goto.heal === undefined || (isInt(u.goto.heal) && u.goto.patrol === undefined && u.goto.follow === undefined))
       && (u.goto.hold === undefined || (u.goto.hold === true && u.goto.patrol === undefined && u.goto.follow === undefined && u.goto.heal === undefined)))) return `unit ${u.id} has a bad move order`;
     if (u.sentry !== undefined && !Object.hasOwn(SENTRY_TEXT, u.sentry)) return `unit ${u.id} has a bad watch order`;
+    if (u.skip !== undefined && !(u.skip === true && u.owner === s.current)) return `unit ${u.id} has a bad skip`;
     if (u.overwatch !== undefined && !(u.overwatch === true && OVERWATCH.types.includes(u.type))) return `unit ${u.id} has a bad aim`;
     if (u.perks !== undefined && !(Array.isArray(u.perks) && u.perks.length < RANKS.length && new Set(u.perks).size === u.perks.length
       && u.perks.every((p) => Object.hasOwn(PERKS.kinds, p)))) return `unit ${u.id} has bad perks`;

@@ -270,6 +270,7 @@ Check off `[x]` when done. Add new ideas to the end of the relevant phase or to 
 - [x] Previous unit (Shift + Tab): steps back through the units that can still act (highest id first with nothing selected, wrapping around), so a unit Tab went past is one key away; a unit that just finished counts by its id, so Shift + Tab lands on the one before it; a shown map cursor follows (own improvement)
 - [x] Cursor jump (Shift + arrow): the map cursor moves 3 tiles at once in that direction and stops on the last tile at the map edge, so crossing a large map takes a few presses instead of a dozen (own improvement)
 - [x] Cursor home (Home): brings the map cursor back to the selected unit (or city, or enemy) after wandering off, and a second press takes it to your capital, so you never walk it back tile by tile (own improvement)
+- [x] Skip this turn (💤 / Backspace): the selected unit is left be for the rest of the turn – Tab, Shift + Tab, the end-turn reminder and the army's "ready" count pass it by – and is back by itself next turn (unlike sentry, which waits for an enemy); a second press or moving it takes the skip back (own improvement)
 
 ## Ideas (unordered)
 - AI last look / doomed strikes – measured, not shipped (see LOG 2026-12-28, v0.126.0)

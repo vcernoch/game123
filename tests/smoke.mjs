@@ -246,6 +246,18 @@ try {
     const tabBack = await wide.evaluate(() => window.__game.selectedId());
     if (tabA === null || tabBack !== tabA) throw new Error(`Shift + Tab didn't go back to the previous unit: ${JSON.stringify({ tabA, tabBack })}`);
     await wide.keyboard.press('Escape');
+    // Backspace skips the selected unit for the turn: Tab moves on and passes it by
+    await wide.keyboard.press('Tab');
+    const skipA = await wide.evaluate(() => window.__game.selectedId());
+    if (!(await wide.$('button[data-skip]'))) throw new Error('the unit panel has no Skip button');
+    await wide.keyboard.press('Backspace');
+    const skipped = await wide.evaluate((id) => {
+      const st = window.__game.getState();
+      return { skip: !!st.units.find((u) => u.id === id)?.skip, sel: window.__game.selectedId(), ready: st.units.filter((u) => u.owner === 0 && !u.skip).length };
+    }, skipA);
+    if (!skipped.skip || (skipped.ready > 0 && skipped.sel === skipA)) throw new Error(`Backspace didn't skip the unit: ${JSON.stringify({ skipA, skipped })}`);
+    await wide.evaluate((id) => { delete window.__game.getState().units.find((u) => u.id === id).skip; window.__game.refresh(); }, skipA);
+    await wide.keyboard.press('Escape');
     await wide.close();
   }
 

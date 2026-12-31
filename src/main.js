@@ -2,7 +2,7 @@
 import {
   createGame, reachable, attackTargets, moveUnit, attack, buyUnit, endTurn, cityView, citySeenText, seenTerritoryOwner,
   unitAt, cityAt, getUnit, incomeOf, previewAttack, combatBreakdown, combatLines, tileAt, pathTo, nextActiveUnit, cityInfo,
-  cloneState, drainEvents, migrateState, logFor, turnReport, trackText, headingText, headingUnitText, reportText, reportIsBad, sightingText, isUndoableMove, canFortify, fortify, canDigIn, digIn, setHold, plainMarch, canForceMarch, forceMarch, marchReach, canSentry, sentry, SENTRY_TEXT, animSpeedOf, nextAnimSpeed, activeUnits, territoryOwner, cityResources, unitSummary, planRoute, setOrder, runOrders, cancelOrder, visibleTiles, exploredTiles, build, unitCost, hasBuilding,
+  cloneState, drainEvents, migrateState, logFor, turnReport, trackText, headingText, headingUnitText, reportText, reportIsBad, sightingText, isUndoableMove, canFortify, fortify, canDigIn, digIn, setHold, plainMarch, canForceMarch, forceMarch, marchReach, canSentry, sentry, SENTRY_TEXT, canSkip, skipUnit, animSpeedOf, nextAnimSpeed, activeUnits, territoryOwner, cityResources, unitSummary, planRoute, setOrder, runOrders, cancelOrder, visibleTiles, exploredTiles, build, unitCost, hasBuilding,
   rankOf, rankMult, serviceText, wantedText, mentorText, epithetOf, epithetText, buildingCost, inspiredUnits, bountyFor, unitMove, factionOf, riverDefense, givesCover, screenable, screenGuard, guardName, flankers, zocTiles, threatTiles, standingOrders, ordersText, enemyReach, reachText, strikePlan, strikeText, carryOutStrikes, carryOutText, exportGame, importGame, saveFileName, slotRecord, readSlot, slotText, slotKey, turnCheckpoint, restartCheck, restartText, turnHistory, historyEntries, rewindCheck, historyText, parseSeed, restartOptions,
   upgradeOptions, upgradeUnit, canDisband, disbandRefund, disbandUnit, chargeReady, movesAfterAttack, pursuesInto,
   updateSightings, lastSeen, lastSeenAt, lastSeenText, ghostRange, ghostRangeText, armyOverview, ARMY_STATUS, ruinBelieved,
@@ -828,6 +828,12 @@ function updateHud() {
     if (u.sentry && u.owner === 0) {
       html += `<p class="sentry">${SENTRY_TEXT[u.sentry]}</p>`;
       if (!busy()) html += '<button data-cancel-order class="secondary wide-btn">✖ Wake up</button>';
+    }
+    if (u.skip && u.owner === 0) {
+      html += '<p class="sentry">💤 Skipped this turn – Tab and the end-turn reminder pass it by; it is back next turn</p>';
+      if (!busy()) html += '<button data-skip class="secondary wide-btn" title="Take the unit back into Tab and the end-turn reminder (Backspace)">✖ Don\'t skip</button>';
+    } else if (u.owner === 0 && !busy() && canSkip(state, u)) {
+      html += '<button data-skip class="secondary wide-btn" title="Leave the unit be for the rest of this turn: Tab and the end-turn reminder pass it by, next turn it is back (Backspace)">💤 Skip this turn</button>';
     }
     if (u.owner === 0 && !busy() && canSentry(state, u)) {
       const heal = u.hp < UNIT_TYPES[u.type].hp;
@@ -1860,7 +1866,7 @@ const headingOf = (id) => headings.find((h) => h.unitId === id) || null;
 
 function unitTipText(u) {
   const s = unitSummary(state, u);
-  const tags = [s.rank !== RANKS[0].name ? s.rank : '', s.fortified ? 'fortified' : '', s.forcedMarch ? 'forced march' : '', s.hitAndRun ? 'hit and run' : '', s.pursuit ? 'can pursue' : '', s.marching ? 'marching' : '', s.patrol && s.owner === 0 ? 'on patrol' : '', s.following !== null && s.owner === 0 ? 'following' : '', s.exploring ? 'exploring' : '', s.sentry && s.owner === 0 ? (s.sentry === 'heal' ? 'resting' : 'on watch') : '', s.aiming ? 'taking aim' : ''].filter(Boolean);
+  const tags = [s.rank !== RANKS[0].name ? s.rank : '', s.fortified ? 'fortified' : '', s.forcedMarch ? 'forced march' : '', s.hitAndRun ? 'hit and run' : '', s.pursuit ? 'can pursue' : '', s.marching ? 'marching' : '', s.patrol && s.owner === 0 ? 'on patrol' : '', s.following !== null && s.owner === 0 ? 'following' : '', s.exploring ? 'exploring' : '', s.sentry && s.owner === 0 ? (s.sentry === 'heal' ? 'resting' : 'on watch') : '', s.skipped && s.owner === 0 ? 'skipped' : '', s.aiming ? 'taking aim' : ''].filter(Boolean);
   if (s.kills) tags.push(`${s.kills} kill${s.kills === 1 ? '' : 's'}`);
   tags.push(...s.perks.map((p) => PERKS.kinds[p].name.toLowerCase()));
   if (s.bounty) tags.push(`bounty ${s.bounty} gold`);
@@ -2633,6 +2639,7 @@ $('info').addEventListener('click', (ev) => {
   if (ev.target.closest('button[data-patrol]')) { startPatrolPick(); return; }
   if (ev.target.closest('button[data-follow]')) { startFollowPick(); return; }
   if (ev.target.closest('button[data-sentry]')) { sentrySelected(); return; }
+  if (ev.target.closest('button[data-skip]')) { skipSelected(); return; }
   if (ev.target.closest('button[data-pillage]')) { pillageSelected(); return; }
   if (ev.target.closest('button[data-repair]')) { repairSelected(); return; }
   if (ev.target.closest('button[data-road]')) { roadSelected(); return; }
@@ -2687,6 +2694,7 @@ window.addEventListener('keydown', (ev) => {
   else if (act.type === 'patrol') startPatrolPick();
   else if (act.type === 'follow') startFollowPick();
   else if (act.type === 'sentry') sentrySelected();
+  else if (act.type === 'skip') skipSelected();
   else if (act.type === 'pillage') pillageSelected();
   else if (act.type === 'repair') repairSelected();
   else if (act.type === 'road') roadSelected();
@@ -2833,6 +2841,24 @@ function selectNextUnit(dir = 1) {
   selectedCityId = city ? city.id : null;
   if (cursor && next) { cursor = { q: next.q, r: next.r }; showCursor(); return; } // the keyboard cursor comes along
   draw();
+}
+
+// Skips the selected unit for this turn (Backspace / button in the panel) and moves on to the next unit
+// that can act; on a skipped unit it takes the skip back and keeps the selection.
+function skipSelected() {
+  if (busy() || state.winner !== null) return;
+  const u = selectedUnit();
+  const done = u && u.owner === 0 ? skipUnit(state, u.id) : null;
+  if (!done) return;
+  // the moves that can still be undone keep the choice, so an undo doesn't quietly take it back
+  for (const snap of undoStack) {
+    const old = getUnit(snap, u.id);
+    if (old) { if (u.skip) old.skip = true; else delete old.skip; }
+  }
+  save();
+  sound.play('click');
+  if (done === 'skipped') selectNextUnit();
+  else draw();
 }
 
 // Fortifies the selected unit (F / button in the panel) and moves on to the next unit that can act.

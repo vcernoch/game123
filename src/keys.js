@@ -24,6 +24,8 @@ export const SHORTCUTS = [
     match: (k) => k === 'm' || k === 'M' },
   { keys: 'W', text: 'sentry: the selected unit keeps watch (a wounded one rests until healed) and Tab skips it until an enemy comes near',
     action: () => ({ type: 'sentry' }), match: (k) => k === 'w' || k === 'W' },
+  { keys: 'Backspace', text: 'skip the selected unit for the rest of this turn: Tab and the end-turn reminder pass it by, next turn it is back (again: take it back)',
+    action: () => ({ type: 'skip' }), match: (k) => k === 'Backspace' },
   { keys: 'Q', text: 'carry out the strike plan against the selected enemy unit: everyone who must move steps in, then they strike in order',
     action: () => ({ type: 'strikePlan' }), match: (k) => k === 'q' || k === 'Q' },
   { keys: 'X', text: 'send the selected unit exploring the fog on its own', action: () => ({ type: 'explore' }), match: (k) => k === 'x' || k === 'X' },
