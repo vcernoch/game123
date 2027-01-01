@@ -13,6 +13,8 @@ export const SHORTCUTS = [
     match: (k, shift) => k === 'Tab' && shift },
   { keys: '] / [', text: 'select the next / previous city of yours (capital first) – then the number keys recruit there and C, G, L work on it',
     action: (k) => ({ type: 'nextCity', dir: k === '[' ? -1 : 1 }), match: (k) => k === ']' || k === '[' },
+  { keys: '} / {', text: 'select the next / previous city of yours that can still recruit this turn (free tile and gold for a unit) – then the number keys recruit there',
+    action: (k) => ({ type: 'nextReadyCity', dir: k === '{' ? -1 : 1 }), match: (k) => k === '}' || k === '{' },
   { keys: '/ / \\', text: 'select the next / previous enemy unit in sight (nearest to your army first) – its panel shows what it can do, Q plans a strike on it',
     action: (k) => ({ type: 'nextEnemy', dir: k === '\\' ? -1 : 1 }), match: (k) => k === '/' || k === '\\' },
   { keys: 'Enter / E', text: 'end the turn (press twice if units can still act)', action: () => ({ type: 'endTurn', force: false }),

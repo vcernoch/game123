@@ -2,6 +2,15 @@
 
 Newest entry on top. Format: date – what was done – test status – questions for Vladimír.
 
+## 2027-01-01 – Recruit-ready cities (v0.134.0)
+- **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.134.0) is ahead of `main` (v0.37.0) – please merge it.
+- Starting state green (264 logic tests + smoke).
+- Phase 47 was done, so I opened phase 48 (recruiting by keyboard, own improvement). `] / [` walk every own city, so with several cities finding one that can actually recruit meant stepping through occupied or broke ones; the ⚑ spare-gold button did it only with the mouse.
+- `game.js`: `readyCities(state, player)` (the spare-gold check: free city tile, no waiting order, gold for the cheapest unit there; capitals first, then by id; empty after the game) and `cycleReadyCity(state, player, fromId, dir, ids)` – `ids` lets `main.js` pass the forecast's order (open gates first), so the keys walk the same list as the button. Pure.
+- `keys.js`: `}` / `{` → `{ type: 'nextReadyCity', dir }` (in the `?` overlay). `main.js`: `selectNextReadyCity` selects the city alone (number keys recruit there), a shown map cursor follows; with no such city a short gold note under End turn (`#key-note`, fades after 3.5 s) says why. Help text updated. No state structure change.
+- Tests: +1 logic (key table, order and wrap-around, occupied city and waiting order drop out, a city outside the list / enemy city starts at the first, the other side's list, gold exactly enough vs one short, a given order, game over, purity). Smoke test (wide page): } picks a recruit-ready city and the cursor follows, a second } moves on, { steps back, with no gold the note shows.
+- Status: `npm run check` green (265 logic tests + smoke).
+
 ## 2026-12-31 – Skip this turn (v0.133.0)
 - **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.133.0) is ahead of `main` (v0.37.0) – please merge it.
 - Starting state green (263 logic tests + smoke).

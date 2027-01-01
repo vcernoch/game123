@@ -5092,6 +5092,24 @@ export function cycleCity(state, player, fromId, dir = 1) {
   return own[i].id;
 }
 
+// Recruit-ready cycling (} / {): the own cities that could still recruit a unit right now – the spare-gold check
+// (free city tile, no waiting recruit order, gold for the cheapest unit there), capitals first, then by id. Empty
+// once the game is over. `ids` lets the caller pass the end-of-turn forecast's order (open gates first), so the
+// keys and the ⚑ button walk the same list. Returns the id after (or before) `fromId`, wrapping around; anything
+// not in the list starts at the first (or the last). null when no city can recruit. Pure.
+export function readyCities(state, player) {
+  if (state.winner !== null) return [];
+  return spareRecruits(state, player).map((s) => s.cityId);
+}
+
+export function cycleReadyCity(state, player, fromId, dir = 1, ids = readyCities(state, player)) {
+  if (!ids.length) return null;
+  const step = dir < 0 ? -1 : 1;
+  const at = ids.indexOf(fromId);
+  const i = at < 0 ? (step > 0 ? 0 : ids.length - 1) : (at + step + ids.length) % ids.length;
+  return ids[i];
+}
+
 // Enemy cycling (/ forward, \ back): the enemy units the player sees right now, nearest to
 // any own unit first (to the own capital when the army is gone), then by id – so a walk starts with the closest
 // danger. Returns the id after (or before) `fromId`, wrapping around; anything not in the list starts at the

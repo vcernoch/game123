@@ -38,6 +38,7 @@ h1 small { font-size: 12px; font-weight: 500; color: var(--muted); letter-spacin
 .wrap-up .wrap-danger:hover, .wrap-up .wrap-danger:focus-visible { color: #ffb3a8; }
 .wrap-up .wrap-spare { font: inherit; padding: 0 2px; background: none; color: #e8c872; border: 0; border-bottom: 1px dashed #e8c872; border-radius: 0; cursor: pointer; }
 .wrap-up .wrap-spare:hover, .wrap-up .wrap-spare:focus-visible { color: #f5dc9a; }
+.key-note { color: #e8c872; }
 button {
   font: inherit;
   padding: 7px 14px;

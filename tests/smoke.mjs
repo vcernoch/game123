@@ -219,6 +219,35 @@ try {
     const curCity = await wide.evaluate(() => window.__game.cursor());
     if (!curCity || curCity.q !== towns.extra.q || curCity.r !== towns.extra.r) throw new Error(`the cursor didn't follow [: ${JSON.stringify(curCity)}`);
     await wide.screenshot({ path: 'artifacts/screenshot-citykeys.png' });
+    // } / { step through own cities that can still recruit (free tile, gold); with none a short note says so
+    let ready = await wide.evaluate(() => {
+      const st = window.__game.getState();
+      const gold = st.gold[0];
+      st.gold[0] = 300;
+      window.__game.refresh();
+      return { gold, ids: st.cities.filter((c) => c.owner === 0 && !c.order && !st.units.some((u) => u.q === c.q && u.r === c.r)).map((c) => c.id) };
+    });
+    const goldBefore = ready.gold;
+    ready = ready.ids;
+    if (!ready.length) throw new Error('smoke setup: no own city can recruit');
+    await wide.keyboard.press('}');
+    const firstReady = await wide.evaluate(() => window.__game.selectedCityId());
+    if (!ready.includes(firstReady)) throw new Error(`} selected a city that can't recruit: ${firstReady} not in ${JSON.stringify(ready)}`);
+    const curReady = await wide.evaluate(() => window.__game.cursor());
+    const readyTile = await wide.evaluate((id) => { const c = window.__game.getState().cities.find((k) => k.id === id); return { q: c.q, r: c.r }; }, firstReady);
+    if (!curReady || curReady.q !== readyTile.q || curReady.r !== readyTile.r) throw new Error('the cursor didn\'t follow }');
+    if (ready.length > 1) {
+      await wide.keyboard.press('}');
+      const second = await wide.evaluate(() => window.__game.selectedCityId());
+      if (!ready.includes(second) || second === firstReady) throw new Error('the second } didn\'t move to another recruit-ready city');
+      await wide.keyboard.press('{');
+      if (await wide.evaluate(() => window.__game.selectedCityId()) !== firstReady) throw new Error('{ didn\'t step back');
+    }
+    await wide.evaluate(() => { window.__game.getState().gold[0] = 0; window.__game.refresh(); });
+    await wide.keyboard.press('}');
+    const note = await wide.evaluate(() => { const el = document.getElementById('key-note'); return el.hidden ? '' : el.textContent; });
+    if (!note.includes('No city of yours can recruit')) throw new Error(`} without gold showed no note: "${note}"`);
+    await wide.evaluate((g) => { window.__game.getState().gold[0] = g; window.__game.refresh(); }, goldBefore);
     // / selects the nearest visible enemy unit (the cursor follows), \ steps back
     const foe = await wide.evaluate(() => {
       const st = window.__game.getState();

@@ -1698,6 +1698,64 @@ test('city cycling: ] and [ step through own cities, capital first, wrapping aro
   assert.equal(JSON.stringify(s), snapshot, 'cycling changes nothing');
 });
 
+import { readyCities, cycleReadyCity } from '../src/game.js';
+test('recruit-ready cycling: } and { step through own cities that can still recruit, capital first', () => {
+  assert.deepEqual(keyAction('}'), { type: 'nextReadyCity', dir: 1 });
+  assert.deepEqual(keyAction('{'), { type: 'nextReadyCity', dir: -1 });
+  for (const k of ['}', '{']) assert.equal(SHORTCUTS.filter((sc) => sc.match(k, true)).length, 1, k);
+
+  const s = createGame({ seed: 3, fog: true });
+  const cap = s.cities.find((c) => c.owner === 0 && c.capital);
+  const others = s.cities.filter((c) => c.owner === null).slice(0, 3);
+  for (const c of others) c.owner = 0;
+  // free every own city tile, give plenty of gold
+  s.units = s.units.filter((u) => !s.cities.some((c) => c.owner === 0 && c.q === u.q && c.r === u.r));
+  s.gold[0] = 500;
+  const order = [cap.id, ...others.map((c) => c.id).sort((a, b) => a - b)];
+  assert.deepEqual(readyCities(s, 0), order);
+  const snapshot = JSON.stringify(s);
+  assert.equal(cycleReadyCity(s, 0, null, 1), order[0]);
+  assert.equal(cycleReadyCity(s, 0, null, -1), order[order.length - 1]);
+  let id = null;
+  const fwd = [];
+  for (let i = 0; i < order.length; i++) { id = cycleReadyCity(s, 0, id, 1); fwd.push(id); }
+  assert.deepEqual(fwd, order);
+  assert.equal(cycleReadyCity(s, 0, id, 1), order[0], 'wraps around');
+  assert.equal(cycleReadyCity(s, 0, order[2], -1), order[1]);
+  assert.equal(JSON.stringify(s), snapshot, 'cycling changes nothing');
+
+  // an occupied city and one with a waiting recruit order drop out; a city not in the list starts at the first
+  const [a, b, c] = others.map((x) => x.id).sort((x, y) => x - y).map((x) => s.cities.find((k) => k.id === x));
+  s.units.push({ ...s.units.find((u) => u.owner === 0), id: 9001, q: a.q, r: a.r });
+  b.order = 'warrior';
+  assert.deepEqual(readyCities(s, 0), [cap.id, c.id]);
+  assert.equal(cycleReadyCity(s, 0, a.id, 1), cap.id, 'a city that cannot recruit counts as nothing selected');
+  assert.equal(cycleReadyCity(s, 0, a.id, -1), c.id);
+  // an enemy city selected counts as nothing selected; the other side has its own list
+  const enemy = s.cities.find((k) => k.owner === 1);
+  assert.equal(cycleReadyCity(s, 0, enemy.id, 1), cap.id);
+  assert.ok(readyCities(s, 1).every((cid) => s.cities.find((k) => k.id === cid).owner === 1));
+
+  // gold for the cheapest unit there: exactly enough keeps a city in, one short drops it
+  const cheapest = (k) => Math.min(...Object.keys(UNIT_TYPES).map((t) => unitCost(s, k, t)));
+  s.gold[0] = Math.min(cheapest(cap), cheapest(c));
+  assert.ok(readyCities(s, 0).length >= 1);
+  s.gold[0] -= 1;
+  assert.deepEqual(readyCities(s, 0), []);
+  assert.equal(cycleReadyCity(s, 0, null, 1), null);
+
+  // a given order (the forecast's, open gates first) is walked as is
+  assert.equal(cycleReadyCity(s, 0, 7, 1, [7, 3]), 3);
+  assert.equal(cycleReadyCity(s, 0, 3, 1, [7, 3]), 7);
+  assert.equal(cycleReadyCity(s, 0, null, -1, [7, 3]), 3);
+  assert.equal(cycleReadyCity(s, 0, null, 1, []), null);
+
+  // nothing once the game is over
+  s.gold[0] = 500;
+  s.winner = 0;
+  assert.deepEqual(readyCities(s, 0), []);
+});
+
 import { cycleEnemy, visibleEnemies } from '../src/game.js';
 test('enemy cycling: / and \\ step through visible enemy units, nearest to the own army first', () => {
   assert.deepEqual(keyAction('/'), { type: 'nextEnemy', dir: 1 });

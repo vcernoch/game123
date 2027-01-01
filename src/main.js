@@ -18,7 +18,7 @@ import {
   dailyWeek, dailyWeekTip, dailyStreak, dailyStreakText, shareText,
   challengeOf, challengeCode, parseChallenge, challengeLink, challengeText, parseRival, rivalText, rivalOutcome, rivalLine,
   enemyIntel, intelText, intelSummary, intelRowText, rangeAt, hilltopAt, renameHero, heroNameProblem, turnWrapUp, wrapUpParts, openGateText, killLeftText,
-  cycleCity, cycleEnemy,
+  cycleCity, cycleReadyCity, cycleEnemy,
 } from './game.js';
 import { createAnimator } from './anim.js';
 import { decideTap, cursorStep, cursorStart, cursorHome } from './input.js';
@@ -2002,6 +2002,27 @@ function selectNextCity(dir) {
   if (cursor) { cursor = { q: city.q, r: city.r }; showCursor(); }
 }
 
+// A short note under the End turn button for a key that had nothing to do; it fades after a few seconds.
+let keyNoteTimer = null;
+function showKeyNote(text) {
+  const el = $('key-note');
+  el.textContent = text;
+  el.hidden = false;
+  clearTimeout(keyNoteTimer);
+  keyNoteTimer = setTimeout(() => { el.hidden = true; }, 3500);
+}
+
+// } / {: selects the next / previous own city that can still recruit this turn, in the order of the ⚑ spare-gold
+// button (open gates first); a shown keyboard cursor moves onto it. With none, a short note says why.
+function selectNextReadyCity(dir) {
+  if (busy() || state.winner !== null || state.current !== 0) return;
+  const id = cycleReadyCity(state, 0, selectedCityId, dir, wrapUpNow().spare);
+  if (id === null) { showKeyNote('No city of yours can recruit now – no gold for a unit, or every city is taken or has an order.'); return; }
+  const city = state.cities.find((c) => c.id === id);
+  focusCity(city);
+  if (cursor) { cursor = { q: city.q, r: city.r }; showCursor(); }
+}
+
 // / and \ select the next / previous visible enemy unit (nearest to the own army first): its panel shows its
 // reach and the strike plan against it, so Q works without the mouse; a shown keyboard cursor moves onto it.
 function selectNextEnemy(dir) {
@@ -2684,6 +2705,7 @@ window.addEventListener('keydown', (ev) => {
   else if (act.type === 'endTurn') doEndTurn(act.force);
   else if (act.type === 'nextUnit') selectNextUnit(act.dir);
   else if (act.type === 'nextCity') selectNextCity(act.dir);
+  else if (act.type === 'nextReadyCity') selectNextReadyCity(act.dir);
   else if (act.type === 'nextEnemy') selectNextEnemy(act.dir);
   else if (act.type === 'undo') undoMove();
   else if (act.type === 'restart') restartTurn();

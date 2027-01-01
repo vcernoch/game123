@@ -272,6 +272,9 @@ Check off `[x]` when done. Add new ideas to the end of the relevant phase or to 
 - [x] Cursor home (Home): brings the map cursor back to the selected unit (or city, or enemy) after wandering off, and a second press takes it to your capital, so you never walk it back tile by tile (own improvement)
 - [x] Skip this turn (💤 / Backspace): the selected unit is left be for the rest of the turn – Tab, Shift + Tab, the end-turn reminder and the army's "ready" count pass it by – and is back by itself next turn (unlike sentry, which waits for an enemy); a second press or moving it takes the skip back (own improvement)
 
+## Phase 48 – recruiting by keyboard (own improvements)
+- [x] Recruit-ready cities (} / {): `}` selects the next own city that can still recruit this turn (free city tile, no waiting recruit order, gold for the cheapest unit there) and `{` the previous one, in the order of the ⚑ spare-gold line (open gates first, then capitals), so the number keys recruit there at once; a shown map cursor follows; with none, a short note under End turn says why
+
 ## Ideas (unordered)
 - AI last look / doomed strikes – measured, not shipped (see LOG 2026-12-28, v0.126.0)
 - Diplomacy with multiple AIs
