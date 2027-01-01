@@ -18,7 +18,7 @@ import {
   dailyWeek, dailyWeekTip, dailyStreak, dailyStreakText, shareText,
   challengeOf, challengeCode, parseChallenge, challengeLink, challengeText, parseRival, rivalText, rivalOutcome, rivalLine,
   enemyIntel, intelText, intelSummary, intelRowText, rangeAt, hilltopAt, renameHero, heroNameProblem, turnWrapUp, wrapUpParts, openGateText, killLeftText,
-  cycleCity, cycleReadyCity, cycleEnemy,
+  cycleCity, cycleReadyCity, recruitSuggested, cycleEnemy,
 } from './game.js';
 import { createAnimator } from './anim.js';
 import { decideTap, cursorStep, cursorStart, cursorHome } from './input.js';
@@ -915,7 +915,7 @@ function updateHud() {
       }
       html += '</div>';
       if (city.order) html += `<p class="order recruit-order">⏳ ${recruitOrderText(state, city)}</p><button data-order-cancel class="secondary wide-btn">✖ Cancel order</button>`;
-      if (pick) html += `<p class="hint suggest">★ Suggested: ${UNIT_TYPES[pick.type].name} – ${pick.reason}.</p>`;
+      if (pick) html += `<p class="hint suggest">★ Suggested: ${UNIT_TYPES[pick.type].name} – ${pick.reason}. <kbd class="hotkey">=</kbd> recruits it.</p>`;
       if (blocked) html += '<p class="hint">The city is occupied – move the unit out first, or ⏳ order a unit for a later turn.</p>';
       html += levyButton(city);
       html += focusPanel(city);
@@ -2023,6 +2023,24 @@ function selectNextReadyCity(dir) {
   if (cursor) { cursor = { q: city.q, r: city.r }; showCursor(); }
 }
 
+// =: buys the ★ suggested unit in the selected city (or the first city that can still recruit), then selects the
+// next recruit-ready city, so pressing = again and again spends the gold city by city. With nothing to buy, a note.
+function recruitSuggestedKey() {
+  if (busy() || state.winner !== null || state.current !== 0) return;
+  const got = recruitSuggested(state, 0, selectedCityId, wrapUpNow().spare);
+  if (!got) { showKeyNote('Nothing to recruit – no gold for a unit, or every city of yours is taken or has an order.'); return; }
+  undoStack = [];
+  sound.play('recruit');
+  const nextId = cycleReadyCity(state, 0, got.cityId, 1, wrapUpNow().spare);
+  const city = state.cities.find((c) => c.id === (nextId ?? got.cityId));
+  pending = null; rallyPick = null; swapPick = null; patrolPick = null; followPick = null;
+  selectedId = null;
+  selectedCityId = city.id;
+  if (cursor) { cursor = { q: city.q, r: city.r }; showCursor(); }
+  bringIntoView(city.q, city.r);
+  afterAction();
+}
+
 // / and \ select the next / previous visible enemy unit (nearest to the own army first): its panel shows its
 // reach and the strike plan against it, so Q works without the mouse; a shown keyboard cursor moves onto it.
 function selectNextEnemy(dir) {
@@ -2706,6 +2724,7 @@ window.addEventListener('keydown', (ev) => {
   else if (act.type === 'nextUnit') selectNextUnit(act.dir);
   else if (act.type === 'nextCity') selectNextCity(act.dir);
   else if (act.type === 'nextReadyCity') selectNextReadyCity(act.dir);
+  else if (act.type === 'recruitSuggested') recruitSuggestedKey();
   else if (act.type === 'nextEnemy') selectNextEnemy(act.dir);
   else if (act.type === 'undo') undoMove();
   else if (act.type === 'restart') restartTurn();

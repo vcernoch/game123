@@ -5110,6 +5110,21 @@ export function cycleReadyCity(state, player, fromId, dir = 1, ids = readyCities
   return ids[i];
 }
 
+// Suggested recruit (=): buys the ★ pick of the advisor (suggestRecruit) in the city `cityId` when it can recruit,
+// otherwise in the first city of `ids` (the recruit-ready order, open gates first) that has a pick. Only for the side
+// whose turn it is. Returns { cityId, type } of the purchase, or null when nothing could be bought (state untouched).
+export function recruitSuggested(state, player, cityId, ids = readyCities(state, player)) {
+  if (state.winner !== null || state.current !== player) return null;
+  const own = (id) => state.cities.find((c) => c.id === id && c.owner === player);
+  for (const id of [cityId, ...ids.filter((i) => i !== cityId)]) {
+    const city = own(id);
+    if (!city || city.order) continue; // a waiting order is bought at the start of the next turn
+    const pick = suggestRecruit(state, player, city);
+    if (pick && buyUnit(state, city.id, pick.type)) return { cityId: city.id, type: pick.type };
+  }
+  return null;
+}
+
 // Enemy cycling (/ forward, \ back): the enemy units the player sees right now, nearest to
 // any own unit first (to the own capital when the army is gone), then by id – so a walk starts with the closest
 // danger. Returns the id after (or before) `fromId`, wrapping around; anything not in the list starts at the

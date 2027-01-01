@@ -275,6 +275,8 @@ Check off `[x]` when done. Add new ideas to the end of the relevant phase or to 
 ## Phase 48 – recruiting by keyboard (own improvements)
 - [x] Recruit-ready cities (} / {): `}` selects the next own city that can still recruit this turn (free city tile, no waiting recruit order, gold for the cheapest unit there) and `{` the previous one, in the order of the ⚑ spare-gold line (open gates first, then capitals), so the number keys recruit there at once; a shown map cursor follows; with none, a short note under End turn says why
 
+- [x] Suggested recruit (=): buys the ★ unit the advisor suggests in the selected city – or, when that city can't recruit, in the first city that still can (the ⚑ order) – and then selects the next recruit-ready city, so pressing = a few times spends the spare gold city by city; a city with a waiting order is left to it; with nothing to buy, a short note under End turn (own improvement)
+
 ## Ideas (unordered)
 - AI last look / doomed strikes – measured, not shipped (see LOG 2026-12-28, v0.126.0)
 - Diplomacy with multiple AIs

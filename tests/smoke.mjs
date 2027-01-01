@@ -243,6 +243,18 @@ try {
       await wide.keyboard.press('{');
       if (await wide.evaluate(() => window.__game.selectedCityId()) !== firstReady) throw new Error('{ didn\'t step back');
     }
+    // = buys the ★ suggested unit in the selected recruit-ready city and moves on to the next one
+    await wide.keyboard.press('}');
+    const eqCity = await wide.evaluate(() => window.__game.selectedCityId());
+    const eqBefore = await wide.evaluate(() => window.__game.getState().units.length);
+    await wide.keyboard.press('=');
+    const eq = await wide.evaluate((id) => {
+      const st = window.__game.getState();
+      const c = st.cities.find((k) => k.id === id);
+      return { units: st.units.length, there: st.units.some((u) => u.owner === 0 && u.q === c.q && u.r === c.r), sel: window.__game.selectedCityId() };
+    }, eqCity);
+    if (eq.units !== eqBefore + 1 || !eq.there) throw new Error('= didn\'t recruit in the selected city');
+    if (ready.length > 1 && (eq.sel === eqCity || !ready.includes(eq.sel))) throw new Error('= didn\'t move on to the next recruit-ready city');
     await wide.evaluate(() => { window.__game.getState().gold[0] = 0; window.__game.refresh(); });
     await wide.keyboard.press('}');
     const note = await wide.evaluate(() => { const el = document.getElementById('key-note'); return el.hidden ? '' : el.textContent; });

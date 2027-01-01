@@ -2,6 +2,15 @@
 
 Newest entry on top. Format: date – what was done – test status – questions for Vladimír.
 
+## 2027-01-01 – Suggested recruit (v0.135.0)
+- **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.135.0) is ahead of `main` (v0.37.0) – please merge it.
+- Starting state green (265 logic tests + smoke).
+- Phase 48 (recruiting by keyboard), second own improvement. `}` reaches a city that can recruit, but you still had to read the ★ suggestion and press its number; spending the gold across several cities took two keys per city plus reading.
+- `game.js`: `recruitSuggested(state, player, cityId, ids)` – buys the `suggestRecruit` pick in `cityId` when it can recruit, else in the first city of `ids` (the ⚑ order, open gates first) with a pick; skips cities with a waiting recruit order; only for the side whose turn it is; returns `{ cityId, type }` or null (state untouched).
+- `keys.js`: `=` → `{ type: 'recruitSuggested' }` (in the `?` overlay). `main.js`: `recruitSuggestedKey()` buys, then selects the next recruit-ready city (a shown cursor follows); with nothing to buy the gold note under End turn says why. The ★ hint in the city panel mentions the key; help text updated. No state structure change.
+- Tests: +1 logic (key table, the bought unit is the advisor's pick at its price, fallback to the capital when the selected city is occupied, a given order, an enemy / no selection, waiting order left alone, no gold, other side's turn, game over, exactly enough gold, valid state). Smoke test (wide page): `}` then `=` recruits in the selected city and moves on to another recruit-ready city.
+- Status: `npm run check` green (266 logic tests + smoke).
+
 ## 2027-01-01 – Recruit-ready cities (v0.134.0)
 - **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.134.0) is ahead of `main` (v0.37.0) – please merge it.
 - Starting state green (264 logic tests + smoke).

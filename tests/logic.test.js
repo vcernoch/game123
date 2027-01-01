@@ -1756,6 +1756,69 @@ test('recruit-ready cycling: } and { step through own cities that can still recr
   assert.deepEqual(readyCities(s, 0), []);
 });
 
+import { recruitSuggested } from '../src/game.js';
+test('suggested recruit: = buys the ★ pick in the selected city, else in the first recruit-ready one', () => {
+  assert.deepEqual(keyAction('='), { type: 'recruitSuggested' });
+  assert.equal(SHORTCUTS.filter((sc) => sc.match('=', false)).length, 1);
+
+  const s = createGame({ seed: 3, fog: true });
+  const cap = s.cities.find((c) => c.owner === 0 && c.capital);
+  const others = s.cities.filter((c) => c.owner === null).slice(0, 2);
+  for (const c of others) c.owner = 0;
+  s.units = s.units.filter((u) => !s.cities.some((c) => c.owner === 0 && c.q === u.q && c.r === u.r));
+  s.gold[0] = 500;
+  const [a, b] = others.map((x) => x.id).sort((x, y) => x - y).map((x) => s.cities.find((k) => k.id === x));
+
+  // the selected city first: the unit bought is exactly the advisor's pick, at its price
+  const pick = suggestRecruit(s, 0, a);
+  const cost = unitCost(s, a, pick.type);
+  const count = s.units.length;
+  assert.deepEqual(recruitSuggested(s, 0, a.id), { cityId: a.id, type: pick.type });
+  assert.equal(s.gold[0], 500 - cost);
+  assert.equal(s.units.length, count + 1);
+  const bought = s.units.find((u) => u.q === a.q && u.r === a.r);
+  assert.equal(bought.type, pick.type);
+  assert.equal(bought.owner, 0);
+
+  // the now occupied city falls back to the first recruit-ready city (capital first)
+  const capPick = suggestRecruit(s, 0, cap).type;
+  assert.deepEqual(recruitSuggested(s, 0, a.id), { cityId: cap.id, type: capPick });
+  // nothing selected (or an enemy city) also starts with the first ready one; a given order is followed
+  const enemy = s.cities.find((k) => k.owner === 1);
+  const bPick = suggestRecruit(s, 0, b).type;
+  assert.deepEqual(recruitSuggested(s, 0, enemy.id, [b.id]), { cityId: b.id, type: bPick });
+  assert.equal(s.units.find((u) => u.q === b.q && u.r === b.r).type, bPick);
+  assert.equal(recruitSuggested(s, 0, null), null, 'every own city is taken now');
+
+  // a waiting recruit order is left to the next turn
+  const s2 = createGame({ seed: 3, fog: true });
+  const cap2 = s2.cities.find((c) => c.owner === 0 && c.capital);
+  s2.units = s2.units.filter((u) => !(u.q === cap2.q && u.r === cap2.r));
+  s2.gold[0] = 500;
+  cap2.order = 'warrior';
+  let snap = JSON.stringify(s2);
+  assert.equal(recruitSuggested(s2, 0, cap2.id), null);
+  assert.equal(JSON.stringify(s2), snap, 'nothing bought, nothing changed');
+  delete cap2.order;
+
+  // no gold for any unit, the other side's turn, a finished game: nothing happens
+  s2.gold[0] = 0;
+  snap = JSON.stringify(s2);
+  assert.equal(recruitSuggested(s2, 0, cap2.id), null);
+  s2.gold[0] = 500;
+  assert.equal(recruitSuggested(s2, 1, cap2.id), null, 'not the side whose turn it is');
+  s2.winner = 1;
+  assert.equal(recruitSuggested(s2, 0, cap2.id), null, 'game over');
+  s2.winner = null;
+  // just enough gold for the cheapest unit: the pick is what can be afforded
+  const cheapest = Math.min(...Object.keys(UNIT_TYPES).map((t) => unitCost(s2, cap2, t)));
+  s2.gold[0] = cheapest;
+  const got = recruitSuggested(s2, 0, cap2.id);
+  assert.equal(unitCost(s2, cap2, got.type), cheapest);
+  assert.equal(s2.gold[0], 0);
+  assert.ok(stateProblem(s2) === null, 'the state stays valid');
+});
+
 import { cycleEnemy, visibleEnemies } from '../src/game.js';
 test('enemy cycling: / and \\ step through visible enemy units, nearest to the own army first', () => {
   assert.deepEqual(keyAction('/'), { type: 'nextEnemy', dir: 1 });

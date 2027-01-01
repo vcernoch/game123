@@ -15,6 +15,8 @@ export const SHORTCUTS = [
     action: (k) => ({ type: 'nextCity', dir: k === '[' ? -1 : 1 }), match: (k) => k === ']' || k === '[' },
   { keys: '} / {', text: 'select the next / previous city of yours that can still recruit this turn (free tile and gold for a unit) – then the number keys recruit there',
     action: (k) => ({ type: 'nextReadyCity', dir: k === '{' ? -1 : 1 }), match: (k) => k === '}' || k === '{' },
+  { keys: '=', text: 'recruit the suggested (★) unit in the selected city – or in the first city that can still recruit – then go on to the next such city',
+    action: () => ({ type: 'recruitSuggested' }), match: (k) => k === '=' },
   { keys: '/ / \\', text: 'select the next / previous enemy unit in sight (nearest to your army first) – its panel shows what it can do, Q plans a strike on it',
     action: (k) => ({ type: 'nextEnemy', dir: k === '\\' ? -1 : 1 }), match: (k) => k === '/' || k === '\\' },
   { keys: 'Enter / E', text: 'end the turn (press twice if units can still act)', action: () => ({ type: 'endTurn', force: false }),
