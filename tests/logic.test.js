@@ -14156,3 +14156,83 @@ test('skip: a skipped unit is left alone for the rest of the turn and is back ne
   // keyboard
   assert.equal(keyAction('Backspace').type, 'skip');
 });
+
+import { suggestBuilding, buildPlan, buildSuggested, hasBuilding as hasBuildingFor } from '../src/game.js';
+test('suggested building: * builds the ★ pick in the selected city, else the advisor\'s pick, keeping a reserve', () => {
+  assert.deepEqual(keyAction('*'), { type: 'buildSuggested' });
+  assert.equal(SHORTCUTS.filter((sc) => sc.match('*', false)).length, 1);
+
+  const s = createGame({ seed: 3, fog: true });
+  const cap = s.cities.find((c) => c.owner === 0 && c.capital);
+  const other = s.cities.filter((c) => c.owner === null).sort((a, b) => a.id - b.id)[0];
+  other.owner = 0;
+  const enemyCity = s.cities.find((c) => c.owner === 1);
+
+  // the pick follows ADVISOR.buildOrder and leaves buildReserve gold: 40 gold → market (25 + 10 ≤ 40)
+  s.gold[0] = 40;
+  const first = ADVISOR.buildOrder[0];
+  const firstCost = buildingCost(s, 0, first);
+  assert.deepEqual(suggestBuilding(s, 0, other), { building: first, cost: firstCost });
+  // one gold short of cost + reserve → the next building that still fits
+  s.gold[0] = firstCost + ADVISOR.buildReserve - 1;
+  const fallback = suggestBuilding(s, 0, other);
+  assert.ok(fallback && fallback.building !== first && fallback.cost + ADVISOR.buildReserve <= s.gold[0]);
+  assert.equal(suggestBuilding(s, 0, enemyCity), null, 'not for a foreign city');
+  assert.equal(suggestBuilding(s, 1, other), null, 'not for the other side');
+  assert.equal(suggestBuilding(s, 0, null), null);
+
+  // the advisor's plan: capital first, and its build hint names the same building
+  s.gold[0] = 40;
+  assert.deepEqual(buildPlan(s, 0), { cityId: cap.id, building: first, cost: firstCost });
+  const blocker = s.units.find((u) => u.owner === 0);
+  const saved = { q: blocker.q, r: blocker.r };
+  // (the advisor only builds when no city is free to recruit: fill both cities)
+  s.units = s.units.filter((u) => !(u.owner === 0 && u !== blocker));
+  blocker.q = cap.q; blocker.r = cap.r;
+  s.units.push({ ...blocker, id: 9999, q: other.q, r: other.r });
+  const tip = adviseTurn(s, 0).find((t) => t.kind === 'build');
+  assert.ok(tip);
+  assert.equal(tip.cityId, cap.id);
+  assert.equal(tip.building, first);
+  s.units = s.units.filter((u) => u.id !== 9999);
+  blocker.q = saved.q; blocker.r = saved.r;
+
+  // the selected city gets it, at its price, with a build event
+  const before = JSON.stringify(s);
+  assert.deepEqual(buildSuggested(s, 0, other.id), { cityId: other.id, building: first });
+  assert.equal(s.gold[0], 40 - firstCost);
+  assert.ok(hasBuildingFor(other, first));
+  assert.ok(s.events.some((e) => e.type === 'build' && e.cityId === other.id && e.building === first));
+
+  // no selection / an enemy city → the advisor's pick (the capital's market)
+  s.gold[0] = 40;
+  assert.deepEqual(buildSuggested(s, 0, null), { cityId: cap.id, building: first });
+  s.gold[0] = 40;
+  const next = buildPlan(s, 0);
+  assert.ok(next && next.building !== first, 'both cities have it now: the next building in the order');
+  assert.deepEqual(buildSuggested(s, 0, enemyCity.id), { cityId: next.cityId, building: next.building });
+
+  // nothing when the reserve would be broken, on the other side's turn or after the game – state untouched
+  s.gold[0] = ADVISOR.buildReserve;
+  let snap = JSON.stringify(s);
+  assert.equal(buildSuggested(s, 0, cap.id), null);
+  assert.equal(JSON.stringify(s), snap);
+  s.gold[0] = 500;
+  s.current = 1;
+  snap = JSON.stringify(s);
+  assert.equal(buildSuggested(s, 0, cap.id), null);
+  assert.equal(JSON.stringify(s), snap);
+  s.current = 0;
+  s.winner = 1;
+  assert.equal(buildSuggested(s, 0, cap.id), null);
+  assert.equal(buildPlan(s, 0), null);
+  assert.equal(suggestBuilding(s, 0, cap), null);
+  s.winner = null;
+
+  // with every building up, nothing is left to suggest
+  for (const c of [cap, other]) c.buildings = Object.keys(BUILDINGS);
+  assert.equal(buildPlan(s, 0), null);
+  assert.equal(buildSuggested(s, 0, cap.id), null);
+  assert.equal(stateProblem(s), null);
+  assert.notEqual(before, JSON.stringify(s));
+});

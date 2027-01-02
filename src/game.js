@@ -5125,6 +5125,43 @@ export function recruitSuggested(state, player, cityId, ids = readyCities(state,
   return null;
 }
 
+// Suggested building (*): the first building of ADVISOR.buildOrder the own city `city` lacks whose cost still leaves
+// ADVISOR.buildReserve gold for a recruit. Returns { building, cost } or null (not own, game over, nothing fits). Pure.
+export function suggestBuilding(state, player, city) {
+  if (state.winner !== null || !city || city.owner !== player) return null;
+  const gold = state.gold[player];
+  for (const b of ADVISOR.buildOrder) {
+    const cost = buildingCost(state, player, b);
+    if (!hasBuilding(city, b) && cost + ADVISOR.buildReserve <= gold) return { building: b, cost };
+  }
+  return null;
+}
+
+// The advisor's build pick across all own cities: buildings in ADVISOR.buildOrder first, then cities (capitals first,
+// then by id) – so the most useful building goes up where it is still missing. { cityId, building, cost } or null. Pure.
+export function buildPlan(state, player) {
+  if (state.winner !== null) return null;
+  const cities = state.cities.filter((c) => c.owner === player).sort((a, b) => (b.capital ? 1 : 0) - (a.capital ? 1 : 0) || a.id - b.id);
+  const gold = state.gold[player];
+  for (const b of ADVISOR.buildOrder) {
+    const cost = buildingCost(state, player, b);
+    const c = cities.find((x) => !hasBuilding(x, b) && cost + ADVISOR.buildReserve <= gold);
+    if (c) return { cityId: c.id, building: b, cost };
+  }
+  return null;
+}
+
+// Build the suggested building (*): suggestBuilding in the city `cityId` when it is own and has one, otherwise the
+// advisor's pick (buildPlan). Only for the side whose turn it is. Returns { cityId, building } or null (state untouched).
+export function buildSuggested(state, player, cityId) {
+  if (state.winner !== null || state.current !== player) return null;
+  const city = state.cities.find((c) => c.id === cityId && c.owner === player);
+  const here = suggestBuilding(state, player, city);
+  const pick = here ? { cityId: city.id, building: here.building } : buildPlan(state, player);
+  if (!pick || !build(state, pick.cityId, pick.building)) return null;
+  return { cityId: pick.cityId, building: pick.building };
+}
+
 // Enemy cycling (/ forward, \ back): the enemy units the player sees right now, nearest to
 // any own unit first (to the own capital when the army is gone), then by id – so a walk starts with the closest
 // danger. Returns the id after (or before) `fromId`, wrapping around; anything not in the list starts at the
@@ -6796,16 +6833,12 @@ export function adviseTurn(state, player) {
     add('recruit', `You have ${gold} gold – recruit ${withArticle(UNIT_TYPES[pick.type].name)} in ${free.name} (${pick.reason}).`,
       free, { cityId: free.id, unitType: pick.type });
   } else {
-    build: for (const b of ADVISOR.buildOrder) {
-      for (const c of cities) {
-        const cost = buildingCost(state, player, b);
-        if (!hasBuilding(c, b) && cost + ADVISOR.buildReserve <= gold) {
-          const name = BUILDINGS[b].name.toLowerCase();
-          const what = name.endsWith('s') ? name : `a ${name}`; // "walls", "barracks" take no article
-          add('build', `You have ${gold} gold – build ${what} in ${c.name} (${cost} gold).`, c, { cityId: c.id });
-          break build;
-        }
-      }
+    const plan = buildPlan(state, player);
+    if (plan) {
+      const c = state.cities.find((x) => x.id === plan.cityId);
+      const name = BUILDINGS[plan.building].name.toLowerCase();
+      const what = name.endsWith('s') ? name : `a ${name}`; // "walls", "barracks" take no article
+      add('build', `You have ${gold} gold – build ${what} in ${c.name} (${plan.cost} gold).`, c, { cityId: c.id, building: plan.building });
     }
   }
 

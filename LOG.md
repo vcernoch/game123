@@ -2,6 +2,16 @@
 
 Newest entry on top. Format: date – what was done – test status – questions for Vladimír.
 
+## 2027-01-02 – Suggested building (v0.136.0)
+- **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.136.0) is ahead of `main` (v0.37.0) – please merge it.
+- Starting state green (266 logic tests + smoke).
+- Phase 48 was done, so I opened phase 49 (building by keyboard, own improvement). `=` spends gold on units, but buildings still needed the mouse, and the city panel didn't say which of seven buildings the advisor meant.
+- `game.js`: `suggestBuilding(state, player, city)` – the first building of `ADVISOR.buildOrder` the city lacks whose cost leaves `ADVISOR.buildReserve` gold; `buildPlan(state, player)` – the same pick across all own cities (building order first, then capital / id), now also used by the advisor's build hint (same texts as before; the hint carries `building`); `buildSuggested(state, player, cityId)` – builds in the selected city, else the plan; only on the player's own turn; null leaves the state untouched.
+- `keys.js`: `*` → `{ type: 'buildSuggested' }` (in the `?` overlay). `main.js`: the suggested build button gets the ★ outline, a "★ Suggested: Walls – leaves N gold for recruits. * builds it." line under the Build buttons; `*` builds, keeps that city selected (a shown cursor follows); with nothing to build the gold note under End turn says why. Help text updated. No state structure change (`state.version` stays 53).
+- Test adjusted (not weakened): the smoke recruit-suggestion check counted every `.suggested` button in the panel; it now counts only recruit buttons, because the build button can carry the ★ too.
+- Tests: +1 logic (key table, order and reserve, foreign city / other side / none, the plan picks the capital and matches the advisor hint, build in the selected city with event and price, fallback to the plan with no selection or an enemy city, reserve / other side's turn / game over leave the state untouched, nothing left to build, valid state). Smoke test (wide page): the panel names a ★ building, `*` builds exactly it in the selected city, without gold the note shows.
+- Status: `npm run check` green (267 logic tests + smoke).
+
 ## 2027-01-01 – Suggested recruit (v0.135.0)
 - **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.135.0) is ahead of `main` (v0.37.0) – please merge it.
 - Starting state green (265 logic tests + smoke).

@@ -18,7 +18,7 @@ import {
   dailyWeek, dailyWeekTip, dailyStreak, dailyStreakText, shareText,
   challengeOf, challengeCode, parseChallenge, challengeLink, challengeText, parseRival, rivalText, rivalOutcome, rivalLine,
   enemyIntel, intelText, intelSummary, intelRowText, rangeAt, hilltopAt, renameHero, heroNameProblem, turnWrapUp, wrapUpParts, openGateText, killLeftText,
-  cycleCity, cycleReadyCity, recruitSuggested, cycleEnemy,
+  cycleCity, cycleReadyCity, recruitSuggested, suggestBuilding, buildSuggested, cycleEnemy,
 } from './game.js';
 import { createAnimator } from './anim.js';
 import { decideTap, cursorStep, cursorStart, cursorHome } from './input.js';
@@ -922,13 +922,16 @@ function updateHud() {
       html += rallyPanel(city);
       const todo = Object.entries(BUILDINGS).filter(([b]) => !hasBuilding(city, b));
       if (todo.length) {
+        const bPick = suggestBuilding(state, 0, city);
         html += '<h4>Build</h4><div class="buy">';
         for (const [b, info] of todo) {
           const bc = buildingCost(state, 0, b);
           const dis = state.gold[0] < bc ? 'disabled' : '';
-          html += `<button data-build="${b}" class="secondary" ${dis}><span>${info.symbol} ${info.name}</span><small>${bc} gold</small><small class="desc">${info.desc}</small></button>`;
+          const star = bPick && bPick.building === b;
+          html += `<button data-build="${b}" class="secondary${star ? ' suggested' : ''}" ${dis}><span>${info.symbol} ${info.name}${star ? ' <b class="star">★</b>' : ''}</span><small>${bc} gold</small><small class="desc">${info.desc}</small></button>`;
         }
         html += '</div>';
+        if (bPick) html += `<p class="hint suggest build-suggest">★ Suggested: ${BUILDINGS[bPick.building].name} – leaves ${state.gold[0] - bPick.cost} gold for recruits. <kbd class="hotkey">*</kbd> builds it.</p>`;
       }
     }
   }
@@ -2041,6 +2044,24 @@ function recruitSuggestedKey() {
   afterAction();
 }
 
+// *: builds the ★ suggested building in the selected city (or where the advisor would build first) and keeps that
+// city selected, so its panel shows what went up. With nothing to build, a note says why.
+function buildSuggestedKey() {
+  if (busy() || state.winner !== null || state.current !== 0) return;
+  const got = buildSuggested(state, 0, selectedCityId);
+  if (!got) { showKeyNote('Nothing to build – every building is up, or it would leave too little gold for a recruit.'); return; }
+  undoStack = [];
+  drainEvents(state);
+  sound.play('build');
+  const city = state.cities.find((c) => c.id === got.cityId);
+  pending = null; rallyPick = null; swapPick = null; patrolPick = null; followPick = null;
+  selectedId = null;
+  selectedCityId = city.id;
+  if (cursor) { cursor = { q: city.q, r: city.r }; showCursor(); }
+  bringIntoView(city.q, city.r);
+  afterAction();
+}
+
 // / and \ select the next / previous visible enemy unit (nearest to the own army first): its panel shows its
 // reach and the strike plan against it, so Q works without the mouse; a shown keyboard cursor moves onto it.
 function selectNextEnemy(dir) {
@@ -2725,6 +2746,7 @@ window.addEventListener('keydown', (ev) => {
   else if (act.type === 'nextCity') selectNextCity(act.dir);
   else if (act.type === 'nextReadyCity') selectNextReadyCity(act.dir);
   else if (act.type === 'recruitSuggested') recruitSuggestedKey();
+  else if (act.type === 'buildSuggested') buildSuggestedKey();
   else if (act.type === 'nextEnemy') selectNextEnemy(act.dir);
   else if (act.type === 'undo') undoMove();
   else if (act.type === 'restart') restartTurn();

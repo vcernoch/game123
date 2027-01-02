@@ -277,6 +277,9 @@ Check off `[x]` when done. Add new ideas to the end of the relevant phase or to 
 
 - [x] Suggested recruit (=): buys the ★ unit the advisor suggests in the selected city – or, when that city can't recruit, in the first city that still can (the ⚑ order) – and then selects the next recruit-ready city, so pressing = a few times spends the spare gold city by city; a city with a waiting order is left to it; with nothing to buy, a short note under End turn (own improvement)
 
+## Phase 49 – building by keyboard (own improvements)
+- [x] Suggested building (*): the city panel marks the building the advisor would put up there (★, the build order market → walls → barracks → …, keeping 10 gold for a recruit) and `*` builds it – or, with no own city selected or nothing fitting there, the advisor's pick across all cities (capital first); the city stays selected; with nothing to build, a short note under End turn
+
 ## Ideas (unordered)
 - AI last look / doomed strikes – measured, not shipped (see LOG 2026-12-28, v0.126.0)
 - Diplomacy with multiple AIs

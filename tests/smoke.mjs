@@ -255,6 +255,22 @@ try {
     }, eqCity);
     if (eq.units !== eqBefore + 1 || !eq.there) throw new Error('= didn\'t recruit in the selected city');
     if (ready.length > 1 && (eq.sel === eqCity || !ready.includes(eq.sel))) throw new Error('= didn\'t move on to the next recruit-ready city');
+    // * builds the ★ suggested building in the selected city (the panel names it first); undone afterwards so later
+    // checks see the city as before
+    const bSel = await wide.evaluate(() => window.__game.selectedCityId());
+    const bHint = await wide.evaluate(() => { const el = document.querySelector('.build-suggest'); return el ? el.textContent : ''; });
+    if (!bHint.includes('★ Suggested:')) throw new Error(`the city panel shows no suggested building: "${bHint}"`);
+    const bStar = await wide.evaluate(() => { const el = document.querySelector('button[data-build].suggested'); return el ? el.dataset.build : null; });
+    const bBefore = await wide.evaluate((id) => { const st = window.__game.getState(); return { b: [...(st.cities.find((k) => k.id === id).buildings || [])], gold: st.gold[0] }; }, bSel);
+    await wide.keyboard.press('*');
+    const bAfter = await wide.evaluate((id) => { const st = window.__game.getState(); return { b: [...(st.cities.find((k) => k.id === id).buildings || [])], gold: st.gold[0], sel: window.__game.selectedCityId() }; }, bSel);
+    if (bAfter.b.length !== bBefore.b.length + 1 || bAfter.gold >= bBefore.gold || bAfter.sel !== bSel) throw new Error(`* didn't build in the selected city: ${JSON.stringify({ bBefore, bAfter })}`);
+    if (bAfter.b[bAfter.b.length - 1] !== bStar) throw new Error(`* built ${bAfter.b[bAfter.b.length - 1]}, the panel suggested ${bStar}`);
+    await wide.evaluate(({ id, b }) => { const st = window.__game.getState(); st.cities.find((k) => k.id === id).buildings = b; window.__game.refresh(); }, { id: bSel, b: bBefore.b });
+    await wide.evaluate(() => { window.__game.getState().gold[0] = 0; window.__game.refresh(); });
+    await wide.keyboard.press('*');
+    const bNote = await wide.evaluate(() => { const el = document.getElementById('key-note'); return el.hidden ? '' : el.textContent; });
+    if (!bNote.includes('Nothing to build')) throw new Error(`* without gold showed no note: "${bNote}"`);
     await wide.evaluate(() => { window.__game.getState().gold[0] = 0; window.__game.refresh(); });
     await wide.keyboard.press('}');
     const note = await wide.evaluate(() => { const el = document.getElementById('key-note'); return el.hidden ? '' : el.textContent; });
@@ -1932,7 +1948,7 @@ try {
   await page.click('#advisor .tip-row.undefended');
   const advInfo = await page.textContent('#info');
   if (!advInfo.includes(adv.name)) throw new Error(`advisor: click did not select the city (${advInfo.slice(0, 120)})`);
-  const sug = await page.evaluate(() => ({ btn: [...document.querySelectorAll('#info .buy button.suggested')].map((b) => b.dataset.buy),
+  const sug = await page.evaluate(() => ({ btn: [...document.querySelectorAll('#info .buy button.suggested:not([data-build])')].map((b) => b.dataset.buy),
     text: document.querySelector('#info .suggest')?.textContent || '' }));
   if (sug.btn.length !== 1 || !sug.text.startsWith('★ Suggested: ') || !adv.texts.some((t) => t.includes(sug.text.slice(13).split(' – ')[0]))) {
     throw new Error(`recruit suggestion: ${JSON.stringify(sug)}`);
