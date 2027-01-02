@@ -7,7 +7,7 @@ import {
   upgradeOptions, upgradeUnit, canDisband, disbandRefund, disbandUnit, chargeReady, movesAfterAttack, pursuesInto,
   updateSightings, lastSeen, lastSeenAt, lastSeenText, ghostRange, ghostRangeText, armyOverview, ARMY_STATUS, ruinBelieved,
   canExplore, setExplore, setPatrol, onPatrol, goHeal, healTrip, healTripOf, healTripText, setFollow, followingId, followersOf, moveFollowers, canPillage, pillageKind, pillage, isPillaged, pillageTurnsLeft, canRepair, repair,
-  rallyPath, setRally, clearRally, swapPartners, swapUnits, canBuildRoad, buildRoad, canFell, fellForest, canPlant, plantForest, saplingRoundsLeft, canFarm, buildFarm, farmCities, canStockade, buildStockade, canBeacon, lightBeacon, beaconReveals, beaconSight, beaconAlarms, alarmText, timelineFor, adviseTurn, suggestRecruit, growthText, tradeText, tradeRoute, unrestText, breachText, wallRepairCost, wallRepairProblem, repairWalls, siegeText, siegePlan, siegePlanText, focusOf, focusText, setFocus, levy, levyProblem, setRecruitOrder, clearRecruitOrder, recruitOrderText, enemyTurnReplay,
+  rallyPath, setRally, clearRally, swapPartners, swapUnits, canBuildRoad, buildRoad, canFell, fellForest, canPlant, plantForest, saplingRoundsLeft, canFarm, buildFarm, farmCities, canStockade, buildStockade, canBeacon, lightBeacon, beaconReveals, beaconSight, beaconAlarms, alarmText, timelineFor, adviseTurn, suggestRecruit, growthText, tradeText, tradeRoute, unrestText, breachText, wallRepairCost, wallRepairProblem, repairWalls, siegeText, siegePlan, siegePlanText, focusOf, focusText, setFocus, levy, levyProblem, setRecruitOrder, clearRecruitOrder, recruitOrderText, setBuildOrder, clearBuildOrder, buildOrderText, enemyTurnReplay,
   perkAttackMult, perkOptions, perkChoices, perkText, learnPerk, seasonInfo, seasonStarted, riverCrossCost, frostBound, frostLoss, harvestGold, winterCamp, campSaves, incomeLedger, lostText, sackRisk,
   attackOutlook, attackOutlooks, outlookText, moveExposure, exposureText, vantagePoints, vantageAt, vantageText, healForecast, healText, healAt, restSpot, restText, coverSpot, coverText,
   canAim, aimProblem, takeAim, aimTiles, aimWarning, minimapInfo, minimapText, minimapTarget, mapKey, mapKeySummary, cityList, cityRowText, cityListText,
@@ -891,6 +891,7 @@ function updateHud() {
     if (city.owner === 0 && harvestGold(state, city)) html += `<p class="harvest">🍂 Autumn harvest: +${harvestGold(state, city)} gold</p>`;
     if (city.owner === 0 && (state.current !== 0 || busy())) html += `<p class="focus">${focusText(city)}</p>`;
     if (city.owner === 0 && city.order && (state.current !== 0 || busy())) html += `<p class="order recruit-order">⏳ ${recruitOrderText(state, city)}</p>`;
+    if (city.owner === 0 && city.buildOrder && (state.current !== 0 || busy())) html += `<p class="order build-order">🏗 ${buildOrderText(state, city)}</p>`;
     const res = cityResources(state, city).filter((t) => exploredTiles(state, 0).has(key(t.q, t.r)));
     if (res.length) html += `<p class="resource">Resources: ${res.map((t) => RESOURCES[t.resource].name + (isPillaged(state, t) ? ` (🔥 pillaged, ${pillageTurnsLeft(state, t)} more)` : '')).join(', ')}</p>`;
     const built = (city.buildings || []).map((b) => `<span class="building">${BUILDINGS[b].symbol} ${BUILDINGS[b].name}</span>`);
@@ -926,11 +927,19 @@ function updateHud() {
         html += '<h4>Build</h4><div class="buy">';
         for (const [b, info] of todo) {
           const bc = buildingCost(state, 0, b);
-          const dis = state.gold[0] < bc ? 'disabled' : '';
           const star = bPick && bPick.building === b;
-          html += `<button data-build="${b}" class="secondary${star ? ' suggested' : ''}" ${dis}><span>${info.symbol} ${info.name}${star ? ' <b class="star">★</b>' : ''}</span><small>${bc} gold</small><small class="desc">${info.desc}</small></button>`;
+          const name = `<span>${info.symbol} ${info.name}${star ? ' <b class="star">★</b>' : ''}</span>`;
+          if (state.gold[0] < bc) {
+            // can't afford it now: the button saves up for it instead – it goes up at the start of a later turn
+            const saving = city.buildOrder === b;
+            const tip = saving ? 'Saving up for it – press again to stop' : 'Not enough gold – save up for it: it is built at the start of your turn once the treasury holds its cost';
+            html += `<button data-build-order="${b}" class="order-btn${saving ? ' ordered' : ''}${star ? ' suggested' : ''}" aria-pressed="${saving}" title="${tip}">${name}<small>${bc} gold · 🏗 ${saving ? 'saving up' : 'save up'}</small><small class="desc">${info.desc}</small></button>`;
+          } else {
+            html += `<button data-build="${b}" class="secondary${star ? ' suggested' : ''}">${name}<small>${bc} gold</small><small class="desc">${info.desc}</small></button>`;
+          }
         }
         html += '</div>';
+        if (city.buildOrder) html += `<p class="order build-order">🏗 ${buildOrderText(state, city)}</p><button data-build-order-cancel class="secondary wide-btn">✖ Stop saving up</button>`;
         if (bPick) html += `<p class="hint suggest build-suggest">★ Suggested: ${BUILDINGS[bPick.building].name} – leaves ${state.gold[0] - bPick.cost} gold for recruits. <kbd class="hotkey">*</kbd> builds it.</p>`;
       }
     }
@@ -1906,7 +1915,7 @@ function cityTipText(city) {
   const owner = city.owner === null ? 'neutral' : PLAYERS[city.owner].name;
   const gar = city.remembered ? `🕰 ${rememberedText(city)}` : ci.garrison ? UNIT_TYPES[ci.garrison.type].name : 'no garrison';
   const bs = (city.buildings || []).map((b) => BUILDINGS[b].name).join(', ');
-  return `${city.name} (${owner}): +${ci.income} gold/turn · defense +${ci.defensePct} % · ${gar}${bs ? ` · ${bs}` : ''}\n${sizeText(city)}${city.owner === 0 ? `\n${tradeText(state, city)}` : ''}${city.owner === 0 && unrestText(state, city) ? `\n${unrestText(state, city)}` : ''}${breachText(city) ? `\n🧱 ${breachText(city)}` : ''}${siegeShown(city) ? `\n⛓ ${siegeText(state, city)}` : ''}${city.owner === 0 ? `\n${focusText(city)}` : ''}${city.owner === 0 && city.order ? `\n⏳ ${recruitOrderText(state, city)}` : ''}`;
+  return `${city.name} (${owner}): +${ci.income} gold/turn · defense +${ci.defensePct} % · ${gar}${bs ? ` · ${bs}` : ''}\n${sizeText(city)}${city.owner === 0 ? `\n${tradeText(state, city)}` : ''}${city.owner === 0 && unrestText(state, city) ? `\n${unrestText(state, city)}` : ''}${breachText(city) ? `\n🧱 ${breachText(city)}` : ''}${siegeShown(city) ? `\n⛓ ${siegeText(state, city)}` : ''}${city.owner === 0 ? `\n${focusText(city)}` : ''}${city.owner === 0 && city.order ? `\n⏳ ${recruitOrderText(state, city)}` : ''}${city.owner === 0 && city.buildOrder ? `\n🏗 ${buildOrderText(state, city)}` : ''}`;
 }
 
 // City size line: own cities also show their growth progress; for others (the AI's progress is
@@ -1932,7 +1941,7 @@ async function afterAction(before = null) {
 // (hovering the map redraws often).
 let wrapUpCache = { sig: null, parts: [], danger: [], open: [], openList: [], spare: [], spareList: [], kills: [], killList: [] };
 function wrapUpNow() {
-  const sig = JSON.stringify([state.turn, state.current, state.winner, state.gold, state.units, state.cities.map((c) => [c.owner, c.breach, c.buildings, c.order])]);
+  const sig = JSON.stringify([state.turn, state.current, state.winner, state.gold, state.units, state.cities.map((c) => [c.owner, c.breach, c.buildings, c.order, c.buildOrder])]);
   if (sig !== wrapUpCache.sig) {
     const w = turnWrapUp(state, 0);
     wrapUpCache = { sig, parts: wrapUpParts(w, state), danger: w ? w.danger.map((d) => d.unitId) : [], open: w ? w.open.map((o) => o.cityId) : [], openList: w ? w.open : [], spare: w ? w.spare.map((o) => o.cityId) : [], spareList: w ? w.spare : [], kills: w ? w.kills.map((k) => k.unitId) : [], killList: w ? w.kills : [] };
@@ -2154,6 +2163,8 @@ function doEndTurn(force = false) {
       .map((e) => `${state.cities.find((c) => c.id === e.cityId).name} grew to size ${e.size} (+1 gold).`);
     grew.push(...ended.filter((e) => e.type === 'order' && e.player === 0)
       .map((e) => `${UNIT_TYPES[e.unitType].name} recruited in ${state.cities.find((c) => c.id === e.cityId).name} as ordered (−${e.cost} gold).`));
+    grew.push(...ended.filter((e) => e.type === 'buildOrder' && e.player === 0)
+      .map((e) => `${BUILDINGS[e.building].name} built in ${state.cities.find((c) => c.id === e.cityId).name} – your savings paid off (−${e.cost} gold).`));
     grew.push(...ended.filter((e) => e.type === 'calm' && e.player === 0)
       .map((e) => `${state.cities.find((c) => c.id === e.cityId).name} has accepted your rule and pays taxes again.`));
     grew.push(...ended.filter((e) => e.type === 'breach' && e.breach === 0 && e.player === 0)
@@ -2675,6 +2686,22 @@ $('info').addEventListener('click', (ev) => {
   if (ev.target.closest('button[data-levy]')) { levySelected(); return; }
   if (ev.target.closest('button[data-repair-walls]')) {
     if (!busy() && state.current === 0 && repairWalls(state, selectedCityId)) { undoStack = []; drainEvents(state); sound.play('build'); afterAction(); }
+    return;
+  }
+  const boBtn = ev.target.closest('button[data-build-order]');
+  if (boBtn) {
+    if (!busy() && state.current === 0 && selectedCityId) {
+      const city = state.cities.find((c) => c.id === selectedCityId);
+      const b = boBtn.dataset.buildOrder;
+      const changed = city && (city.buildOrder === b ? clearBuildOrder(state, city.id) : setBuildOrder(state, city.id, b));
+      if (changed) { sound.play('click'); save(); }
+    }
+    draw();
+    return;
+  }
+  if (ev.target.closest('button[data-build-order-cancel]')) {
+    if (!busy() && clearBuildOrder(state, selectedCityId)) { sound.play('click'); save(); }
+    draw();
     return;
   }
   const oBtn = ev.target.closest('button[data-order]');

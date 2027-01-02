@@ -1714,6 +1714,7 @@ function drawCity(ctx, city) {
   if (cityUnrest(city)) drawUnrest(ctx, c.x + houses[0][0], c.y + houses[0][1] - 5);
   if (city.owner === 0) drawFocus(ctx, focusOf(city), c.x + 15, c.y + 25); // the AI's focus stays its secret
   if (city.owner === 0 && city.order) drawOrder(ctx, c.x - 15, c.y + 25);
+  if (city.owner === 0 && city.buildOrder) drawBuildOrder(ctx, c.x + 24, c.y + 17);
   ctx.restore();
 }
 
@@ -1756,6 +1757,19 @@ function drawFocus(ctx, focus, x, y) {
 }
 
 // Recruit order waiting: a small hourglass left of the size dots.
+// Build order badge: a small gold brick stack (three bricks) – the city is saving up for a building.
+function drawBuildOrder(ctx, x, y) {
+  ctx.save();
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = 'rgba(0,0,0,0.8)';
+  ctx.fillStyle = '#ffe27a';
+  for (const [dx, dy] of [[-5, 0], [1, 0], [-2, -4.5]]) {
+    ctx.fillRect(x + dx, y + dy, 5.5, 4);
+    ctx.strokeRect(x + dx, y + dy, 5.5, 4);
+  }
+  ctx.restore();
+}
+
 function drawOrder(ctx, x, y) {
   ctx.save();
   ctx.lineWidth = 1;

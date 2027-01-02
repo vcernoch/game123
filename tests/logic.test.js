@@ -14236,3 +14236,133 @@ test('suggested building: * builds the ★ pick in the selected city, else the a
   assert.equal(stateProblem(s), null);
   assert.notEqual(before, JSON.stringify(s));
 });
+
+import { buildOrderProblem, setBuildOrder, clearBuildOrder, buildOrderShortfall, buildOrderText, fillBuildOrders } from '../src/game.js';
+
+test('build orders: a city saves up for a building that goes up at the start of the turn the treasury holds its cost', () => {
+  const s = createGame({ seed: 5 });
+  drainEvents(s);
+  const cap = s.cities.find((c) => c.owner === 0 && c.capital);
+  const enemyCity = s.cities.find((c) => c.owner === 1);
+  const cost = buildingCost(s, 0, 'academy');
+  s.gold[0] = 0;
+
+  // who may save up for what
+  assert.equal(buildOrderProblem(s, cap, 'academy'), null);
+  assert.equal(buildOrderProblem(s, enemyCity, 'academy'), 'not your city');
+  assert.equal(buildOrderProblem(s, cap, 'castle'), 'unknown building');
+  assert.ok(!setBuildOrder(s, enemyCity.id, 'academy'));
+  assert.ok(!setBuildOrder(s, cap.id, 'nope'));
+  assert.ok(setBuildOrder(s, cap.id, 'academy'));
+  assert.ok(!setBuildOrder(s, cap.id, 'academy'), 'the same order again changes nothing');
+  assert.equal(cap.buildOrder, 'academy');
+  assert.equal(buildOrderShortfall(s, cap), cost);
+  assert.match(buildOrderText(s, cap), new RegExp(`Saving up for: Academy \\(${cost} gold\\).*waits for gold \\(0/${cost}, ${cost} more\\)`));
+  assert.equal(buildOrderShortfall(s, enemyCity), null);
+  assert.equal(buildOrderText(s, enemyCity), '');
+  assert.equal(stateProblem(JSON.parse(JSON.stringify(s))), null, 'a saved build order is valid');
+  // another building replaces it (one per city)
+  assert.ok(setBuildOrder(s, cap.id, 'walls'));
+  assert.equal(cap.buildOrder, 'walls');
+  assert.ok(setBuildOrder(s, cap.id, 'academy'));
+
+  // not enough income: it waits through the turn start
+  const income = incomeOf(s, 0);
+  assert.ok(income < cost, 'one turn of income is not enough here');
+  endTurn(s); endTurn(s);
+  assert.equal(s.current, 0);
+  assert.equal(cap.buildOrder, 'academy', 'still saving');
+  assert.ok(!hasBuildingFor(cap, 'academy'));
+
+  // enough after income: built at the turn start, paid, order gone, banner event before the build, replayable
+  s.units = s.units.filter((u) => !(u.owner === 0 && u.q === cap.q && u.r === cap.r));
+  endTurn(s);
+  drainEvents(s);
+  s.gold[0] = cost - incomeOf(s, 0); // the income of the coming turn start closes the gap exactly
+  const before = cloneState(s);
+  const turnStart = cloneState(s);
+  const goldBefore = s.gold[0];
+  endTurn(s);
+  const evs = drainEvents(s);
+  assert.equal(s.current, 0);
+  assert.ok(hasBuildingFor(cap, 'academy'), 'the saved-for academy went up');
+  assert.equal(cap.buildOrder, undefined);
+  assert.equal(s.gold[0], goldBefore + incomeOf(turnStart, 0) - cost);
+  const i = evs.findIndex((e) => e.type === 'buildOrder');
+  assert.ok(i >= 0 && evs[i + 1].type === 'build' && evs[i + 1].building === 'academy', 'buildOrder event right before the build');
+  assert.deepEqual(evs[i], { type: 'buildOrder', cityId: cap.id, player: 0, building: 'academy', cost });
+  assert.equal(soundFor(evs[i]), null);
+  assert.match(logFor(s, 0).at(-1).msg, /built Academy/);
+  for (const e of evs) applyEvent(before, e);
+  const replayed = before.cities.find((c) => c.id === cap.id);
+  assert.equal(replayed.buildOrder, undefined, 'the replay clears the order');
+  assert.ok(hasBuildingFor(replayed, 'academy'), 'the replay puts up the building');
+  // an already standing building can't be saved for
+  assert.equal(buildOrderProblem(s, cap, 'academy'), 'already built');
+  assert.ok(!setBuildOrder(s, cap.id, 'academy'));
+
+  // recruit orders come first at the turn start: the recruit is bought, the building waits
+  s.units = s.units.filter((u) => !(u.q === cap.q && u.r === cap.r));
+  setRecruitOrder(s, cap.id, 'warrior');
+  setBuildOrder(s, cap.id, 'temple');
+  s.gold[0] = buildingCost(s, 0, 'temple');
+  assert.deepEqual(fillRecruitOrders(s, 0).map((o) => o.type), ['warrior']);
+  assert.deepEqual(fillBuildOrders(s, 0), [], 'the warrior took the gold');
+  assert.equal(cap.buildOrder, 'temple');
+
+  // several cities: id order when the gold runs short
+  const other = s.cities.filter((c) => c.owner === null).sort((a, b) => a.id - b.id)[0];
+  other.owner = 0;
+  setBuildOrder(s, other.id, 'walls');
+  const [low, high] = [cap, other].sort((a, b) => a.id - b.id);
+  s.gold[0] = buildingCost(s, 0, low.buildOrder);
+  const lowB = low.buildOrder;
+  const done = fillBuildOrders(s, 0);
+  assert.deepEqual(done.map((d) => d.cityId), [low.id]);
+  assert.ok(hasBuildingFor(low, lowB));
+  assert.ok(high.buildOrder, 'the other city keeps saving');
+
+  // building it by hand fulfils it; clearing; the other side's turn and game over do nothing
+  s.gold[0] = 500;
+  const hb = high.buildOrder;
+  assert.ok(build(s, high.id, hb));
+  assert.equal(high.buildOrder, undefined);
+  setBuildOrder(s, high.id, 'market');
+  assert.ok(clearBuildOrder(s, high.id));
+  assert.ok(!clearBuildOrder(s, high.id), 'nothing left to clear');
+  setBuildOrder(s, high.id, 'market');
+  assert.deepEqual(fillBuildOrders(s, 1), [], 'not on the other side\'s turn');
+  s.current = 1;
+  assert.ok(!setBuildOrder(s, high.id, 'barracks'), 'only the side whose turn it is');
+  assert.ok(!clearBuildOrder(s, high.id));
+  s.current = 0;
+
+  // a captured city loses it (live and replayed)
+  s.gold[0] = 0;
+  const copy = cloneState(s);
+  s.current = 1;
+  s.units = s.units.filter((u) => !(u.q === high.q && u.r === high.r));
+  const spot = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, -1], [-1, 1]].map(([dq, dr]) => ({ q: high.q + dq, r: high.r + dr }))
+    .find((t) => isPassable(s, t.q, t.r) && !unitAt(s, t.q, t.r) && !s.cities.some((c) => c.q === t.q && c.r === t.r));
+  const taker = spawnUnit(s, 'horseman', 1, spot.q, spot.r);
+  taker.movesLeft = 5;
+  assert.ok(moveUnit(s, taker.id, high.q, high.r));
+  assert.equal(high.owner, 1);
+  assert.equal(high.buildOrder, undefined, 'the conqueror does not inherit it');
+  applyEvent(copy, { type: 'capture', cityId: high.id, owner: 1, from: 0 });
+  assert.equal(copy.cities.find((c) => c.id === high.id).buildOrder, undefined);
+  s.current = 0;
+
+  // bad values are caught; version 53 games migrate
+  const bad = JSON.parse(JSON.stringify(s));
+  bad.cities.find((c) => c.id === cap.id).buildOrder = 'castle';
+  assert.match(stateProblem(bad), /bad build order/);
+  const built = JSON.parse(JSON.stringify(s));
+  const bc = built.cities.find((c) => c.id === cap.id);
+  bc.buildOrder = 'academy'; // already standing there
+  assert.match(stateProblem(built), /bad build order/);
+  const old = JSON.parse(JSON.stringify(createGame({ seed: 5 })));
+  old.version = 53;
+  assert.equal(migrateState(old).version, STATE_VERSION);
+  assert.equal(STATE_VERSION, 54);
+});

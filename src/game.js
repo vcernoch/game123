@@ -137,7 +137,7 @@ function countStat(state, name, player) {
   state.stats[name][player]++;
 }
 
-export const STATE_VERSION = 53;
+export const STATE_VERSION = 54;
 
 // Converts a saved state of an older version to the current one; returns null for an unknown format.
 export function migrateState(s) {
@@ -365,6 +365,10 @@ export function migrateState(s) {
     // skipping a unit for the turn arrived in version 53: no unit of an older game is skipped
     s.version = 53;
   }
+  if (s.version === 53) {
+    // build orders arrived in version 54 – a missing `city.buildOrder` means none
+    s.version = 54;
+  }
   return s.version === STATE_VERSION ? s : null;
 }
 
@@ -484,7 +488,7 @@ export function cityView(state, viewer, city, visible = null) {
   if ((visible || visibleTiles(state, viewer)).has(key(city.q, city.r))) return city;
   const v = { ...city, owner: mem.owner, size: mem.size, buildings: [...mem.buildings], remembered: true, seenTurn: mem.turn, seenGarrison: mem.garrison };
   for (const f of ['unrest', 'breach']) { if (mem[f]) v[f] = mem[f]; else delete v[f]; }
-  for (const f of ['rally', 'focus', 'order', 'siege', 'growth']) delete v[f]; // nothing the viewer could know
+  for (const f of ['rally', 'focus', 'order', 'buildOrder', 'siege', 'growth']) delete v[f]; // nothing the viewer could know
   return v;
 }
 
@@ -1134,6 +1138,7 @@ export function applyEvent(state, ev) {
       delete c.rally;
       delete c.focus;
       delete c.order;
+      delete c.buildOrder;
       delete c.siege;
       if (ev.size) { c.size = ev.size; c.growth = 0; }
       if (ev.unrest) c.unrest = ev.unrest; else delete c.unrest;
@@ -1171,6 +1176,7 @@ export function applyEvent(state, ev) {
   } else if (ev.type === 'build') {
     const c = state.cities.find((x) => x.id === ev.cityId);
     if (c && !hasBuilding(c, ev.building)) c.buildings = [...(c.buildings || []), ev.building];
+    if (c && c.buildOrder === ev.building) delete c.buildOrder; // the saved-for building is up
   } else if (ev.type === 'upgrade') {
     const u = getUnit(state, ev.unitId);
     if (u) { u.type = ev.to; u.hp = ev.hp; delete u.fortified; delete u.sentry; }
@@ -4469,6 +4475,7 @@ export function moveUnit(state, unitId, q, r) {
     delete city.rally; // the old owner's rally point means nothing to the new one
     delete city.focus; // … nor does their focus
     delete city.order; // … nor their recruit order
+    delete city.buildOrder; // … nor what they were saving up for
     delete city.siege; // the ring is broken – the conquerors stand inside
     city.size = Math.max(1, citySize(city) - GROWTH.captureLoss); // a conquered city shrinks …
     city.growth = 0; // … and starts growing anew
@@ -4748,6 +4755,66 @@ export function fillRecruitOrders(state, player) {
   return done;
 }
 
+// ---------- build orders ----------
+// city.buildOrder = a building the player is saving up for in an own city that can't afford it yet. At the start
+// of the owner's turn, after income, events and recruit orders, it goes up as soon as the treasury holds its cost;
+// until then it waits. Building it by hand fulfils the order, a captured city loses it. One per city; another
+// building replaces it. Player comfort – the AI builds directly.
+
+// Why the current player can't save up for `building` in the city (a short text), or null when they can.
+export function buildOrderProblem(state, city, building) {
+  if (state.winner !== null) return 'the game is over';
+  if (!city || city.owner === null || city.owner !== state.current) return 'not your city';
+  if (!Object.hasOwn(BUILDINGS, building)) return 'unknown building';
+  if (hasBuilding(city, building)) return 'already built';
+  return null;
+}
+
+// Places (or replaces) the build order of an own city. Returns false when nothing changed.
+export function setBuildOrder(state, cityId, building) {
+  const city = state.cities.find((c) => c.id === cityId);
+  if (buildOrderProblem(state, city, building) !== null || city.buildOrder === building) return false;
+  city.buildOrder = building;
+  return true;
+}
+
+export function clearBuildOrder(state, cityId) {
+  const city = state.cities.find((c) => c.id === cityId);
+  if (!city || city.owner !== state.current || !city.buildOrder) return false;
+  delete city.buildOrder;
+  return true;
+}
+
+// Gold still missing for the city's build order (0 = it goes up at the start of the next turn), or null without one.
+export function buildOrderShortfall(state, city) {
+  if (!city || !city.buildOrder || city.owner === null) return null;
+  return Math.max(0, buildingCost(state, city.owner, city.buildOrder) - state.gold[city.owner]);
+}
+
+// Build order line for the panel and the tooltip, or '' without one.
+export function buildOrderText(state, city) {
+  const short = buildOrderShortfall(state, city);
+  if (short === null) return '';
+  const cost = buildingCost(state, city.owner, city.buildOrder);
+  const wait = short ? ` – waits for gold (${state.gold[city.owner]}/${cost}, ${short} more)` : '';
+  return `Saving up for: ${BUILDINGS[city.buildOrder].name} (${cost} gold), built at the start of your turn${wait}`;
+}
+
+// Start of the player's turn: every build order the treasury can pay for goes up, cities in id order (so when
+// gold runs short, the lower id gets it first). Emits a 'buildOrder' event before the 'build'. Returns the fulfilled orders [{ cityId, building, cost }].
+export function fillBuildOrders(state, player) {
+  const done = [];
+  if (state.winner !== null || state.current !== player) return done;
+  for (const city of [...state.cities].sort((a, b) => a.id - b.id)) {
+    if (city.owner !== player || !city.buildOrder || buildOrderShortfall(state, city)) continue;
+    const building = city.buildOrder;
+    const cost = buildingCost(state, player, building);
+    emit(state, { type: 'buildOrder', cityId: city.id, player, building, cost }); // for the turn banner
+    if (build(state, city.id, building)) done.push({ cityId: city.id, building, cost });
+  }
+  return done;
+}
+
 // ---------- rally points ----------
 // city.rally = { q, r }: units recruited in the city get a move order to that tile (see buyUnit),
 // so a stream of recruits walks to the front without a click each. Player-only comfort – the AI moves
@@ -4916,6 +4983,7 @@ export function build(state, cityId, building) {
   if (hasBuilding(city, building) || state.gold[state.current] < cost) return false;
   state.gold[state.current] -= cost;
   city.buildings = [...(city.buildings || []), building];
+  if (city.buildOrder === building) delete city.buildOrder; // building it fulfils the build order
   emit(state, { type: 'build', cityId, building });
   addLog(state, `${PLAYERS[state.current].name}: built ${b.name} (${city.name})`, { by: state.current, at: [city] });
   return true;
@@ -4973,6 +5041,7 @@ export function endTurn(state) {
   }
   if (state.happenings) rollHappening(state, state.current);
   fillRecruitOrders(state, state.current); // after income and events, so a harvest can pay for it
+  fillBuildOrders(state, state.current); // … and after the recruits: a defender first, then the saved-for building
   rememberAll(state);
   return true;
 }
@@ -7657,6 +7726,7 @@ export function stateProblem(s) {
     if (c.growth !== undefined && !(isInt(c.growth) && c.growth >= 0 && c.growth < 100)) return `bad growth of ${c.name}`;
     if (c.focus !== undefined && !(Object.hasOwn(FOCUS.kinds, c.focus) && c.focus !== 'balanced' && c.owner !== null)) return `bad focus of ${c.name}`;
     if (c.order !== undefined && !(Object.hasOwn(UNIT_TYPES, c.order) && c.owner !== null)) return `bad order of ${c.name}`;
+    if (c.buildOrder !== undefined && !(Object.hasOwn(BUILDINGS, c.buildOrder) && c.owner !== null && !hasBuilding(c, c.buildOrder))) return `bad build order of ${c.name}`;
     if (c.unrest !== undefined && !(isInt(c.unrest) && c.unrest >= 0 && c.unrest <= UNREST.turns)) return `bad unrest of ${c.name}`;
     if (c.breach !== undefined && !(isInt(c.breach) && c.breach >= 1 && c.breach <= BREACH.turns && c.owner !== null)) return `bad breach of ${c.name}`;
     if (c.siege !== undefined && !(isInt(c.siege) && c.siege >= 1 && c.siege < SIEGE.starve && c.owner !== null)) return `bad siege of ${c.name}`;

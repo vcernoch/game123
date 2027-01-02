@@ -279,6 +279,7 @@ Check off `[x]` when done. Add new ideas to the end of the relevant phase or to 
 
 ## Phase 49 – building by keyboard (own improvements)
 - [x] Suggested building (*): the city panel marks the building the advisor would put up there (★, the build order market → walls → barracks → …, keeping 10 gold for a recruit) and `*` builds it – or, with no own city selected or nothing fitting there, the advisor's pick across all cities (capital first); the city stays selected; with nothing to build, a short note under End turn
+- [x] Build orders (🏗): a building you can't afford yet gets a dashed "save up" button – the city saves up for it and it goes up by itself at the start of your first turn whose treasury holds its cost (after recruit orders); gold bricks on the city tile, a panel and tooltip line with the gold still missing, the banner says when it went up; one per city, building it by hand fulfils it, a captured city loses it (own improvement)
 
 ## Ideas (unordered)
 - AI last look / doomed strikes – measured, not shipped (see LOG 2026-12-28, v0.126.0)

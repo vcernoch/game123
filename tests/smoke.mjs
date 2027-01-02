@@ -271,6 +271,21 @@ try {
     await wide.keyboard.press('*');
     const bNote = await wide.evaluate(() => { const el = document.getElementById('key-note'); return el.hidden ? '' : el.textContent; });
     if (!bNote.includes('Nothing to build')) throw new Error(`* without gold showed no note: "${bNote}"`);
+    // without gold the Build buttons turn into 🏗 save-up buttons: one saves the city up for the building, the
+    // cancel button calls it off
+    const saveBtn = await wide.evaluate(() => { const el = document.querySelector('button[data-build-order]'); return el ? el.dataset.buildOrder : null; });
+    if (!saveBtn) throw new Error('no 🏗 save-up button without gold');
+    await wide.click(`button[data-build-order="${saveBtn}"]`);
+    const saving = await wide.evaluate((id) => ({
+      order: window.__game.getState().cities.find((k) => k.id === id).buildOrder,
+      line: (document.querySelector('.build-order') || {}).textContent || '',
+      pressed: document.querySelector('button[data-build-order].ordered') ? true : false,
+    }), bSel);
+    if (saving.order !== saveBtn || !saving.line.includes('Saving up for') || !saving.pressed) throw new Error(`save-up didn't take: ${JSON.stringify(saving)}`);
+    await wide.screenshot({ path: 'artifacts/screenshot-build-order.png' });
+    await wide.click('button[data-build-order-cancel]');
+    const unsaved = await wide.evaluate((id) => window.__game.getState().cities.find((k) => k.id === id).buildOrder, bSel);
+    if (unsaved !== undefined) throw new Error('✖ Stop saving up left the build order');
     await wide.evaluate(() => { window.__game.getState().gold[0] = 0; window.__game.refresh(); });
     await wide.keyboard.press('}');
     const note = await wide.evaluate(() => { const el = document.getElementById('key-note'); return el.hidden ? '' : el.textContent; });

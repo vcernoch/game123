@@ -37,6 +37,7 @@ export function soundFor(ev, viewer = 0) {
     case 'mentor': return ev.promoted ? 'promote' : 'click'; // the limiter keeps many lessons at once quiet
     case 'levy': return null; // the spawn right after it plays the recruit sound
     case 'order': return null; // … and so does the one after a fulfilled recruit order
+    case 'buildOrder': return null; // the build right after it is heard
     case 'happening': {
       const good = ev.kind === 'harvest' || ev.suppressed;
       return (ev.player === viewer) === good ? 'boon' : 'bane';

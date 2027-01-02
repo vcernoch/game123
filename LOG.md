@@ -2,6 +2,16 @@
 
 Newest entry on top. Format: date – what was done – test status – questions for Vladimír.
 
+## 2027-01-02 – Build orders (v0.137.0)
+- **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.137.0) is ahead of `main` (v0.37.0) – please merge it.
+- Starting state green (267 logic tests + smoke).
+- Phase 49 (building by keyboard) had no unchecked task left, so I added a second own improvement. Recruits you can't afford can be ⏳ ordered for a later turn, but a building you couldn't afford yet had only a disabled button – saving up for an Academy meant remembering it and coming back each turn.
+- `game.js`: `city.buildOrder` with `buildOrderProblem`, `setBuildOrder` (one per city, replaces), `clearBuildOrder`, `buildOrderShortfall`, `buildOrderText`, `fillBuildOrders` – at the turn start after income, events and recruit orders (a defender first), cities in id order; emits `buildOrder` before the `build` event. `build()` and the replayed `build` event fulfil the order; a capture (live and replayed) drops it; a remembered city view hides it; `stateProblem` rejects unknown or already standing buildings.
+- `main.js`: unaffordable Build buttons become dashed 🏗 "save up" buttons (press again to stop), a "🏗 Saving up for …" line with "✖ Stop saving up", a tooltip line, and a banner line when it went up. `render.js`: small gold bricks on the city tile. Help text updated.
+- State structure: `state.version` 54 (optional `city.buildOrder`), trivial migration.
+- Tests: +1 logic (who may save up for what, replacing, waiting through a turn start, built at the exact gold with price, event order, sound and replay, already built, recruit orders first, id order with short gold, built by hand, clearing, other side's turn, capture live and replayed, bad values, migration). Smoke test (wide page): without gold the save-up button sets the order and shows the line, the stop button clears it; new screenshot `artifacts/screenshot-build-order.png`.
+- Status: `npm run check` green (268 logic tests + smoke).
+
 ## 2027-01-02 – Suggested building (v0.136.0)
 - **Still open for Vladimír:** more AI opponents and scenarios with their own objectives change the victory rules – they wait for your "more AI yes" / "scenarios yes". `dev` (v0.38.0–v0.136.0) is ahead of `main` (v0.37.0) – please merge it.
 - Starting state green (266 logic tests + smoke).
